@@ -22,7 +22,7 @@ const testConfig = loadWebConfig({
   VITE_API_BASE_URL: 'http://localhost:4000',
 });
 
-function renderShell(initialEntries: string[] = ['/']) {
+function renderShell(initialEntries: string[] = ['/overview']) {
   const router = createTestRouter(testConfig, initialEntries);
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -57,7 +57,7 @@ describe('@synclab/web Phase 03 Application Shell', () => {
   });
 
   it('renders Overview command center with honest readiness and unreachable API state', async () => {
-    renderShell(['/']);
+    renderShell(['/overview']);
 
     expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
     expect(screen.getAllByText('0.1.0-alpha.1').length).toBeGreaterThanOrEqual(1);
@@ -68,7 +68,7 @@ describe('@synclab/web Phase 03 Application Shell', () => {
 
   it('navigates across Settings and Help via sidebar and updates breadcrumbs', async () => {
     const user = userEvent.setup();
-    renderShell(['/']);
+    renderShell(['/overview']);
 
     await screen.findByRole('heading', { name: 'Overview' });
     await user.click(screen.getByRole('button', { name: 'Settings' }));
@@ -89,7 +89,7 @@ describe('@synclab/web Phase 03 Application Shell', () => {
     expect(loadPersistedPreferences().sidebarCollapsed).toBe(false);
 
     const user = userEvent.setup();
-    renderShell(['/']);
+    renderShell(['/overview']);
     await screen.findByRole('heading', { name: 'Overview' });
 
     await user.keyboard('{Control>}b{/Control}');
@@ -100,7 +100,7 @@ describe('@synclab/web Phase 03 Application Shell', () => {
 
   it('opens Command Palette with Ctrl+K, filters commands, navigates, and dismisses with Escape', async () => {
     const user = userEvent.setup();
-    renderShell(['/']);
+    renderShell(['/overview']);
     await screen.findByRole('heading', { name: 'Overview' });
 
     await user.keyboard('{Control>}k{/Control}');
@@ -178,7 +178,7 @@ describe('@synclab/web Phase 03 Application Shell', () => {
   });
 
   it('passes axe-core semantic accessibility checks on ApplicationShell + Overview', async () => {
-    const { container } = renderShell(['/']);
+    const { container } = renderShell(['/overview']);
     await screen.findByRole('heading', { name: 'Overview' });
 
     const results = await axe.run(container, {
@@ -214,5 +214,71 @@ describe('@synclab/web Phase 03 Application Shell', () => {
         VITE_API_BASE_URL: 'javascript:alert(1)',
       }),
     ).toThrow(EnvValidationError);
+  });
+
+  it('shows trusted contextual sign-in copy and ignores unsafe external returnTo', async () => {
+    renderShell(['/auth/sign-in?returnTo=%2Fworkspaces']);
+    expect(await screen.findByText('Sign in to access Workspaces.')).toBeInTheDocument();
+
+    renderShell(['/auth/sign-in?returnTo=https%3A%2F%2Fevil.example%2Fphish']);
+    expect(await screen.findByText('Sign in to your engineering workspace.')).toBeInTheDocument();
+    expect(screen.queryByText(/evil\.example/i)).not.toBeInTheDocument();
+  });
+
+  it('applies stable premium scrollbars to main and keeps DropdownMenu non-modal', async () => {
+    const user = userEvent.setup();
+    renderShell(['/overview']);
+    await screen.findByRole('heading', { name: 'Overview' });
+
+    const main = document.getElementById('main-content');
+    expect(main).toHaveClass('scrollbar-premium', 'scrollbar-stable', 'overflow-y-auto');
+
+    await user.click(screen.getByRole('button', { name: 'Change theme' }));
+    expect(await screen.findByRole('menu')).toBeInTheDocument();
+    // Non-modal DropdownMenu must NOT lock document.body scroll (prevents shell shift).
+    expect(document.body.hasAttribute('data-scroll-locked')).toBe(false);
+  });
+
+  it('supports keyboard-resizable sidebar and auto-hiding sidebar scrollbar', async () => {
+    const user = userEvent.setup();
+    renderShell(['/overview']);
+    await screen.findByRole('heading', { name: 'Overview' });
+
+    const separator = screen.getByRole('separator', { name: 'Resize sidebar' });
+    expect(separator).toHaveAttribute('aria-valuenow', '248');
+    separator.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(usePreferencesStore.getState().sidebarWidth).toBe(260);
+    expect(separator).toHaveAttribute('aria-valuenow', '260');
+
+    const navScroll = document.querySelector('.scrollbar-auto-hide');
+    expect(navScroll).toHaveAttribute('data-scrolling', 'false');
+    if (navScroll) {
+      navScroll.dispatchEvent(new Event('scroll'));
+    }
+    await waitFor(() => expect(navScroll).toHaveAttribute('data-scrolling', 'true'));
+  });
+
+  it('keeps sidebar header/footer heights aligned with top navbar and bottom status bar', async () => {
+    renderShell(['/overview']);
+    await screen.findByRole('heading', { name: 'Overview' });
+
+    const topHeader = document.querySelector('header');
+    const sidebarHeader = document.querySelector('aside > div:first-child');
+    const statusFooter = screen.getByRole('contentinfo', { name: 'Application status' });
+    const sidebarFooter = document.querySelector('aside > div:nth-last-child(2)');
+
+    expect(topHeader).toHaveClass('h-[3.25rem]', 'border-b');
+    expect(sidebarHeader).toHaveClass('h-[3.25rem]', 'border-b');
+    expect(statusFooter).toHaveClass('h-8', 'border-t');
+    expect(sidebarFooter).toHaveClass('h-8', 'border-t');
+
+    const accountBtn = screen.getByRole('button', { name: 'Account menu' });
+    const searchBtn = screen.getAllByRole('button', { name: 'Open command palette' })[0];
+    const themeBtn = screen.getByRole('button', { name: 'Change theme' });
+    const helpBtn = screen.getByRole('button', { name: 'Help and shortcuts' });
+    for (const el of [accountBtn, searchBtn, themeBtn, helpBtn]) {
+      expect(el).toHaveClass('h-[var(--control-sm)]');
+    }
   });
 });

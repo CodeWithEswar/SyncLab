@@ -35,7 +35,7 @@ export function ProtectedRoute({ children, allowGuest = false }: ProtectedRouteP
     return <>{children}</>;
   }
 
-  const returnTo = sanitizeReturnPath(`${location.pathname}${location.search}`, '/');
-  const query = returnTo !== '/' ? `?returnTo=${encodeURIComponent(returnTo)}` : '';
+  const returnTo = sanitizeReturnPath(`${location.pathname}${location.search}`, '/overview');
+  const query = returnTo !== '/overview' ? `?returnTo=${encodeURIComponent(returnTo)}` : '';
   return <Navigate to={`/auth/sign-in${query}`} replace />;
 }

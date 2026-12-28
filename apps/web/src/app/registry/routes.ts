@@ -24,6 +24,13 @@ export const NAVIGATION_GROUPS: readonly NavigationGroupMeta[] = [
   { id: 'system', label: 'System' },
 ];
 
+export type RouteAccess =
+  | 'public'
+  | 'guest-or-authenticated'
+  | 'authenticated'
+  | 'workspace-member'
+  | 'permission-restricted';
+
 export interface AppRouteDefinition {
   readonly id: string;
   readonly path: string;
@@ -37,6 +44,8 @@ export interface AppRouteDefinition {
   readonly searchable: boolean;
   readonly keywords?: readonly string[];
   readonly devOnly?: boolean;
+  /** Explicit route access policy (AUTH-ROUTE-001). Omitted defaults to 'public' for local labs. */
+  readonly access?: RouteAccess;
 }
 
 /**
@@ -65,7 +74,7 @@ export const APP_ROUTES: readonly AppRouteDefinition[] = [
   // Workspace
   {
     id: 'overview',
-    path: '/',
+    path: '/overview',
     label: 'Overview',
     description: 'Command center showing actual readiness and available features.',
     icon: 'dashboard',
@@ -74,6 +83,20 @@ export const APP_ROUTES: readonly AppRouteDefinition[] = [
     showInNavigation: true,
     searchable: true,
     keywords: ['home', 'command center', 'status', 'readiness'],
+  },
+  {
+    id: 'landing',
+    path: '/',
+    label: 'Product Landing',
+    description:
+      'Public Graphite landing page with interactive @synclab/core demo, architecture explorer, and FAQ.',
+    icon: 'globe',
+    group: 'workspace',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: ['landing', 'public', 'product', 'home', 'showcase', 'story'],
+    access: 'public',
   },
   {
     id: 'recruiter',
@@ -99,6 +122,7 @@ export const APP_ROUTES: readonly AppRouteDefinition[] = [
     showInNavigation: true,
     searchable: true,
     keywords: ['teams', 'projects', 'members', 'invitations', 'tenant'],
+    access: 'authenticated',
   },
   {
     id: 'playground',
@@ -561,6 +585,7 @@ export const APP_ROUTES: readonly AppRouteDefinition[] = [
     showInNavigation: true,
     searchable: true,
     keywords: ['profile', 'security', 'session', 'privacy', 'auth'],
+    access: 'guest-or-authenticated',
   },
   {
     id: 'settings',
@@ -602,26 +627,38 @@ export function findRouteByPath(pathname: string, isDev: boolean): AppRouteDefin
   return getAvailableRoutes(isDev).find((route) => route.path === pathname);
 }
 
+/**
+ * Resolves the canonical access policy for a route pathname (AUTH-ROUTE-001).
+ * Unknown `/w/...` workspace paths always fail closed as `'authenticated'`.
+ */
+export function getRouteAccessPolicy(pathname: string, isDev: boolean): RouteAccess {
+  if (pathname === '/workspaces/new' || pathname.startsWith('/w/')) {
+    return 'authenticated';
+  }
+  const route = findRouteByPath(pathname, isDev);
+  return route?.access ?? 'public';
+}
+
 export function getRouteBreadcrumbs(
   pathname: string,
   isDev: boolean,
 ): readonly { readonly label: string; readonly href?: string }[] {
   if (pathname === '/workspaces/new') {
     return [
-      { label: 'SyncLab', href: '/' },
+      { label: 'SyncLab', href: '/overview' },
       { label: 'Workspaces', href: '/workspaces' },
       { label: 'New' },
     ];
   }
   if (pathname === '/invitations/accept') {
-    return [{ label: 'SyncLab', href: '/' }, { label: 'Accept Invitation' }];
+    return [{ label: 'SyncLab', href: '/overview' }, { label: 'Accept Invitation' }];
   }
   const workspaceMatch = /^\/w\/([^/]+)(?:\/(.*))?$/.exec(pathname);
   if (workspaceMatch) {
     const slug = decodeURIComponent(workspaceMatch[1] ?? '');
     const rest = workspaceMatch[2] ?? '';
     const crumbs: { readonly label: string; readonly href?: string }[] = [
-      { label: 'SyncLab', href: '/' },
+      { label: 'SyncLab', href: '/overview' },
       { label: 'Workspaces', href: '/workspaces' },
       { label: slug, ...(rest ? { href: `/w/${encodeURIComponent(slug)}` } : {}) },
     ];
@@ -675,14 +712,14 @@ export function getRouteBreadcrumbs(
 
   const active = findRouteByPath(pathname, isDev);
   if (!active) {
-    return [{ label: 'SyncLab', href: '/' }, { label: 'Not Found' }];
+    return [{ label: 'SyncLab', href: '/overview' }, { label: 'Not Found' }];
   }
-  if (active.path === '/') {
+  if (active.path === '/overview') {
     return [{ label: 'SyncLab' }, { label: 'Overview' }];
   }
   const group = NAVIGATION_GROUPS.find((item) => item.id === active.group);
   return [
-    { label: 'SyncLab', href: '/' },
+    { label: 'SyncLab', href: '/overview' },
     ...(group ? [{ label: group.label }] : []),
     { label: active.label },
   ];

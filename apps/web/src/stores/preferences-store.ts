@@ -8,6 +8,7 @@ const MAX_RECENT_ROUTES = 5;
 const persistedPreferencesSchema = z.object({
   version: z.literal(PREFERENCES_SCHEMA_VERSION),
   sidebarCollapsed: z.boolean().default(false),
+  sidebarWidth: z.number().int().min(216).max(340).default(248),
   inspectorOpen: z.boolean().default(true),
   reducedMotionOverride: z.enum(['system', 'reduce']).default('system'),
   recentRouteIds: z.array(z.string().min(1).max(64)).max(MAX_RECENT_ROUTES).default([]),
@@ -20,6 +21,7 @@ export type PersistedPreferences = z.infer<typeof persistedPreferencesSchema>;
 export const DEFAULT_PREFERENCES: PersistedPreferences = {
   version: PREFERENCES_SCHEMA_VERSION,
   sidebarCollapsed: false,
+  sidebarWidth: 248,
   inspectorOpen: true,
   reducedMotionOverride: 'system',
   recentRouteIds: [],
@@ -55,6 +57,7 @@ function savePersistedPreferences(next: PersistedPreferences): void {
 
 export interface PreferencesState extends PersistedPreferences {
   readonly setSidebarCollapsed: (collapsed: boolean) => void;
+  readonly setSidebarWidth: (width: number) => void;
   readonly toggleSidebar: () => void;
   readonly setInspectorOpen: (open: boolean) => void;
   readonly toggleInspector: () => void;
@@ -71,6 +74,7 @@ function pickPersisted(state: PreferencesState): PersistedPreferences {
   return {
     version: PREFERENCES_SCHEMA_VERSION,
     sidebarCollapsed: state.sidebarCollapsed,
+    sidebarWidth: state.sidebarWidth,
     inspectorOpen: state.inspectorOpen,
     reducedMotionOverride: state.reducedMotionOverride,
     recentRouteIds: state.recentRouteIds,
@@ -89,6 +93,14 @@ export const usePreferencesStore = create<PreferencesState>((set) => ({
   setSidebarCollapsed: (collapsed) =>
     set((state) => {
       const next = { ...pickPersisted(state), sidebarCollapsed: collapsed };
+      savePersistedPreferences(next);
+      return next;
+    }),
+
+  setSidebarWidth: (width) =>
+    set((state) => {
+      const clamped = Math.max(216, Math.min(340, Math.round(width)));
+      const next = { ...pickPersisted(state), sidebarWidth: clamped };
       savePersistedPreferences(next);
       return next;
     }),
@@ -151,7 +163,12 @@ export const usePreferencesStore = create<PreferencesState>((set) => ({
 
   resetSidebarLayout: () =>
     set((state) => {
-      const next = { ...pickPersisted(state), sidebarCollapsed: false, collapsedNavGroups: [] };
+      const next = {
+        ...pickPersisted(state),
+        sidebarCollapsed: false,
+        sidebarWidth: 248,
+        collapsedNavGroups: [],
+      };
       savePersistedPreferences(next);
       return next;
     }),

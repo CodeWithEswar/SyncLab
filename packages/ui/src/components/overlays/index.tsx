@@ -39,7 +39,7 @@ export function DialogContent({
       <DialogPrimitive.Content
         className={cn(
           'fixed top-1/2 left-1/2 z-[var(--z-modal)] w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2',
-          'max-h-[calc(100vh-2rem)] overflow-y-auto rounded-[var(--radius-xl)] border border-[var(--border-strong)] bg-[var(--surface)] p-6 shadow-[var(--shadow-popover)] focus:outline-none',
+          'scrollbar-premium max-h-[calc(100vh-2rem)] overflow-y-auto rounded-[var(--radius-xl)] border border-[var(--border-strong)] bg-[var(--surface)] p-6 shadow-[var(--shadow-popover)] focus:outline-none',
           className,
         )}
       >
@@ -170,7 +170,7 @@ export function DrawerContent({
             <Icon name="close" size={16} />
           </DialogPrimitive.Close>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
+        <div className="scrollbar-premium min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   );
@@ -239,7 +239,14 @@ export function Tooltip({ content, children, side = 'top' }: TooltipProps) {
   );
 }
 
-export const DropdownMenu = DropdownMenuPrimitive.Root;
+/**
+ * Action menu defaulting to `modal={false}` to prevent Radix/react-remove-scroll
+ * from locking `document.body` and shifting the application shell width (SCROLL-003).
+ * Pass `modal={true}` explicitly when strict modal blocking is required.
+ */
+export function DropdownMenu({ modal = false, ...props }: DropdownMenuPrimitive.DropdownMenuProps) {
+  return <DropdownMenuPrimitive.Root modal={modal} {...props} />;
+}
 export const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
 
 export function DropdownMenuContent({
@@ -257,7 +264,7 @@ export function DropdownMenuContent({
         align={align}
         sideOffset={6}
         className={cn(
-          'z-[var(--z-popover)] min-w-[12rem] rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] p-1 shadow-[var(--shadow-popover)]',
+          'scrollbar-premium z-[var(--z-popover)] max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height,24rem))] min-w-[12rem] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] p-1 shadow-[var(--shadow-popover)]',
           className,
         )}
       >
@@ -407,7 +414,11 @@ export function CommandDialog({
               className="h-11 w-full bg-transparent text-sm text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:outline-none"
             />
           </div>
-          <div className="max-h-72 overflow-y-auto p-1.5" role="listbox" aria-label="Commands">
+          <div
+            className="scrollbar-premium max-h-72 overflow-y-auto p-1.5"
+            role="listbox"
+            aria-label="Commands"
+          >
             {filtered.length === 0 ? (
               <p className="px-3 py-6 text-center text-xs text-[var(--foreground-muted)]">
                 No matching commands.

@@ -19,7 +19,7 @@ export interface ApplicationStatusBarProps {
 }
 
 /**
- * Compact 28px developer status bar displaying ONLY verified runtime metadata.
+ * Compact 32px developer status bar aligned pixel-for-pixel with SidebarFooter.
  */
 export function ApplicationStatusBar({
   apiHealth,
@@ -32,7 +32,7 @@ export function ApplicationStatusBar({
   return (
     <footer
       aria-label="Application status"
-      className="flex h-7 shrink-0 items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--sidebar)] px-3 font-mono text-[0.6875rem] text-[var(--foreground-muted)]"
+      className="flex h-8 shrink-0 items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--sidebar)] px-3 font-mono text-[0.6875rem] text-[var(--foreground-muted)]"
     >
       <div className="flex min-w-0 items-center gap-3 overflow-hidden">
         <button

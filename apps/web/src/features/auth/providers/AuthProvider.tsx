@@ -73,20 +73,20 @@ function writeGuestFlag(enabled: boolean): void {
 }
 
 export function consumePendingReturnPath(): string {
-  if (typeof window === 'undefined') return '/';
+  if (typeof window === 'undefined') return '/overview';
   try {
     const raw = window.sessionStorage.getItem(PENDING_RETURN_KEY);
     window.sessionStorage.removeItem(PENDING_RETURN_KEY);
-    return sanitizeReturnPath(raw, '/');
+    return sanitizeReturnPath(raw, '/overview');
   } catch {
-    return '/';
+    return '/overview';
   }
 }
 
 function storePendingReturnPath(returnTo: string): void {
   if (typeof window === 'undefined') return;
   try {
-    window.sessionStorage.setItem(PENDING_RETURN_KEY, sanitizeReturnPath(returnTo, '/'));
+    window.sessionStorage.setItem(PENDING_RETURN_KEY, sanitizeReturnPath(returnTo, '/overview'));
   } catch {
     // Ignore storage access errors.
   }

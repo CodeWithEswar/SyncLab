@@ -2,7 +2,9 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type ButtonHTMLAttributes,
   type HTMLAttributes,
@@ -13,10 +15,16 @@ import { cn } from '../../utils/cn.js';
 import { Drawer, DrawerContent, Tooltip } from '../overlays/index.js';
 import { IconButton } from '../primitives/Button.js';
 
+export const SIDEBAR_MIN_WIDTH = 216;
+export const SIDEBAR_MAX_WIDTH = 340;
+export const SIDEBAR_DEFAULT_WIDTH = 248;
+
 export interface SidebarContextValue {
   readonly open: boolean;
   readonly setOpen: (open: boolean) => void;
   readonly toggleSidebar: () => void;
+  readonly width: number;
+  readonly setWidth: (width: number) => void;
   readonly mobileOpen: boolean;
   readonly setMobileOpen: (open: boolean) => void;
 }
@@ -29,27 +37,41 @@ export interface SidebarProviderProps {
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   readonly defaultOpen?: boolean;
+  /** Controlled desktop expanded width in pixels (216–340). */
+  readonly width?: number;
+  readonly onWidthChange?: (width: number) => void;
+  readonly defaultWidth?: number;
   /** Controlled mobile drawer open state. */
   readonly mobileOpen?: boolean;
   readonly onMobileOpenChange?: (open: boolean) => void;
 }
 
+function clampSidebarWidth(value: number): number {
+  if (!Number.isFinite(value)) return SIDEBAR_DEFAULT_WIDTH;
+  return Math.max(SIDEBAR_MIN_WIDTH, Math.min(SIDEBAR_MAX_WIDTH, Math.round(value)));
+}
+
 /**
- * Shared Sidebar state provider supporting controlled external stores (e.g. Zustand)
- * and mobile Sheet navigation without duplicating state.
+ * Shared Sidebar state provider supporting controlled external stores (e.g. Zustand),
+ * resizable desktop width, and mobile Sheet navigation without duplicating state.
  */
 export function SidebarProvider({
   children,
   open: controlledOpen,
   onOpenChange,
   defaultOpen = true,
+  width: controlledWidth,
+  onWidthChange,
+  defaultWidth = SIDEBAR_DEFAULT_WIDTH,
   mobileOpen: controlledMobileOpen,
   onMobileOpenChange,
 }: SidebarProviderProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+  const [uncontrolledWidth, setUncontrolledWidth] = useState(() => clampSidebarWidth(defaultWidth));
   const [uncontrolledMobileOpen, setUncontrolledMobileOpen] = useState(false);
 
   const open = controlledOpen ?? uncontrolledOpen;
+  const width = clampSidebarWidth(controlledWidth ?? uncontrolledWidth);
   const mobileOpen = controlledMobileOpen ?? uncontrolledMobileOpen;
 
   const setOpen = useCallback(
@@ -61,6 +83,18 @@ export function SidebarProvider({
       }
     },
     [onOpenChange],
+  );
+
+  const setWidth = useCallback(
+    (next: number) => {
+      const clamped = clampSidebarWidth(next);
+      if (onWidthChange) {
+        onWidthChange(clamped);
+      } else {
+        setUncontrolledWidth(clamped);
+      }
+    },
+    [onWidthChange],
   );
 
   const setMobileOpen = useCallback(
@@ -79,8 +113,8 @@ export function SidebarProvider({
   }, [open, setOpen]);
 
   const value = useMemo<SidebarContextValue>(
-    () => ({ open, setOpen, toggleSidebar, mobileOpen, setMobileOpen }),
-    [open, setOpen, toggleSidebar, mobileOpen, setMobileOpen],
+    () => ({ open, setOpen, toggleSidebar, width, setWidth, mobileOpen, setMobileOpen }),
+    [open, setOpen, toggleSidebar, width, setWidth, mobileOpen, setMobileOpen],
   );
 
   return (
@@ -114,19 +148,23 @@ export interface SidebarProps extends HTMLAttributes<HTMLElement> {
 export function Sidebar({
   children,
   className,
+  style,
   'aria-label': ariaLabel = 'Primary navigation',
   ...props
 }: SidebarProps) {
-  const { open, mobileOpen, setMobileOpen } = useSidebar();
+  const { open, width, mobileOpen, setMobileOpen } = useSidebar();
 
   return (
     <>
       <aside
         aria-label={ariaLabel}
         data-state={open ? 'expanded' : 'collapsed'}
+        style={{
+          ...style,
+          width: open ? `${width}px` : '3.75rem',
+        }}
         className={cn(
-          'relative hidden h-full min-h-0 shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--sidebar)] transition-[width] duration-[var(--duration-normal)] ease-[var(--ease-standard)] md:flex',
-          open ? 'w-[15.5rem]' : 'w-[3.75rem]',
+          'relative hidden h-full min-h-0 shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--sidebar)] md:flex',
           className,
         )}
         {...props}
@@ -152,15 +190,71 @@ export function Sidebar({
 }
 
 export function SidebarRail({ className }: { readonly className?: string }) {
-  const { open, toggleSidebar } = useSidebar();
+  const { open, width, setWidth, toggleSidebar } = useSidebar();
+  const [dragging, setDragging] = useState(false);
+
+  const handlePointerDown = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (!open || event.button !== 0) return;
+      event.preventDefault();
+      const startX = event.clientX;
+      const startWidth = width;
+      setDragging(true);
+
+      const onMove = (moveEvent: PointerEvent) => {
+        setWidth(startWidth + (moveEvent.clientX - startX));
+      };
+      const onUp = () => {
+        setDragging(false);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    },
+    [open, setWidth, width],
+  );
+
+  const handleKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        toggleSidebar();
+      } else if (open && event.key === 'ArrowLeft') {
+        event.preventDefault();
+        setWidth(width - 12);
+      } else if (open && event.key === 'ArrowRight') {
+        event.preventDefault();
+        setWidth(width + 12);
+      }
+    },
+    [open, setWidth, toggleSidebar, width],
+  );
+
   return (
-    <button
-      type="button"
-      onClick={toggleSidebar}
-      aria-label={open ? 'Collapse sidebar' : 'Expand sidebar'}
-      title={open ? 'Collapse sidebar (Ctrl+B)' : 'Expand sidebar (Ctrl+B)'}
+    <div
+      role="separator"
+      tabIndex={0}
+      aria-orientation="vertical"
+      aria-label={open ? 'Resize sidebar' : 'Expand sidebar'}
+      aria-valuemin={SIDEBAR_MIN_WIDTH}
+      aria-valuemax={SIDEBAR_MAX_WIDTH}
+      aria-valuenow={open ? width : 60}
+      title={
+        open
+          ? 'Drag to resize · Double-click to reset · Enter to collapse'
+          : 'Press Enter or click to expand'
+      }
+      onPointerDown={handlePointerDown}
+      onDoubleClick={() => (open ? setWidth(SIDEBAR_DEFAULT_WIDTH) : toggleSidebar())}
+      onClick={() => {
+        if (!open) toggleSidebar();
+      }}
+      onKeyDown={handleKeyDown}
       className={cn(
-        'absolute top-0 -right-1 z-[var(--z-sticky)] hidden h-full w-2 cursor-ew-resize bg-transparent transition-colors hover:bg-[var(--border-strong)] focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] md:block',
+        'absolute top-0 right-0 z-[var(--z-sticky)] hidden h-full w-1.5 cursor-ew-resize select-none transition-colors hover:bg-[var(--border-strong)] focus-visible:bg-[var(--focus-ring)] focus-visible:outline-none md:block',
+        dragging && 'bg-[var(--focus-ring)]',
         className,
       )}
     />
@@ -194,7 +288,7 @@ export function SidebarTrigger({
       <IconButton
         aria-label={open ? 'Collapse sidebar' : 'Expand sidebar'}
         aria-expanded={open}
-        icon={<Icon name={open ? 'arrowLeft' : 'arrowRight'} size={16} />}
+        icon={<Icon name={open ? 'sidebarClose' : 'sidebarOpen'} size={16} />}
         onClick={toggleSidebar}
         className={className}
       />
@@ -213,7 +307,7 @@ export function SidebarTrigger({
       <IconButton
         aria-label={open ? 'Collapse sidebar' : 'Expand sidebar'}
         aria-expanded={open}
-        icon={<Icon name={open ? 'arrowLeft' : 'arrowRight'} size={16} />}
+        icon={<Icon name={open ? 'sidebarClose' : 'sidebarOpen'} size={16} />}
         onClick={toggleSidebar}
         className={cn('hidden md:inline-flex', className)}
       />
@@ -231,21 +325,53 @@ export function SidebarInset({ children, className }: HTMLAttributes<HTMLDivElem
 
 export function SidebarHeader({ children, className }: HTMLAttributes<HTMLDivElement>) {
   return (
-    <div
-      className={cn('flex shrink-0 flex-col gap-2 border-b border-[var(--border)] p-3', className)}
-    >
+    <div className={cn('flex shrink-0 flex-col border-b border-[var(--border)]', className)}>
       {children}
     </div>
   );
 }
 
-export function SidebarContent({ children, className }: HTMLAttributes<HTMLDivElement>) {
+export function SidebarContent({
+  children,
+  className,
+  onScroll,
+  ...props
+}: HTMLAttributes<HTMLDivElement>) {
+  const [scrolling, setScrolling] = useState(false);
+  const hideTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (hideTimerRef.current !== null) {
+        window.clearTimeout(hideTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleScroll = useCallback(
+    (event: React.UIEvent<HTMLDivElement>) => {
+      setScrolling(true);
+      if (hideTimerRef.current !== null) {
+        window.clearTimeout(hideTimerRef.current);
+      }
+      hideTimerRef.current = window.setTimeout(() => {
+        setScrolling(false);
+        hideTimerRef.current = null;
+      }, 700);
+      onScroll?.(event);
+    },
+    [onScroll],
+  );
+
   return (
     <div
+      data-scrolling={scrolling ? 'true' : 'false'}
+      onScroll={handleScroll}
       className={cn(
-        'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain px-2 py-3',
+        'scrollbar-auto-hide flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-2 py-3',
         className,
       )}
+      {...props}
     >
       {children}
     </div>
@@ -254,7 +380,12 @@ export function SidebarContent({ children, className }: HTMLAttributes<HTMLDivEl
 
 export function SidebarFooter({ children, className }: HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('shrink-0 border-t border-[var(--border)] p-2.5', className)}>
+    <div
+      className={cn(
+        'flex h-8 shrink-0 items-center border-t border-[var(--border)] px-2.5',
+        className,
+      )}
+    >
       {children}
     </div>
   );

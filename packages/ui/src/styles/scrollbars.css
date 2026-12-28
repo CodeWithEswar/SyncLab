@@ -1,0 +1,145 @@
+/*
+ * SyncLab Graphite Scrollbar System (SCROLL-001..SCROLL-010)
+ * Compact 7px desktop scrollbars matching dark & light theme tokens with arrows hidden.
+ * Preserves OS forced-colors / high-contrast preferences and native touch scrolling.
+ */
+
+:root,
+[data-theme='dark'] {
+  --scrollbar-size: 7px;
+  --scrollbar-track: transparent;
+  --scrollbar-thumb: #3f3f46;
+  --scrollbar-thumb-hover: #52525b;
+  --scrollbar-thumb-active: #71717a;
+}
+
+[data-theme='light'] {
+  --scrollbar-track: transparent;
+  --scrollbar-thumb: #d4d4d8;
+  --scrollbar-thumb-hover: #a1a1aa;
+  --scrollbar-thumb-active: #71717a;
+}
+
+/* Chromium / Edge / Safari: use ::-webkit-scrollbar so arrow buttons can be cleanly hidden. */
+.scrollbar-premium::-webkit-scrollbar,
+.scrollbar-horizontal::-webkit-scrollbar {
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
+}
+
+.scrollbar-technical::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.scrollbar-premium::-webkit-scrollbar-track,
+.scrollbar-horizontal::-webkit-scrollbar-track,
+.scrollbar-technical::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+}
+
+.scrollbar-premium::-webkit-scrollbar-thumb,
+.scrollbar-horizontal::-webkit-scrollbar-thumb,
+.scrollbar-technical::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+}
+
+.scrollbar-premium::-webkit-scrollbar-thumb:hover,
+.scrollbar-horizontal::-webkit-scrollbar-thumb:hover,
+.scrollbar-technical::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+.scrollbar-premium::-webkit-scrollbar-thumb:active,
+.scrollbar-horizontal::-webkit-scrollbar-thumb:active,
+.scrollbar-technical::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-thumb-active);
+}
+
+.scrollbar-premium::-webkit-scrollbar-corner,
+.scrollbar-horizontal::-webkit-scrollbar-corner,
+.scrollbar-technical::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.scrollbar-premium::-webkit-scrollbar-button,
+.scrollbar-horizontal::-webkit-scrollbar-button,
+.scrollbar-technical::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Firefox fallback (standard properties only apply where ::-webkit-scrollbar is unsupported). */
+@supports not selector(::-webkit-scrollbar) {
+  .scrollbar-premium,
+  .scrollbar-horizontal,
+  .scrollbar-technical {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+}
+
+.scrollbar-stable {
+  scrollbar-gutter: stable;
+}
+
+.scrollbar-horizontal {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.scrollbar-technical {
+  --scrollbar-size: 6px;
+}
+
+/* Auto-hiding sidebar scrollbar: invisible at rest, revealed cleanly only while scrolling. */
+.scrollbar-auto-hide::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.scrollbar-auto-hide::-webkit-scrollbar-track,
+.scrollbar-auto-hide::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.scrollbar-auto-hide::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.scrollbar-auto-hide::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.scrollbar-auto-hide[data-scrolling='true']::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+}
+
+.scrollbar-auto-hide[data-scrolling='true']::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .scrollbar-auto-hide {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .scrollbar-auto-hide[data-scrolling='true'] {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+}
+
+@media (forced-colors: active) {
+  .scrollbar-premium,
+  .scrollbar-horizontal,
+  .scrollbar-technical {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+}

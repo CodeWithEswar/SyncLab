@@ -1,6 +1,8 @@
 @import '@fontsource-variable/geist';
 @import '@fontsource-variable/geist-mono';
 @import './tokens.css';
+@import './scrollbars.css';
+@import './code.css';
 
 @theme inline {
   --color-background: var(--background);

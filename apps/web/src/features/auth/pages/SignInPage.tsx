@@ -1,20 +1,42 @@
-import { useNavigate, useSearchParams } from 'react-router';
+import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { Alert, Badge, Button, Heading, Icon, Separator, SyncLabLogo, Text } from '@synclab/ui';
 import { sanitizeReturnPath } from '@synclab/permissions';
+import { findRouteByPath } from '../../../app/registry/routes';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { useAuth } from '../providers/AuthProvider';
 
 /**
  * Balanced Graphite authentication page (split desktop / single-column mobile).
- * Displays honest configuration status when Supabase env vars are not supplied.
+ * Redirects already-authenticated users to their validated destination (AUTH-ROUTE-010)
+ * and displays trusted contextual route labels when redirected from a protected feature.
  */
 export default function SignInPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { status, isConfigured, errorMessage, signInWithGoogle, enterGuestMode, clearError } =
-    useAuth();
+  const {
+    status,
+    accessMode,
+    isConfigured,
+    errorMessage,
+    signInWithGoogle,
+    enterGuestMode,
+    clearError,
+  } = useAuth();
 
-  const returnTo = sanitizeReturnPath(searchParams.get('returnTo'), '/');
+  const returnTo = sanitizeReturnPath(searchParams.get('returnTo'), '/overview');
+  const returnPathname = returnTo.split('?')[0] ?? '/overview';
+  const targetRoute = findRouteByPath(returnPathname, import.meta.env.DEV);
+  const contextualLabel =
+    returnTo !== '/overview' && returnTo !== '/'
+      ? (targetRoute?.label ??
+        (returnPathname === '/workspaces/new' || returnPathname.startsWith('/w/')
+          ? 'your cloud workspace'
+          : null))
+      : null;
+
+  if (status === 'authenticated' && accessMode === 'authenticated') {
+    return <Navigate to={returnTo} replace />;
+  }
 
   const handleGuest = () => {
     enterGuestMode();
@@ -67,7 +89,9 @@ export default function SignInPage() {
               Welcome to SyncLab
             </h2>
             <Text size="sm" tone="muted">
-              Sign in to your engineering workspace.
+              {contextualLabel
+                ? `Sign in to access ${contextualLabel}.`
+                : 'Sign in to your engineering workspace.'}
             </Text>
           </div>
 
@@ -127,10 +151,18 @@ export default function SignInPage() {
             <p className="pt-2">
               <button
                 type="button"
+                onClick={() => void navigate('/')}
+                className="underline underline-offset-4 hover:text-[var(--foreground)]"
+              >
+                Product landing
+              </button>
+              <span className="mx-2 text-[var(--border-strong)]">·</span>
+              <button
+                type="button"
                 onClick={() => void navigate('/help')}
                 className="underline underline-offset-4 hover:text-[var(--foreground)]"
               >
-                Help & roadmap
+                Help &amp; roadmap
               </button>
             </p>
           </div>

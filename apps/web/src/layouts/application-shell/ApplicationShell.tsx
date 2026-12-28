@@ -131,21 +131,28 @@ function SidebarInner({
 
   return (
     <>
-      <SidebarHeader>
-        <div className="flex items-center justify-between gap-2">
+      <SidebarHeader className="h-[3.25rem] justify-center">
+        <div
+          className={
+            isCollapsedDesktop
+              ? 'flex h-full items-center justify-center'
+              : 'flex h-full items-center gap-2 px-3'
+          }
+        >
           <button
             type="button"
-            onClick={() => handleNavigate('/')}
+            onClick={() => handleNavigate('/overview')}
             aria-label="SyncLab overview"
             className="flex min-w-0 items-center gap-2 rounded-[var(--radius-sm)] p-1 focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
           >
             {isCollapsedDesktop ? <SyncLabMark size={22} /> : <SyncLabLogo size={22} />}
           </button>
-          {!isCollapsedDesktop ? <SidebarTrigger mode="desktop" /> : null}
         </div>
+      </SidebarHeader>
 
-        {/* Workspace switcher — real authorized workspaces when authenticated; honest local context otherwise */}
-        {!isCollapsedDesktop ? (
+      {/* Workspace switcher — sibling below SidebarHeader so top seam stays pixel-aligned at 52px */}
+      {!isCollapsedDesktop ? (
+        <div className="shrink-0 border-b border-[var(--border)] px-3 py-2.5">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
@@ -224,8 +231,8 @@ function SidebarInner({
               )}
             </DropdownMenuContent>
           </DropdownMenu>
-        ) : null}
-      </SidebarHeader>
+        </div>
+      ) : null}
 
       <SidebarContent>
         {NAVIGATION_GROUPS.map((group) => {
@@ -246,7 +253,11 @@ function SidebarInner({
                         <SidebarMenuButton
                           active={pathname === route.path}
                           icon={<Icon name={route.icon} size={16} />}
-                          tooltip={route.label}
+                          tooltip={
+                            route.access === 'authenticated' && accessMode !== 'authenticated'
+                              ? `${route.label} (sign in required)`
+                              : route.label
+                          }
                           onClick={() => handleNavigate(route.path)}
                         >
                           {route.label}
@@ -281,7 +292,21 @@ function SidebarInner({
                           <SidebarMenuButton
                             active={pathname === route.path}
                             icon={<Icon name={route.icon} size={15} />}
-                            tooltip={route.label}
+                            tooltip={
+                              route.access === 'authenticated' && accessMode !== 'authenticated'
+                                ? `${route.label} (sign in required)`
+                                : route.label
+                            }
+                            badge={
+                              route.access === 'authenticated' && accessMode !== 'authenticated' ? (
+                                <Icon
+                                  name="lock"
+                                  size={12}
+                                  label="Sign in required"
+                                  className="text-[var(--foreground-subtle)]"
+                                />
+                              ) : undefined
+                            }
                             onClick={() => handleNavigate(route.path)}
                           >
                             {route.label}
@@ -329,9 +354,9 @@ function SidebarInner({
         ) : null}
       </SidebarContent>
 
-      <SidebarFooter>
+      <SidebarFooter className={isCollapsedDesktop ? 'justify-center px-0' : ''}>
         {!isCollapsedDesktop ? (
-          <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex w-full items-center justify-between gap-2 px-0.5">
             <Badge tone="neutral">0.1.0-alpha.1</Badge>
             <button
               type="button"
@@ -345,9 +370,9 @@ function SidebarInner({
           <Tooltip side="right" content="Keyboard shortcuts">
             <IconButton
               aria-label="Keyboard shortcuts"
-              icon={<Icon name="command" size={15} />}
+              icon={<Icon name="command" size={14} />}
               onClick={onOpenShortcuts}
-              className="mx-auto flex"
+              className="h-6 w-6"
             />
           </Tooltip>
         )}
@@ -369,7 +394,9 @@ export function ApplicationShell({ config }: { readonly config: WebConfig }) {
   const { accessMode, identity, isConfigured, signOut } = useAuth();
 
   const sidebarCollapsed = usePreferencesStore((state) => state.sidebarCollapsed);
+  const sidebarWidth = usePreferencesStore((state) => state.sidebarWidth);
   const setSidebarCollapsed = usePreferencesStore((state) => state.setSidebarCollapsed);
+  const setSidebarWidth = usePreferencesStore((state) => state.setSidebarWidth);
   const toggleSidebar = usePreferencesStore((state) => state.toggleSidebar);
   const resetPanelLayout = usePreferencesStore((state) => state.resetPanelLayout);
   const recentRouteIds = usePreferencesStore((state) => state.recentRouteIds);
@@ -549,6 +576,8 @@ export function ApplicationShell({ config }: { readonly config: WebConfig }) {
       <SidebarProvider
         open={!sidebarCollapsed}
         onOpenChange={(isOpen) => setSidebarCollapsed(!isOpen)}
+        width={sidebarWidth}
+        onWidthChange={setSidebarWidth}
         mobileOpen={mobileNavOpen}
         onMobileOpenChange={setMobileNavOpen}
       >
@@ -567,7 +596,7 @@ export function ApplicationShell({ config }: { readonly config: WebConfig }) {
             <div className="flex shrink-0 items-center gap-1.5">
               <Button
                 variant="outline"
-                size="compact"
+                size="sm"
                 onClick={openCommandPalette}
                 aria-label="Open command palette"
                 leadingIcon={<Icon name="search" size={13} />}
@@ -620,7 +649,7 @@ export function ApplicationShell({ config }: { readonly config: WebConfig }) {
                   <button
                     type="button"
                     aria-label="Account menu"
-                    className="inline-flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-[var(--foreground)] transition-colors hover:bg-[var(--surface-hover)]"
+                    className="inline-flex h-[var(--control-sm)] items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-hover)]"
                   >
                     {accessMode === 'authenticated' && identity ? (
                       <>
@@ -702,7 +731,7 @@ export function ApplicationShell({ config }: { readonly config: WebConfig }) {
 
           <main
             id="main-content"
-            className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain focus:outline-none"
+            className="scrollbar-premium scrollbar-stable min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain focus:outline-none"
           >
             <Suspense
               fallback={
