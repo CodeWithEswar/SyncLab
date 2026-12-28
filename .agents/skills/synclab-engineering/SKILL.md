@@ -1,0 +1,120 @@
+---
+name: synclab-engineering
+description: >-
+  Permanent engineering governance, implementation workflow, architecture standards,
+  security rules, checklists, and report templates for SyncLab. Use this skill before
+  implementing, modifying, refactoring, debugging, reviewing, or auditing any code,
+  schema, configuration, or documentation in the SyncLab repository.
+---
+
+# SyncLab Engineering Governance Skill
+
+Use this skill as the central engineering procedure for every SyncLab phase and maintenance task. It combines principal architecture, TypeScript, React, Node.js/Fastify, distributed systems, PostgreSQL, SQLite, security, DevSecOps, UI/UX, performance, QA, accessibility, DX, and technical documentation responsibilities.
+
+**Do not duplicate reference documents.** Read only the references, checklists, and templates relevant to the active task.
+
+## Activation Criteria
+
+Activate this skill whenever you:
+
+- Start or implement any SyncLab development phase.
+- Modify, refactor, or optimize existing packages, apps, schemas, or CI.
+- Investigate or fix a bug.
+- Audit architecture, security, frontend, backend, database, performance, tests, or release readiness.
+- Author ADRs, threat models, or phase completion reports.
+
+## Mandatory 6-Stage Execution Procedure
+
+### Stage A — Discovery
+
+1. Confirm permanent rules in [`AGENTS.md`](../../../AGENTS.md).
+2. Inspect the repository layout, git status, existing configuration, and previously completed phases under `docs/phases/`.
+3. Identify reusable modules, contracts, components, tests, and known defects.
+4. Load the relevant reference files from [`references/`](./references/) and [`checklists/pre-implementation.md`](./checklists/pre-implementation.md).
+5. Identify dependencies, affected package boundaries, security/data-integrity constraints, assumptions, and unresolved decisions.
+
+### Stage B — Architecture and Planning
+
+1. Define implementation scope and explicit non-goals.
+2. Map affected files, package boundaries, data flows, and typed interfaces.
+3. Identify failure scenarios, validation/authorization boundaries, performance budgets, and accessibility requirements.
+4. Define measurable acceptance criteria.
+5. Record consequential architectural choices as ADRs using [`templates/architecture-decision.md`](./templates/architecture-decision.md).
+6. For complex changes, draft a plan using [`templates/implementation-plan.md`](./templates/implementation-plan.md).
+
+### Stage C — Implementation
+
+1. Follow [`checklists/implementation.md`](./checklists/implementation.md).
+2. Reuse existing modules before creating replacements.
+3. Write small, cohesive, strictly typed modules within package boundaries.
+4. Implement complete loading, error, success, and empty states where UI exists.
+5. Apply security controls at real trust boundaries.
+6. Add automated tests alongside implementation and update affected documentation.
+7. Avoid unrelated changes and speculative future-phase scaffolding.
+
+### Stage D — Verification
+
+Run all applicable checks for the phase (never skip silently):
+
+- Reproducible dependency installation validation
+- Formatting check (`pnpm format:check`)
+- Linting (`pnpm lint`)
+- Type checking (`pnpm typecheck`)
+- Unit, integration, property-based, E2E, chaos, and regression tests as applicable (`pnpm test`)
+- Production builds (`pnpm build`)
+- Database migration validation, dependency security checks, accessibility checks, and performance checks as applicable
+
+Record exact commands and real outputs. If a check cannot execute, mark it `BLOCKED` with the exact reason.
+
+### Stage E — Audit
+
+Execute relevant domain checklists from [`checklists/`](./checklists/). Classify every confirmed finding using the P0–P4 scale in `AGENTS.md`:
+
+- Fix all confirmed P0 and P1 findings within scope before proceeding.
+- Fix P2 findings or record an approved deferral with mitigation.
+- Never suppress failures, disable checks, or weaken tests merely to pass.
+
+### Stage F — Completion Report
+
+Create or update the phase report using [`templates/phase-report.md`](./templates/phase-report.md) (or [`templates/audit-report.md`](./templates/audit-report.md) for audits). Mark every quality gate strictly as `PASS`, `FAIL`, `BLOCKED`, or `NOT APPLICABLE`.
+
+Never mark a phase complete when a mandatory acceptance criterion fails or an unresolved P0/P1 finding remains. Do not automatically start the next phase.
+
+## Progressive-Loading Index
+
+### Engineering References
+
+| Domain | Reference | Load When |
+| :--- | :--- | :--- |
+| Architecture & stack | [architecture.md](./references/architecture.md) | Planning phases, creating packages, changing boundaries or dependencies |
+| Code quality & TS | [code-quality.md](./references/code-quality.md) | Writing, refactoring, or reviewing any TypeScript code |
+| Frontend & Graphite UI | [frontend.md](./references/frontend.md) | Touching `apps/web`, `packages/ui`, styling, or client state |
+| Backend & Fastify | [backend.md](./references/backend.md) | Touching `apps/api`, routes, middleware, logging, or config |
+| Databases (PG & SQLite) | [database.md](./references/database.md) | Schema, migrations, RLS, Drizzle, SQLite WASM/OPFS, `better-sqlite3` |
+| Distributed systems & sync | [synchronization.md](./references/synchronization.md) | Protocol, clocks, outbox, conflicts, CRDTs, Realtime, simulation |
+| Security & threat modeling | [security.md](./references/security.md) | Auth, authz, inputs, CORS/CSP, secrets, rate limits, dependencies |
+| Performance | [performance.md](./references/performance.md) | Workers, queues, rendering, bundles, benchmarks, memory |
+| Accessibility | [accessibility.md](./references/accessibility.md) | UI components, keyboard, focus, contrast, ARIA, charts |
+| Testing | [testing.md](./references/testing.md) | Writing/running unit, integration, PBT, E2E, or chaos tests |
+| DevOps & CI/CD | [devops.md](./references/devops.md) | Tooling, scripts, Turborepo, Docker, GitHub Actions, releases |
+| Documentation | [documentation.md](./references/documentation.md) | README, ADRs, specs, guides, phase reports, changelogs |
+
+### Audit Checklists
+
+- [pre-implementation.md](./checklists/pre-implementation.md)
+- [implementation.md](./checklists/implementation.md)
+- [architecture-audit.md](./checklists/architecture-audit.md)
+- [security-audit.md](./checklists/security-audit.md)
+- [frontend-audit.md](./checklists/frontend-audit.md)
+- [database-audit.md](./checklists/database-audit.md)
+- [performance-audit.md](./checklists/performance-audit.md)
+- [testing-audit.md](./checklists/testing-audit.md)
+- [release-readiness.md](./checklists/release-readiness.md)
+
+### Document Templates
+
+- [implementation-plan.md](./templates/implementation-plan.md)
+- [architecture-decision.md](./templates/architecture-decision.md)
+- [threat-model.md](./templates/threat-model.md)
+- [phase-report.md](./templates/phase-report.md)
+- [audit-report.md](./templates/audit-report.md)

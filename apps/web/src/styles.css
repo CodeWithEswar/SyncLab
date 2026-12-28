@@ -1,0 +1,152 @@
+:root {
+  color-scheme: dark;
+  --sl-bg: #09090b;
+  --sl-surface: #111114;
+  --sl-border: #27272a;
+  --sl-text: #fafafa;
+  --sl-muted: #a1a1aa;
+  --sl-subtle: #71717a;
+  --sl-accent: #e4e4e7;
+  --sl-focus: #f4f4f5;
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--sl-bg);
+  color: var(--sl-text);
+  min-height: 100%;
+}
+
+.sl-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 1.5rem;
+}
+
+.sl-panel {
+  width: 100%;
+  max-width: 42rem;
+  min-width: 0;
+  background-color: var(--sl-surface);
+  border: 1px solid var(--sl-border);
+  border-radius: 0.75rem;
+  padding: 2rem;
+}
+
+.sl-eyebrow {
+  margin: 0 0 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sl-muted);
+}
+
+.sl-title {
+  margin: 0;
+  font-size: clamp(1.75rem, 3vw, 2.25rem);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.sl-tagline {
+  margin: 0.5rem 0 0;
+  font-size: 1rem;
+  color: var(--sl-accent);
+}
+
+.sl-description {
+  margin: 1rem 0 0;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  color: var(--sl-muted);
+}
+
+.sl-meta {
+  margin: 1.5rem 0 0;
+  padding: 1rem 0 0;
+  border-top: 1px solid var(--sl-border);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 1rem;
+}
+
+.sl-meta-item {
+  min-width: 0;
+}
+
+.sl-meta-label {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--sl-subtle);
+}
+
+.sl-meta-value {
+  margin: 0.25rem 0 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8125rem;
+  color: var(--sl-text);
+  overflow-wrap: anywhere;
+}
+
+.sl-actions {
+  margin-top: 1.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.sl-button {
+  appearance: none;
+  background-color: transparent;
+  color: var(--sl-text);
+  border: 1px solid var(--sl-border);
+  border-radius: 0.5rem;
+  padding: 0.55rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.sl-button-primary {
+  background-color: var(--sl-text);
+  color: var(--sl-bg);
+  border-color: var(--sl-text);
+}
+
+.sl-button:focus-visible {
+  outline: 2px solid var(--sl-focus);
+  outline-offset: 2px;
+}
+
+.sl-footer {
+  margin-top: 1.5rem;
+  font-size: 0.8125rem;
+  color: var(--sl-subtle);
+  text-align: center;
+}
+
+@media (max-width: 480px) {
+  .sl-panel {
+    padding: 1.25rem;
+  }
+}

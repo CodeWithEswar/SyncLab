@@ -1,0 +1,52 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build & Cache outputs
+dist/
+dist-ssr/
+build/
+.turbo/
+*.tsbuildinfo
+
+# Test & Coverage
+coverage/
+playwright-report/
+test-results/
+
+# Environment files (keep sanitized examples committed)
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Local databases & runtime data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite3
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+*.swo
+
+# Temporary files
+tmp/
+temp/
+*.tmp
