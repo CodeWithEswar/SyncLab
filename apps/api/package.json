@@ -16,7 +16,13 @@
   "dependencies": {
     "@fastify/cors": "^11.0.1",
     "@fastify/helmet": "^13.0.1",
+    "@fastify/rate-limit": "^10.2.0",
+    "@supabase/supabase-js": "^2.49.4",
     "@synclab/config": "workspace:*",
+    "@synclab/permissions": "workspace:*",
+    "@synclab/postgres-adapter": "workspace:*",
+    "@synclab/protocol": "workspace:*",
+    "@synclab/storage-contracts": "workspace:*",
     "fastify": "^5.3.2",
     "zod": "^4.6.7"
   },

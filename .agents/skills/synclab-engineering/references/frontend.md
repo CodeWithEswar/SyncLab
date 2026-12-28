@@ -10,7 +10,7 @@
 
 ## Component Architecture
 
-- Reuse shared design tokens and existing components before creating new ones.
+- Reuse shared design tokens and existing `@synclab/ui` components before creating new ones (see [docs/design-system/overview.md](../../../../docs/design-system/overview.md)). Never build competing visual systems outside `@synclab/ui`.
 - Keep domain and synchronization logic outside presentation components.
 - Use composition and controlled interfaces; handle loading, empty, error, disabled, and success states completely.
 - Communicate why disabled controls are unavailable. Prevent duplicate submissions and duplicate navigation.

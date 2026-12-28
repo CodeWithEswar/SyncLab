@@ -2,8 +2,45 @@ import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
-import type { ApiConfig } from './env.js';
-import { handleApiError, handleNotFound } from './errors.js';
+import rateLimit from '@fastify/rate-limit';
+import { isSupabaseAuthConfigured, type ApiConfig } from './env.js';
+import { AppError, handleApiError, handleNotFound } from './errors.js';
+import {
+  PostgresClientManager,
+  PostgresCollectionRepository,
+  PostgresPullRepository,
+  PostgresPushProcessor,
+} from '@synclab/postgres-adapter';
+import type { CollectionRepository } from '@synclab/storage-contracts';
+import {
+  createPrivilegedSupabaseClient,
+  createUserSupabaseClient,
+} from './infrastructure/supabase/client.js';
+import {
+  SupabaseTokenVerifier,
+  type TokenVerifier,
+} from './modules/auth/authentication/token-verifier.js';
+import { createAuthenticateHook } from './modules/auth/middleware/authenticate.js';
+import { AuthorizationService } from './modules/authorization/authorization-service.js';
+import { registerCollectionRoutes } from './modules/collections/routes.js';
+import { registerProtocolRoutes } from './modules/protocol/routes.js';
+import { registerSyncRoutes } from './modules/synchronization/routes.js';
+import {
+  PostgresSyncPushService,
+  type SyncPushService,
+} from './modules/synchronization/service.js';
+import {
+  SupabaseProfileRepository,
+  type ProfileRepository,
+} from './modules/profiles/profile-repository.js';
+import { registerProfileRoutes } from './modules/profiles/routes.js';
+import {
+  DefaultSecurityEventRecorder,
+  type SecurityEventRecorder,
+} from './modules/security-events/security-event-recorder.js';
+import { registerWorkspaceRoutes } from './modules/workspaces/routes.js';
+import { SupabaseGovernanceRepository } from './modules/workspaces/supabase-governance-repository.js';
+import type { GovernanceRepository } from './modules/workspaces/types.js';
 
 export const API_VERSION = '0.1.0';
 export const API_BODY_LIMIT_BYTES = 1_048_576; // 1 MiB
@@ -17,10 +54,14 @@ export interface DependencyCheck {
 }
 
 export interface BuildAppOptions {
-  /**
-   * Callback reporting whether the process is currently draining for shutdown.
-   */
   readonly isShuttingDown?: () => boolean;
+  /** Optional dependency injection overrides for deterministic tests. */
+  readonly tokenVerifier?: TokenVerifier | null;
+  readonly profileRepository?: ProfileRepository | null;
+  readonly governanceRepository?: GovernanceRepository | null;
+  readonly collectionRepository?: CollectionRepository | null;
+  readonly syncPushService?: SyncPushService | null;
+  readonly eventRecorder?: SecurityEventRecorder;
 }
 
 function resolveRequestId(rawHeader: string | string[] | undefined): string {
@@ -71,7 +112,6 @@ const readyResponseSchema = {
 
 /**
  * Constructs and configures the SyncLab Fastify instance without binding a port.
- * Separating construction from startup enables deterministic route tests via inject().
  */
 export async function buildApp(
   config: ApiConfig,
@@ -79,12 +119,14 @@ export async function buildApp(
 ): Promise<FastifyInstance> {
   const isShuttingDown = options.isShuttingDown ?? (() => false);
   const allowedOrigins = new Set(config.CORS_ORIGINS);
+  const authConfigured = isSupabaseAuthConfigured(config);
 
   const app = Fastify({
     bodyLimit: API_BODY_LIMIT_BYTES,
     requestTimeout: API_REQUEST_TIMEOUT_MS,
     connectionTimeout: API_REQUEST_TIMEOUT_MS,
-    // Disable Fastify's raw header pass-through so genReqId always sanitizes incoming IDs.
+    trustProxy: config.TRUST_PROXY,
+    // Disable raw header pass-through so genReqId always sanitizes incoming IDs.
     requestIdHeader: false,
     genReqId: (req) => resolveRequestId(req.headers['x-request-id']),
     logger: {
@@ -114,7 +156,6 @@ export async function buildApp(
 
   await app.register(cors, {
     origin: (origin, callback) => {
-      // Allow non-browser requests with no Origin header (e.g., curl, health checks).
       if (!origin) {
         callback(null, false);
         return;
@@ -128,6 +169,18 @@ export async function buildApp(
     maxAge: 600,
   });
 
+  // Process-local rate limit (document distributed store need before horizontal scaling).
+  await app.register(rateLimit, {
+    max: config.RATE_LIMIT_MAX,
+    timeWindow: config.RATE_LIMIT_WINDOW_MS,
+    errorResponseBuilder: () =>
+      new AppError(
+        429,
+        'RATE_LIMIT_EXCEEDED',
+        'Too many requests. Please slow down and try again.',
+      ),
+  });
+
   app.addHook('onSend', async (request, reply, payload) => {
     void reply.header('x-request-id', request.id);
     return payload;
@@ -135,6 +188,46 @@ export async function buildApp(
 
   app.setErrorHandler(handleApiError);
   app.setNotFoundHandler(handleNotFound);
+
+  const privilegedClient = authConfigured ? createPrivilegedSupabaseClient(config) : null;
+  const eventRecorder =
+    options.eventRecorder ?? new DefaultSecurityEventRecorder(app.log, privilegedClient);
+  const tokenVerifier =
+    options.tokenVerifier !== undefined
+      ? options.tokenVerifier
+      : authConfigured
+        ? new SupabaseTokenVerifier(createUserSupabaseClient(config))
+        : null;
+  const profileRepository =
+    options.profileRepository !== undefined
+      ? options.profileRepository
+      : authConfigured
+        ? new SupabaseProfileRepository(config)
+        : null;
+
+  const postgresManager =
+    options.collectionRepository === undefined && config.DATABASE_URL
+      ? new PostgresClientManager({
+          connectionString: config.DATABASE_URL,
+          ssl: config.DATABASE_SSL,
+        })
+      : null;
+
+  if (postgresManager) {
+    app.addHook('onClose', async () => {
+      await postgresManager.close();
+    });
+  }
+
+  const collectionRepository =
+    options.collectionRepository !== undefined
+      ? options.collectionRepository
+      : postgresManager
+        ? new PostgresCollectionRepository(postgresManager)
+        : null;
+
+  const authenticate = createAuthenticateHook(tokenVerifier, eventRecorder);
+  const authorization = new AuthorizationService(eventRecorder);
 
   app.get(
     '/health',
@@ -172,11 +265,28 @@ export async function buildApp(
           required: true,
           detail: draining ? 'Server is shutting down.' : 'HTTP runtime initialized.',
         },
-        // Explicitly report database as not configured until the Supabase phase.
-        database: {
-          status: 'not_configured',
+        auth: {
+          status: tokenVerifier ? 'ready' : 'not_configured',
           required: false,
-          detail: 'Database connection is not initialized in Phase 01.',
+          detail: tokenVerifier
+            ? 'Supabase Auth token verifier configured.'
+            : 'Supabase Auth environment variables are not configured.',
+        },
+        database: {
+          status: profileRepository ? 'ready' : 'not_configured',
+          required: false,
+          detail: profileRepository
+            ? 'User-scoped Supabase profile repository initialized (connection unverified).'
+            : 'Database connection is not configured.',
+        },
+        postgres: {
+          status: collectionRepository ? 'ready' : 'not_configured',
+          required: false,
+          detail: postgresManager
+            ? 'Direct PostgreSQL adapter pool initialized (connection unverified on /ready).'
+            : collectionRepository
+              ? 'Injected collection repository configured (test mode).'
+              : 'DATABASE_URL is not configured.',
         },
       };
 
@@ -184,17 +294,64 @@ export async function buildApp(
         (check) => !check.required || check.status === 'ready',
       );
 
-      const body = {
+      return reply.status(isReady ? 200 : 503).send({
         status: isReady ? ('ready' as const) : ('not_ready' as const),
         service: 'synclab-api',
         version: API_VERSION,
         timestamp: new Date().toISOString(),
         checks,
-      };
-
-      return reply.status(isReady ? 200 : 503).send(body);
+      });
     },
   );
+
+  registerProfileRoutes(app, {
+    authenticate,
+    authorization,
+    profileRepository,
+    eventRecorder,
+  });
+
+  const governanceRepository =
+    options.governanceRepository !== undefined
+      ? options.governanceRepository
+      : authConfigured
+        ? new SupabaseGovernanceRepository(config, privilegedClient)
+        : null;
+
+  registerWorkspaceRoutes(app, {
+    authenticate,
+    authorization,
+    repository: governanceRepository,
+  });
+
+  registerCollectionRoutes(app, {
+    authenticate,
+    authorization,
+    governanceRepository,
+    collectionRepository,
+  });
+
+  registerProtocolRoutes(app, {
+    authenticate,
+    governanceRepository,
+  });
+
+  const syncPushService =
+    options.syncPushService !== undefined
+      ? options.syncPushService
+      : postgresManager
+        ? new PostgresSyncPushService(
+            new PostgresPushProcessor(postgresManager),
+            new PostgresPullRepository(postgresManager),
+          )
+        : null;
+
+  registerSyncRoutes(app, {
+    authenticate,
+    authorization,
+    governanceRepository,
+    syncPushService,
+  });
 
   return app;
 }

@@ -1,0 +1,46 @@
+{
+  "name": "@synclab/sqlite-adapter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./dist/browser/index.d.ts",
+      "import": "./dist/browser/index.js"
+    },
+    "./node": {
+      "types": "./dist/node/index.d.ts",
+      "import": "./dist/node/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src",
+    "lint:fix": "eslint src --fix",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@sqlite.org/sqlite-wasm": "^3.55.0-build1",
+    "@synclab/algorithms": "workspace:*",
+    "@synclab/core": "workspace:*",
+    "@synclab/protocol": "workspace:*",
+    "@synclab/storage-contracts": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@synclab/config": "workspace:*",
+    "@types/node": "^22.15.0",
+    "eslint": "^9.26.0",
+    "typescript": "^5.8.3",
+    "vitest": "^4.1.12"
+  }
+}

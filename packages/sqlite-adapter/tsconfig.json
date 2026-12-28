@@ -1,0 +1,10 @@
+{
+  "extends": "@synclab/config/tsconfig/library.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    "lib": ["ES2023", "DOM", "WebWorker"],
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": ["src/**/*.ts"]
+}

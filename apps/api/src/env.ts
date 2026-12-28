@@ -17,11 +17,32 @@ function isValidHttpOrigin(origin: string): boolean {
   }
 }
 
+const optionalNonEmpty = z
+  .string()
+  .trim()
+  .transform((value) => (value.length === 0 ? undefined : value))
+  .optional();
+
+const optionalHttpUrl = z
+  .string()
+  .trim()
+  .transform((value) => (value.length === 0 ? undefined : value))
+  .refine((value) => value === undefined || isValidHttpOrigin(value), {
+    message: 'Must be an explicit http(s) URL origin without paths.',
+  })
+  .optional();
+
 export const apiEnvSchema = z.object({
   NODE_ENV: nodeEnvSchema,
   HOST: z.string().trim().min(1).default('127.0.0.1'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   LOG_LEVEL: logLevelSchema,
+  TRUST_PROXY: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(10_000).default(100),
+  RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).max(3_600_000).default(60_000),
   CORS_ORIGINS: z
     .string()
     .default('http://localhost:5173')
@@ -32,9 +53,26 @@ export const apiEnvSchema = z.object({
     .refine((origins) => origins.every(isValidHttpOrigin), {
       message: 'Origins must be explicit http(s) origins (no wildcards or paths).',
     }),
+  SUPABASE_URL: optionalHttpUrl,
+  SUPABASE_PUBLISHABLE_KEY: optionalNonEmpty,
+  // Privileged server-only credentials — strictly optional and never exposed to browser builds.
+  SUPABASE_SECRET_KEY: optionalNonEmpty,
+  DATABASE_URL: optionalNonEmpty.refine(
+    (value) =>
+      value === undefined || value.startsWith('postgres://') || value.startsWith('postgresql://'),
+    { message: 'DATABASE_URL must use postgres:// or postgresql://.' },
+  ),
+  DATABASE_SSL: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
 });
 
 export type ApiConfig = z.infer<typeof apiEnvSchema>;
+
+export function isSupabaseAuthConfigured(config: ApiConfig): boolean {
+  return Boolean(config.SUPABASE_URL && config.SUPABASE_PUBLISHABLE_KEY);
+}
 
 /**
  * Loads and validates API environment configuration from the supplied source.

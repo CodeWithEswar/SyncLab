@@ -41,12 +41,12 @@ flowchart TD
     SQLite["packages/sqlite-adapter (Planned)"]
     Postgres["packages/postgres-adapter (Planned)"]
     Supabase["packages/supabase-adapter (Planned)"]
-    UI["packages/ui (Planned)"]
+    UI["packages/ui (Implemented)"]
     SDK["packages/sdk (Planned)"]
 
     Web --> Config
     API --> Config
-    Web -.-> UI
+    Web --> UI
     Web -.-> SDK
     API -.-> Core
     API -.-> Postgres
@@ -65,7 +65,7 @@ flowchart TD
     Supabase -.-> Core
 ```
 
-Solid arrows represent implemented Phase 01 dependencies. Dashed arrows represent planned future dependencies.
+Solid arrows represent implemented Phase 01–02 dependencies. Dashed arrows represent planned future dependencies.
 
 ## 3. Monorepo Package Inventory
 
@@ -88,7 +88,7 @@ Solid arrows represent implemented Phase 01 dependencies. Dashed arrows represen
 | `packages/supabase-adapter`  | Planned                    | Supabase Auth and Realtime notification adapter                                                            |
 | `packages/telemetry`         | Planned                    | OpenTelemetry instrumentation helpers                                                                      |
 | `packages/sdk`               | Planned                    | Public developer SDK composing approved contracts                                                          |
-| `packages/ui`                | Planned                    | Shared Graphite design system components                                                                   |
+| `packages/ui`                | **Implemented (Phase 02)** | Shared Graphite design tokens, brand SVG assets, motion, icons, providers, accessible UI primitives        |
 
 ## 4. Enforced Dependency & Boundary Rules
 

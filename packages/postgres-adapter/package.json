@@ -1,0 +1,38 @@
+{
+  "name": "@synclab/postgres-adapter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src",
+    "lint:fix": "eslint src --fix",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@synclab/database-types": "workspace:*",
+    "@synclab/protocol": "workspace:*",
+    "@synclab/storage-contracts": "workspace:*",
+    "pg": "^8.16.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@synclab/config": "workspace:*",
+    "@types/node": "^22.15.0",
+    "@types/pg": "^8.15.2",
+    "eslint": "^9.26.0",
+    "typescript": "^5.8.3",
+    "vitest": "^4.1.12"
+  }
+}

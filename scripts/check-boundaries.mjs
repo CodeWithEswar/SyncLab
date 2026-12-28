@@ -10,7 +10,10 @@ const BROWSER_FORBIDDEN_IMPORTS = [
   /^fastify(\/|$)/,
   /^@fastify\//,
   /^better-sqlite3(\/|$)/,
+  /^pg(\/|$)/,
   /^@synclab\/api(\/|$)/,
+  /^@synclab\/postgres-adapter(\/|$)/,
+  /^@synclab\/sqlite-adapter\/node(\/|$)/,
   /^@supabase\/service-role/,
 ];
 
@@ -168,13 +171,19 @@ async function main() {
   }
 
   // 3. Check core/protocol/algorithms framework independence when they exist
-  const purePackages = ['@synclab/core', '@synclab/protocol', '@synclab/algorithms'];
+  const purePackages = [
+    '@synclab/core',
+    '@synclab/protocol',
+    '@synclab/algorithms',
+    '@synclab/storage-contracts',
+  ];
   const forbiddenPureDeps = [
     'react',
     'react-dom',
     'fastify',
     '@supabase/supabase-js',
     'better-sqlite3',
+    'pg',
   ];
   for (const purePkg of purePackages) {
     const info = manifests.get(purePkg);

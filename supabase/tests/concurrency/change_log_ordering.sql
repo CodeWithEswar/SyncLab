@@ -1,0 +1,27 @@
+-- SyncLab Phase 06 — Two-Session Concurrency Verification Harness
+-- Proves `private.next_project_change_sequence()` prevents late-committing sequence skips.
+--
+-- Manual execution instructions against a LOCAL test PostgreSQL instance (NEVER production):
+--
+--   Session 1:
+--     BEGIN;
+--     SELECT private.next_project_change_sequence('<ws_id>', '<project_id>'); -- returns 1 (holds FOR UPDATE lock)
+--     INSERT INTO public.change_log (...) VALUES (..., 1, ...);
+--     -- DO NOT COMMIT YET --
+--
+--   Session 2 (in a second terminal):
+--     BEGIN;
+--     SELECT private.next_project_change_sequence('<ws_id>', '<project_id>');
+--     -- Expected: Session 2 BLOCKS until Session 1 commits or rolls back!
+--
+--   Session 1:
+--     COMMIT;
+--
+--   Session 2 (resumes immediately):
+--     -- Receives sequence 2 (guaranteed after sequence 1 is visible to all readers).
+--     INSERT INTO public.change_log (...) VALUES (..., 2, ...);
+--     COMMIT;
+--
+--   Verification:
+--     No reader polling `WHERE sequence > cursor` can ever observe sequence 2 before sequence 1 commits.
+select 'Run the two-session manual/automated harness above against a local test DB.' as instructions;

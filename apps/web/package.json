@@ -14,19 +14,35 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.49.4",
+    "@synclab/algorithms": "workspace:*",
     "@synclab/config": "workspace:*",
+    "@synclab/core": "workspace:*",
+    "@synclab/permissions": "workspace:*",
+    "@synclab/protocol": "workspace:*",
+    "@synclab/sqlite-adapter": "workspace:*",
+    "@synclab/storage-contracts": "workspace:*",
+    "@synclab/ui": "workspace:*",
+    "@tanstack/react-query": "^5.66.0",
+    "framer-motion": "^12.0.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "zod": "^4.6.7"
+    "react-router": "^7.5.0",
+    "zod": "^4.6.7",
+    "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.1.0",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.0",
+    "@testing-library/user-event": "^14.6.1",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.4.1",
+    "axe-core": "^4.10.3",
     "eslint": "^9.26.0",
     "jsdom": "^29.0.0",
+    "tailwindcss": "^4.1.0",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
     "vitest": "^4.1.12"

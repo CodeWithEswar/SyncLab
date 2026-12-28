@@ -2,6 +2,8 @@
   "files": [],
   "references": [
     { "path": "./packages/config" },
+    { "path": "./packages/permissions" },
+    { "path": "./packages/ui" },
     { "path": "./apps/api" },
     { "path": "./apps/web" }
   ]
