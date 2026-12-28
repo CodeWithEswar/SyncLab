@@ -1,10 +1,12 @@
-import { lazy } from 'react';
+import { lazy, Suspense } from 'react';
 import {
+  Navigate,
   createBrowserRouter,
   createMemoryRouter,
   useNavigate,
   type RouteObject,
 } from 'react-router';
+import { LoadingState } from '@synclab/ui';
 import type { WebConfig } from '../../env';
 import { ProtectedRoute } from '../../features/auth/guards/ProtectedRoute';
 import { ApplicationShell } from '../../layouts/application-shell/ApplicationShell';
@@ -59,6 +61,7 @@ const PerformanceStudioPage = lazy(
 const QualityStudioPage = lazy(() => import('../../features/quality/QualityStudioPage'));
 const ReleaseStudioPage = lazy(() => import('../../features/release/ReleaseStudioPage'));
 const RecruiterPage = lazy(() => import('../../features/recruiter/RecruiterPage'));
+const LandingPage = lazy(() => import('../../features/landing/LandingPage'));
 const SdkExplorerPage = lazy(() => import('../../features/sdk/SdkExplorerPage'));
 const CliExplorerPage = lazy(() => import('../../features/cli/CliExplorerPage'));
 const ReactStudioPage = lazy(() => import('../../features/react-studio/ReactStudioPage'));
@@ -77,12 +80,13 @@ const LazyDesignSystemLab = import.meta.env.DEV
 function DevLabRoute() {
   const navigate = useNavigate();
   if (!LazyDesignSystemLab) return null;
-  return <LazyDesignSystemLab onBackHome={() => void navigate('/')} />;
+  return <LazyDesignSystemLab onBackHome={() => void navigate('/overview')} />;
 }
 
 export function buildAppRoutes(config: WebConfig): RouteObject[] {
   const children: RouteObject[] = [
-    { index: true, element: <OverviewPage /> },
+    { path: 'overview', element: <OverviewPage /> },
+    { path: 'app', element: <Navigate to="/overview" replace /> },
     { path: 'workspaces', element: <WorkspacesPage /> },
     {
       path: 'workspaces/new',
@@ -183,10 +187,26 @@ export function buildAppRoutes(config: WebConfig): RouteObject[] {
   children.push({ path: '*', element: <NotFoundPage /> });
 
   return [
+    {
+      path: '/',
+      element: (
+        <Suspense
+          fallback={
+            <div className="flex min-h-screen items-center justify-center bg-[var(--background)] p-6">
+              <LoadingState label="Loading SyncLab…" />
+            </div>
+          }
+        >
+          <LandingPage />
+        </Suspense>
+      ),
+      errorElement: <RouteErrorPage />,
+    },
+    { path: '/landing', element: <Navigate to="/" replace /> },
+    { path: '/welcome', element: <Navigate to="/" replace /> },
     { path: '/auth/sign-in', element: <SignInPage />, errorElement: <RouteErrorPage /> },
     { path: '/auth/callback', element: <AuthCallbackPage />, errorElement: <RouteErrorPage /> },
     {
-      path: '/',
       element: <ApplicationShell config={config} />,
       errorElement: <RouteErrorPage />,
       children,
@@ -198,6 +218,6 @@ export function createAppRouter(config: WebConfig) {
   return createBrowserRouter(buildAppRoutes(config));
 }
 
-export function createTestRouter(config: WebConfig, initialEntries: string[] = ['/']) {
+export function createTestRouter(config: WebConfig, initialEntries: string[] = ['/overview']) {
   return createMemoryRouter(buildAppRoutes(config), { initialEntries });
 }

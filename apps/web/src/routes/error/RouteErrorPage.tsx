@@ -23,7 +23,7 @@ export default function RouteErrorPage() {
         retryLabel="Reload route"
       />
       <div className="flex justify-center">
-        <Button variant="outline" size="sm" onClick={() => void navigate('/')}>
+        <Button variant="outline" size="sm" onClick={() => void navigate('/overview')}>
           Return to overview
         </Button>
       </div>

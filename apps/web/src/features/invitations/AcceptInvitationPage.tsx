@@ -93,7 +93,7 @@ export default function AcceptInvitationPage() {
           <Button size="sm" onClick={() => void handleAccept()}>
             Accept invitation
           </Button>
-          <Button variant="outline" size="sm" onClick={() => void navigate('/')}>
+          <Button variant="outline" size="sm" onClick={() => void navigate('/overview')}>
             Cancel
           </Button>
         </div>

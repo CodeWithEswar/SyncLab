@@ -140,6 +140,14 @@ export default function OverviewPage() {
             <Button
               variant="outline"
               size="sm"
+              onClick={() => void navigate('/')}
+              leadingIcon={<Icon name="globe" size={14} />}
+            >
+              Landing
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => void navigate('/recruiter')}
               leadingIcon={<Icon name="sparkles" size={14} />}
             >

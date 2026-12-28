@@ -24,7 +24,7 @@ export default function NotFoundPage() {
           <Button
             variant="primary"
             size="sm"
-            onClick={() => void navigate('/')}
+            onClick={() => void navigate('/overview')}
             leadingIcon={<Icon name="arrowLeft" size={14} />}
           >
             Return to overview
