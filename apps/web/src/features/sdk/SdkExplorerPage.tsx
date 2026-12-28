@@ -19,6 +19,7 @@ import {
   Alert,
   Badge,
   Button,
+  CodeBlock,
   PanelBody,
   PanelHeader,
   Table,
@@ -362,9 +363,15 @@ export default function SdkExplorerPage() {
               </h2>
             </PanelHeader>
             <PanelBody>
-              <pre className="overflow-x-auto rounded-md border border-[var(--border)] bg-[var(--surface)] p-4 font-mono text-xs text-[var(--foreground)]">
-                {QUICK_START_SNIPPET}
-              </pre>
+              <CodeBlock
+                code={QUICK_START_SNIPPET}
+                language="typescript"
+                filename="quick-start.ts"
+                showLineNumbers
+                highlightLines={[11, 12, 13, 14, 15, 16, 17, 18]}
+                allowExpand
+                allowWrapToggle
+              />
             </PanelBody>
           </ContentPanel>
         </TabsContent>

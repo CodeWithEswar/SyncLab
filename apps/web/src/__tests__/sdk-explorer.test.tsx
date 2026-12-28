@@ -59,7 +59,7 @@ describe('SDK Explorer (Phase 31)', () => {
     await waitFor(() => expect(screen.getByText('disposed')).toBeInTheDocument());
 
     await user.click(screen.getByRole('tab', { name: 'API Explorer' }));
-    expect(await screen.findByText('createSyncClient')).toBeInTheDocument();
+    expect((await screen.findAllByText('createSyncClient')).length).toBeGreaterThanOrEqual(1);
 
     await user.click(screen.getByRole('tab', { name: 'Adapters & Runtime' }));
     expect(await screen.findByText('Node.js >= 22 LTS')).toBeInTheDocument();

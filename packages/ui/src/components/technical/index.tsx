@@ -1,73 +1,14 @@
 import type { ReactNode } from 'react';
-import { useCopyToClipboard } from '../../hooks/useCopyToClipboard.js';
 import { Icon } from '../../icons/index.js';
 import { cn } from '../../utils/cn.js';
 import { formatByteSize, formatDuration, safeJsonStringify } from '../../utils/format.js';
+import { CodeBlock } from '../code/CodeBlock.js';
+import { InlineCode } from '../code/InlineCode.js';
 import { Timestamp } from '../data-display/index.js';
 import { ConnectionIndicator } from '../feedback/index.js';
 import { Tooltip } from '../overlays/index.js';
 
-export function InlineCode({
-  children,
-  className,
-}: {
-  readonly children: ReactNode;
-  readonly className?: string;
-}) {
-  return (
-    <code
-      className={cn(
-        'rounded-[var(--radius-xs)] border border-[var(--border)] bg-[var(--background)] px-1.5 py-0.5 font-mono text-[0.75rem] text-[var(--foreground)]',
-        className,
-      )}
-    >
-      {children}
-    </code>
-  );
-}
-
-export function CodeBlock({
-  code,
-  language,
-  className,
-}: {
-  readonly code: string;
-  readonly language?: string;
-  readonly className?: string;
-}) {
-  const { status, copy } = useCopyToClipboard();
-
-  return (
-    <div
-      className={cn(
-        'min-w-0 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)]',
-        className,
-      )}
-    >
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--sidebar)] px-3 py-1.5">
-        <span className="font-mono text-[0.6875rem] text-[var(--foreground-muted)] uppercase">
-          {language ?? 'text'}
-        </span>
-        <button
-          type="button"
-          onClick={() => void copy(code)}
-          aria-label={status === 'copied' ? 'Code copied' : 'Copy code'}
-          className="inline-flex items-center gap-1 rounded-[var(--radius-xs)] px-1.5 py-0.5 text-[0.6875rem] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
-        >
-          <Icon
-            name={status === 'copied' ? 'check' : status === 'error' ? 'warning' : 'copy'}
-            size={12}
-          />
-          <span>{status === 'copied' ? 'Copied' : status === 'error' ? 'Failed' : 'Copy'}</span>
-        </button>
-      </div>
-      {/* Safe plain-text rendering — never uses dangerouslySetInnerHTML. */}
-      <pre className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-[var(--foreground-secondary)]">
-        <code>{code}</code>
-      </pre>
-    </div>
-  );
-}
+export { CodeBlock, InlineCode };
 
 export function JsonPreview({
   value,
@@ -80,6 +21,8 @@ export function JsonPreview({
     <CodeBlock
       code={safeJsonStringify(value, 2)}
       language="json"
+      showLineNumbers={false}
+      allowWrapToggle
       {...(className !== undefined ? { className } : {})}
     />
   );

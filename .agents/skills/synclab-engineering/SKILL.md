@@ -141,6 +141,12 @@ Never mark a phase complete when a mandatory acceptance criterion fails or an un
 | Deployment & Release (`DEPLOY-001`–`030`) | [deployment-governance.md](./references/deployment-governance.md) | Hosting, Docker, env separation, CI/CD, npm publishing, backup & DR |
 | Product Presentation (`PRODUCT-001`–`030`) | [product-presentation.md](./references/product-presentation.md) | Portfolio launch, recruiter UX, case studies, OSS governance, roadmap |
 | Application Shell (`SHELL-001`–`015`) | [application-shell.md](./references/application-shell.md) | Independent scrolling, categorized sidebar, semantic Hugeicons, breadcrumbs |
+| Auth Routing & Scrollbars (`AUTH-ROUTE`, `SCROLL`) | [auth-and-scroll-governance.md](./references/auth-and-scroll-governance.md) | Route access policies, `returnTo` safety, `7px` scrollbars, overlay stability |
+| Public Landing Page (`LANDING-001`–`015`) | [landing-page-design.md](./references/landing-page-design.md) | Public editorial layout, SVG technical art, interactive demo, SEO & honesty |
+| Syntax Highlighting (`CODE-001`–`020`) | [syntax-highlighting.md](./references/syntax-highlighting.md) | Shiki lazy engine, Graphite syntax themes, safe JSX rendering |
+| Code Block Design | [code-block-design.md](./references/code-block-design.md) | Anatomy, typography, wrapping, copy, collapsible & expand UX |
+| Editable Editor Architecture | [editor-architecture.md](./references/editor-architecture.md) | Lazy Monaco Editor, themes, model/worker disposal, safety |
+| Technical Data Rendering | [technical-data-rendering.md](./references/technical-data-rendering.md) | Terminal, Diff, JSON inspector, API request/response & redaction |
 | Distributed systems & sync | [synchronization.md](./references/synchronization.md) | Protocol, clocks, outbox, conflicts, CRDTs, Realtime, simulation |
 | Security & threat modeling | [security.md](./references/security.md) | Auth, authz, inputs, CORS/CSP, secrets, rate limits, dependencies |
 | IAM architecture | [identity-access-management.md](./references/identity-access-management.md) | Protected APIs, roles, user data, DB tables, guest mode |
@@ -212,6 +218,10 @@ Never mark a phase complete when a mandatory acceptance criterion fails or an un
 - [deployment-readiness-audit.md](./checklists/deployment-readiness-audit.md)
 - [final-release-audit.md](./checklists/final-release-audit.md)
 - [application-shell-audit.md](./checklists/application-shell-audit.md)
+- [auth-and-scroll-audit.md](./checklists/auth-and-scroll-audit.md)
+- [landing-page-audit.md](./checklists/landing-page-audit.md)
+- [code-presentation-audit.md](./checklists/code-presentation-audit.md)
+- [editor-performance-audit.md](./checklists/editor-performance-audit.md)
 - [performance-audit.md](./checklists/performance-audit.md)
 - [testing-audit.md](./checklists/testing-audit.md)
 - [github-audit.md](./checklists/github-audit.md)

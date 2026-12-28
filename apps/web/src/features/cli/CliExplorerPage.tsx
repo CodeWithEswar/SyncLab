@@ -3,6 +3,7 @@ import {
   Alert,
   Badge,
   Button,
+  CodeBlock,
   FieldLabel,
   FormField,
   Input,
@@ -18,6 +19,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  TerminalBlock,
 } from '@synclab/ui';
 import { ContentPanel, PageHeader, PageLayout } from '../../layouts/page-layout/PageLayout';
 
@@ -277,7 +279,7 @@ export default function CliExplorerPage() {
                 </Button>
               </div>
 
-              <div className="space-y-2 rounded-md border border-[var(--border)] bg-[var(--surface)] p-4">
+              <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-[var(--foreground-muted)]">
                     Generated command (preview only)
@@ -286,9 +288,7 @@ export default function CliExplorerPage() {
                     {copied ? 'Copied' : 'Copy command'}
                   </Button>
                 </div>
-                <pre className="overflow-x-auto font-mono text-xs text-[var(--foreground)]">
-                  {generatedCommand}
-                </pre>
+                <TerminalBlock title="CLI preview" command={generatedCommand} illustrative />
               </div>
             </PanelBody>
           </ContentPanel>
@@ -360,9 +360,14 @@ export default function CliExplorerPage() {
               </h2>
             </PanelHeader>
             <PanelBody>
-              <pre className="overflow-x-auto rounded-md border border-[var(--border)] bg-[var(--surface)] p-4 font-mono text-xs text-[var(--foreground)]">
-                {CI_RECIPE}
-              </pre>
+              <CodeBlock
+                code={CI_RECIPE}
+                language="bash"
+                filename="ci-sync-check.sh"
+                showLineNumbers
+                allowWrapToggle
+                allowExpand
+              />
             </PanelBody>
           </ContentPanel>
         </TabsContent>

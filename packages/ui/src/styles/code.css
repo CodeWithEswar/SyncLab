@@ -1,0 +1,79 @@
+/*
+ * SyncLab Graphite Syntax & Code Block Design Tokens (CODE-002, CODE-013)
+ * Coordinated dark and light tokens consumed by Shiki themes, Monaco, and code UI.
+ */
+
+:root,
+[data-theme='dark'] {
+  --code-background: #0d0d10;
+  --code-header: #18181b;
+  --code-footer: #111113;
+  --code-border: #27272a;
+  --code-foreground: #d4d4d8;
+  --code-comment: #8b949e;
+  --code-keyword: #c792ea;
+  --code-string: #a5d6a7;
+  --code-function: #82aaff;
+  --code-variable: #e2c08d;
+  --code-number: #f78c6c;
+  --code-operator: #89ddff;
+  --code-line-number: #71717a;
+  --code-selection: #272f45;
+  --code-highlight: #1c2029;
+  --code-word-highlight: rgb(130 170 255 / 0.18);
+  --code-word-highlight-border: rgb(130 170 255 / 0.42);
+  --code-added-bg: rgb(34 197 94 / 0.12);
+  --code-added-border: #4ade80;
+  --code-removed-bg: rgb(239 68 68 / 0.12);
+  --code-removed-border: #f87171;
+  --code-warning-bg: rgb(245 158 11 / 0.12);
+  --code-warning-border: #fbbf24;
+  --code-error-bg: rgb(239 68 68 / 0.15);
+  --code-error-border: #f87171;
+}
+
+[data-theme='light'] {
+  --code-background: #f8f8fa;
+  --code-header: #f1f1f4;
+  --code-footer: #f4f4f6;
+  --code-border: #e4e4e7;
+  --code-foreground: #18181b;
+  --code-comment: #5c6470;
+  --code-keyword: #7c3aed;
+  --code-string: #166534;
+  --code-function: #1d4ed8;
+  --code-variable: #92400e;
+  --code-number: #b45309;
+  --code-operator: #0369a1;
+  --code-line-number: #71717a;
+  --code-selection: #dbeafe;
+  --code-highlight: #eef2ff;
+  --code-word-highlight: rgb(29 78 216 / 0.12);
+  --code-word-highlight-border: rgb(29 78 216 / 0.35);
+  --code-added-bg: rgb(22 163 74 / 0.1);
+  --code-added-border: #16a34a;
+  --code-removed-bg: rgb(220 38 38 / 0.1);
+  --code-removed-border: #dc2626;
+  --code-warning-bg: rgb(217 119 6 / 0.1);
+  --code-warning-border: #d97706;
+  --code-error-bg: rgb(220 38 38 / 0.12);
+  --code-error-border: #dc2626;
+}
+
+.synclab-code-line-num {
+  display: inline-block;
+  min-width: 2.5rem;
+  padding-right: 0.9rem;
+  text-align: right;
+  color: var(--code-line-number);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.synclab-code-mark {
+  background-color: var(--code-word-highlight);
+  box-shadow: inset 0 -1px 0 var(--code-word-highlight-border);
+  border-radius: 2px;
+  padding: 0 2px;
+}

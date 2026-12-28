@@ -6,6 +6,7 @@ import {
   AlertDialog,
   AlertDialogContent,
   AlertDialogTrigger,
+  ApiRequestBlock,
   Avatar,
   Badge,
   Breadcrumb,
@@ -18,6 +19,9 @@ import {
   CardTitle,
   Checkbox,
   CodeBlock,
+  CodeEditor,
+  CodeTabs,
+  CodeWorkspace,
   CommandDialog,
   ConfirmationFeedback,
   ConnectionIndicator,
@@ -32,6 +36,7 @@ import {
   Dialog,
   DialogContent,
   DialogTrigger,
+  DiffBlock,
   Drawer,
   DrawerContent,
   DrawerTrigger,
@@ -57,6 +62,7 @@ import {
   InlineError,
   Input,
   JsonPreview,
+  JsonViewer,
   KeyValueList,
   KeyboardShortcut,
   LoadingState,
@@ -66,6 +72,7 @@ import {
   NavigationItem,
   NumberInput,
   OperationIdentifier,
+  PackageManagerTabs,
   Pagination,
   Panel,
   PanelBody,
@@ -98,6 +105,7 @@ import {
   SyncLabWordmark,
   Table,
   TableBody,
+  TerminalBlock,
   TableCaption,
   TableCell,
   TableHead,
@@ -1007,6 +1015,112 @@ export default function DesignSystemLab({ onBackHome }: { readonly onBackHome: (
                 { label: 'Reduced motion', value: 'Global MotionConfig + CSS media query' },
               ]}
             />
+          </Section>
+
+          {/* 23. Code & Developer Tools (Phase 40-R4) */}
+          <Section
+            id="code-system"
+            title="23. Code & Developer Tools (Shiki + Monaco)"
+            description="Synthetic demonstrations powered by @synclab/ui Shiki highlighter, safe JSX rendering, and lazy Monaco Editor."
+          >
+            <Stack gap={6}>
+              <CodeTabs
+                allowExpand
+                items={[
+                  {
+                    id: 'ts',
+                    label: 'TypeScript',
+                    language: 'typescript',
+                    filename: 'sync-client.ts',
+                    showLineNumbers: true,
+                    highlightLines: [2, 3],
+                    code: `const policy = {\n  maxAttempts: 8,\n  strategy: 'exponential',\n};`,
+                  },
+                  {
+                    id: 'sql',
+                    label: 'SQL',
+                    language: 'postgresql',
+                    filename: 'receipts.sql',
+                    showLineNumbers: true,
+                    code: `SELECT op_id, status\nFROM public.sync_operations\nWHERE workspace_id = $1;`,
+                  },
+                ]}
+              />
+
+              <PackageManagerTabs
+                illustrative
+                commands={{
+                  pnpm: 'pnpm add @synclab/sdk',
+                  npm: 'npm install @synclab/sdk',
+                  yarn: 'yarn add @synclab/sdk',
+                  bun: 'bun add @synclab/sdk',
+                }}
+              />
+
+              <TerminalBlock
+                title="Terminal Demo"
+                command="synclab doctor --format json"
+                output={'{"runtime":"ok","sqlite":"wal","api":"unreachable"}'}
+                exitCode={0}
+                durationMs={14.2}
+                illustrative
+              />
+
+              <DiffBlock
+                filename="retry-policy.ts"
+                original={`const retry = {\n  maxAttempts: 3,\n  delayMs: 1000,\n};`}
+                modified={`const retry = {\n  maxAttempts: 8,\n  strategy: 'exponential',\n  jitter: 'full',\n};`}
+              />
+
+              <JsonViewer
+                title="Redacted Operation Payload"
+                value={{
+                  opId: 'op_8f21',
+                  authorization: 'Bearer secret-token',
+                  bigId: '9007199254740993123',
+                  nullable: null,
+                  nested: { attempts: 3, strategy: 'exponential' },
+                }}
+              />
+
+              <ApiRequestBlock
+                method="POST"
+                endpoint="/v1/sync/push"
+                status={200}
+                durationMs={18.4}
+                correlationId="corr_demo_40r4"
+                illustrative
+                headers={{
+                  authorization: 'Bearer should-be-redacted',
+                  'content-type': 'application/json',
+                }}
+                requestBody={{ operations: [{ opId: 'op_8f21', kind: 'sale', delta: -10 }] }}
+                responseBody={{ accepted: ['op_8f21'], duplicateCount: 0 }}
+              />
+
+              <CodeWorkspace
+                title="synclab-example"
+                files={[
+                  {
+                    path: 'src/config.ts',
+                    language: 'typescript',
+                    code: `export const syncConfig = {\n  protocol: 'sync/v1',\n  batchSize: 50,\n};`,
+                  },
+                  {
+                    path: 'sql/schema.sql',
+                    language: 'sql',
+                    code: `CREATE TABLE items (\n  id text PRIMARY KEY,\n  qty integer NOT NULL\n);`,
+                  },
+                ]}
+              />
+
+              <CodeEditor
+                filename="editable-policy.ts"
+                language="typescript"
+                height={200}
+                value={`// Lazy-loaded Monaco Editor (Graphite theme)\nexport const maxRetries = 8;\n`}
+              />
+            </Stack>
           </Section>
         </Stack>
       </Container>

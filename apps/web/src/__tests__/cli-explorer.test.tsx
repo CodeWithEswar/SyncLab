@@ -63,7 +63,12 @@ describe('CLI Explorer (Phase 32)', () => {
     expect(await screen.findByText('130')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'CI Recipes' }));
-    expect(await screen.findByText(/synclab doctor --non-interactive/i)).toBeInTheDocument();
+    await waitFor(() => {
+      const codes = Array.from(document.querySelectorAll('pre code')).map(
+        (el) => el.textContent ?? '',
+      );
+      expect(codes.some((text) => /synclab doctor --non-interactive/i.test(text))).toBe(true);
+    });
 
     const results = await axe.run(container, {
       rules: { 'color-contrast': { enabled: false } },
