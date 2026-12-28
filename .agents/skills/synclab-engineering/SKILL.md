@@ -115,6 +115,32 @@ Never mark a phase complete when a mandatory acceptance criterion fails or an un
 | Idempotency & replay protection (`IDEM-001`–`030`) | [idempotency-architecture.md](./references/idempotency-architecture.md) | Fingerprinting, receipts, tombstones, concurrent deduplication |
 | Retry & resilience engine (`RET-001`–`030`) | [retry-architecture.md](./references/retry-architecture.md) | Backoff, jitter, retry budgets, circuit breakers, recovery |
 | Crash recovery & journaling (`REC-001`–`030`) | [crash-recovery-architecture.md](./references/crash-recovery-architecture.md) | Execution journal, startup reconciliation, worker supervision, fencing |
+| Distributed logical clocks (`CLK-001`–`030`) | [distributed-clock-architecture.md](./references/distributed-clock-architecture.md) | Lamport, Vector, HLC, causal ordering, replica identity, causal graphs |
+| Conflict detection & 3-way diff (`CON-001`–`030`) | [conflict-detection-architecture.md](./references/conflict-detection-architecture.md) | Structural diff, field overlap, tombstones, dedup, conflict dependencies |
+| Conflict resolution & merge (`RES-001`–`035`) | [conflict-resolution-architecture.md](./references/conflict-resolution-architecture.md) | Strategy registry, 3-way/op merge, idempotency, policy versioning, reconciliation |
+| CRDT engine & semilattice merges (`CRDT-001`–`036`) | [crdt-architecture.md](./references/crdt-architecture.md) | G/PN-Counter, G/OR-Set, LWW-Register, CRDT Map, dot contexts, command idempotency |
+| Distributed consistency & convergence (`CONS-001`–`037`) | [distributed-consistency.md](./references/distributed-consistency.md) | Canonical state hashing, Merkle trees, quiescence, divergence, anti-entropy, invariants |
+| Virtual devices & replica isolation (`DEV-001`–`036`) | [virtual-device-architecture.md](./references/virtual-device-architecture.md) | Replica identities, incarnation, lifecycle, transport isolation, cloning, templates |
+| Network topology playground (`TOP-001`–`030`) | [topology-architecture.md](./references/topology-architecture.md) | React Flow canvas, deterministic layouts, traffic buffers, layout persistence |
+| Network failure injection (`NET-001`–`035`) | [network-failure-architecture.md](./references/network-failure-architecture.md) | Transport interception, seeded RNG, virtual clock, loss/dup/reorder/bandwidth |
+| Chaos engineering studio (`CHAOS-001`–`035`) | [chaos-engineering-architecture.md](./references/chaos-engineering-architecture.md) | Declarative scenarios, compiler, fault overlays, assertions, emergency stop |
+| Datasets & domain transactions (`DATA-001`–`035`) | [dataset-architecture.md](./references/dataset-architecture.md) | Dynamic schemas, migrations, inventory, exact ledger, synthetic data, import/export |
+| Conflict inspector & visual merge (`INS-001`–`031`) | [conflict-inspection-architecture.md](./references/conflict-inspection-architecture.md) | 4-way merge drafts, Myers line diff, stale-preview guard, dependency impact, bulk resolution |
+| Operation inspector & queue intel (`OPS-001`–`030`) | [operation-inspection-architecture.md](./references/operation-inspection-architecture.md) | State dimensions, allowlist redaction, dead-letter recovery, trace ring buffer |
+| Time Machine & event replay (`TIME-001`–`030`) | [deterministic-time-machine.md](./references/deterministic-time-machine.md) | Virtual clock, snapshots, binary search seek, forks, divergence, sandbox isolation |
+| Observability & reliability (`OBS-001`–`030`) | [observability-architecture.md](./references/observability-architecture.md) | Metrics, histograms, W3C tracing, cardinality limits, health, alerts, SLOs |
+| Benchmarks & load testing (`BENCH-001`–`030`) | [benchmark-architecture.md](./references/benchmark-architecture.md) | Reproducible benchmarks, seeded workloads, stats, regression policies, isolation |
+| Public Sync SDK (`SDK-001`–`030`) | [sdk-architecture.md](./references/sdk-architecture.md) | Framework-independent SDK, adapters, plugins, errors, packaging, semver |
+| Developer CLI (`CLI-001`–`030`) | [cli-architecture.md](./references/cli-architecture.md) | Typed commands, scaffolding, exit codes, JSON stdout, terminal safety, CI |
+| React Integration SDK (`RCT-001`–`030`) | [react-sdk-architecture.md](./references/react-sdk-architecture.md) | `SyncProvider`, `useSyncExternalStore`, selective subscriptions, StrictMode |
+| Real-World Applications (`APP-001`–`025`) | [example-application-architecture.md](./references/example-application-architecture.md) | Inventory, Tasks, Financial Ledger, Notes, domain invariants, blueprints |
+| Developer Documentation (`DOC-001`–`030`) | [documentation-architecture.md](./references/documentation-architecture.md) | Docs portal, real Algorithm Academy, contributor files, link/drift checks |
+| Security & Privacy (`SEC-001`–`030`) | [security-hardening.md](./references/security-hardening.md) | Defense-in-depth, RLS, DevSecOps, incident response, privacy, release gates |
+| Performance Engineering (`PERF-001`–`030`) | [performance-engineering.md](./references/performance-engineering.md) | Baselines, caching, LRU, adaptive batching, SQLite/PG plans, bundle budgets |
+| Quality Engineering (`QA-001`–`030`) | [quality-engineering.md](./references/quality-engineering.md) | Traceability, property/model testing, 3-device reliability, release readiness |
+| Deployment & Release (`DEPLOY-001`–`030`) | [deployment-governance.md](./references/deployment-governance.md) | Hosting, Docker, env separation, CI/CD, npm publishing, backup & DR |
+| Product Presentation (`PRODUCT-001`–`030`) | [product-presentation.md](./references/product-presentation.md) | Portfolio launch, recruiter UX, case studies, OSS governance, roadmap |
+| Application Shell (`SHELL-001`–`015`) | [application-shell.md](./references/application-shell.md) | Independent scrolling, categorized sidebar, semantic Hugeicons, breadcrumbs |
 | Distributed systems & sync | [synchronization.md](./references/synchronization.md) | Protocol, clocks, outbox, conflicts, CRDTs, Realtime, simulation |
 | Security & threat modeling | [security.md](./references/security.md) | Auth, authz, inputs, CORS/CSP, secrets, rate limits, dependencies |
 | IAM architecture | [identity-access-management.md](./references/identity-access-management.md) | Protected APIs, roles, user data, DB tables, guest mode |
@@ -160,6 +186,32 @@ Never mark a phase complete when a mandatory acceptance criterion fails or an un
 - [idempotency-audit.md](./checklists/idempotency-audit.md)
 - [retry-engine-audit.md](./checklists/retry-engine-audit.md)
 - [crash-recovery-audit.md](./checklists/crash-recovery-audit.md)
+- [logical-clock-audit.md](./checklists/logical-clock-audit.md)
+- [conflict-detection-audit.md](./checklists/conflict-detection-audit.md)
+- [resolution-engine-audit.md](./checklists/resolution-engine-audit.md)
+- [crdt-correctness-audit.md](./checklists/crdt-correctness-audit.md)
+- [consistency-audit.md](./checklists/consistency-audit.md)
+- [virtual-device-audit.md](./checklists/virtual-device-audit.md)
+- [topology-audit.md](./checklists/topology-audit.md)
+- [network-failure-audit.md](./checklists/network-failure-audit.md)
+- [chaos-experiment-audit.md](./checklists/chaos-experiment-audit.md)
+- [dataset-audit.md](./checklists/dataset-audit.md)
+- [conflict-inspector-audit.md](./checklists/conflict-inspector-audit.md)
+- [operation-inspector-audit.md](./checklists/operation-inspector-audit.md)
+- [time-machine-audit.md](./checklists/time-machine-audit.md)
+- [observability-audit.md](./checklists/observability-audit.md)
+- [benchmark-audit.md](./checklists/benchmark-audit.md)
+- [sdk-audit.md](./checklists/sdk-audit.md)
+- [cli-audit.md](./checklists/cli-audit.md)
+- [react-sdk-audit.md](./checklists/react-sdk-audit.md)
+- [application-integration-audit.md](./checklists/application-integration-audit.md)
+- [documentation-audit.md](./checklists/documentation-audit.md)
+- [security-release-readiness.md](./checklists/security-release-readiness.md)
+- [performance-release-readiness.md](./checklists/performance-release-readiness.md)
+- [production-readiness-audit.md](./checklists/production-readiness-audit.md)
+- [deployment-readiness-audit.md](./checklists/deployment-readiness-audit.md)
+- [final-release-audit.md](./checklists/final-release-audit.md)
+- [application-shell-audit.md](./checklists/application-shell-audit.md)
 - [performance-audit.md](./checklists/performance-audit.md)
 - [testing-audit.md](./checklists/testing-audit.md)
 - [github-audit.md](./checklists/github-audit.md)

@@ -1,0 +1,9 @@
+{
+  "extends": "@synclab/config/tsconfig/library.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    "lib": ["ES2023", "DOM"],
+    "noEmit": true
+  },
+  "include": ["src/**/*.ts"]
+}

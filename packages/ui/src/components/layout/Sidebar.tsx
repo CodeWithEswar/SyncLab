@@ -87,7 +87,7 @@ export function SidebarProvider({
     <SidebarContext.Provider value={value}>
       <div
         data-sidebar-state={open ? 'expanded' : 'collapsed'}
-        className="flex min-h-screen w-full min-w-0 bg-[var(--background)] text-[var(--foreground)]"
+        className="flex h-dvh min-h-0 w-full min-w-0 overflow-hidden bg-[var(--background)] text-[var(--foreground)]"
       >
         {children}
       </div>
@@ -125,8 +125,8 @@ export function Sidebar({
         aria-label={ariaLabel}
         data-state={open ? 'expanded' : 'collapsed'}
         className={cn(
-          'relative hidden shrink-0 flex-col border-r border-[var(--border)] bg-[var(--sidebar)] transition-[width] duration-[var(--duration-normal)] ease-[var(--ease-standard)] md:flex',
-          open ? 'w-[16rem]' : 'w-[3.75rem]',
+          'relative hidden h-full min-h-0 shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--sidebar)] transition-[width] duration-[var(--duration-normal)] ease-[var(--ease-standard)] md:flex',
+          open ? 'w-[15.5rem]' : 'w-[3.75rem]',
           className,
         )}
         {...props}
@@ -182,7 +182,7 @@ export function SidebarTrigger({
       <IconButton
         aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
         aria-expanded={mobileOpen}
-        icon={<Icon name={mobileOpen ? 'close' : 'command'} size={16} />}
+        icon={<Icon name={mobileOpen ? 'close' : 'menu'} size={16} />}
         onClick={() => setMobileOpen(!mobileOpen)}
         className={className}
       />
@@ -206,7 +206,7 @@ export function SidebarTrigger({
       <IconButton
         aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
         aria-expanded={mobileOpen}
-        icon={<Icon name="command" size={16} />}
+        icon={<Icon name="menu" size={16} />}
         onClick={() => setMobileOpen(!mobileOpen)}
         className={cn('md:hidden', className)}
       />
@@ -223,7 +223,9 @@ export function SidebarTrigger({
 
 export function SidebarInset({ children, className }: HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('flex min-h-screen min-w-0 flex-1 flex-col', className)}>{children}</div>
+    <div className={cn('flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden', className)}>
+      {children}
+    </div>
   );
 }
 
@@ -239,7 +241,12 @@ export function SidebarHeader({ children, className }: HTMLAttributes<HTMLDivEle
 
 export function SidebarContent({ children, className }: HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 py-3', className)}>
+    <div
+      className={cn(
+        'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain px-2 py-3',
+        className,
+      )}
+    >
       {children}
     </div>
   );

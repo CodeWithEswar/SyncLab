@@ -19,6 +19,7 @@
     "@fastify/rate-limit": "^10.2.0",
     "@supabase/supabase-js": "^2.49.4",
     "@synclab/config": "workspace:*",
+    "@synclab/core": "workspace:*",
     "@synclab/permissions": "workspace:*",
     "@synclab/postgres-adapter": "workspace:*",
     "@synclab/protocol": "workspace:*",

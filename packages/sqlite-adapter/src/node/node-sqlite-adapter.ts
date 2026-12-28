@@ -24,6 +24,7 @@ import {
 } from '@synclab/storage-contracts';
 import { DatabaseLifecycleMachine } from '../connection/lifecycle.js';
 import { LOCAL_MIGRATIONS, LOCAL_SCHEMA_VERSION } from '../migrations/registry.js';
+import { BoundedStatementCache, type StatementCacheMetrics } from './prepared-statement-cache.js';
 
 export interface NodeSqliteAdapterOptions {
   readonly scope: LocalDatabaseScope;
@@ -73,6 +74,7 @@ export class NodeSqliteAdapter {
   public readonly filePath: string | null;
 
   private readonly lifecycle = new DatabaseLifecycleMachine();
+  private readonly statementCache = new BoundedStatementCache(64);
   private db: DatabaseSync | null = null;
   private lastIntegrityCheck: IntegrityCheckResult | null = null;
   private lastOperationDurationMs: number | null = null;
@@ -268,10 +270,14 @@ export class NodeSqliteAdapter {
     }
   }
 
+  public getStatementCacheMetrics(): StatementCacheMetrics {
+    return this.statementCache.getMetrics();
+  }
+
   public getMetadata(): LocalMetadata {
     const db = this.requireDb();
-    const row = db
-      .prepare('SELECT * FROM local_metadata WHERE database_id = ? LIMIT 1')
+    const row = this.statementCache
+      .prepare(db, 'SELECT * FROM local_metadata WHERE database_id = ? LIMIT 1')
       .get(this.databaseId) as Record<string, unknown> | undefined;
     if (!row) {
       throw new LocalStorageError('DATABASE_CORRUPTED', 'Missing local_metadata row.');
@@ -293,20 +299,23 @@ export class NodeSqliteAdapter {
     const db = this.requireDb();
     const now = new Date().toISOString();
     try {
-      db.prepare(
-        `INSERT INTO local_collections
-           (id, name, slug, schema_definition, schema_version, conflict_strategy, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        input.id,
-        input.name,
-        input.slug,
-        JSON.stringify(input.schemaDefinition),
-        input.schemaVersion,
-        input.conflictStrategy,
-        now,
-        now,
-      );
+      this.statementCache
+        .prepare(
+          db,
+          `INSERT INTO local_collections
+             (id, name, slug, schema_definition, schema_version, conflict_strategy, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.id,
+          input.name,
+          input.slug,
+          JSON.stringify(input.schemaDefinition),
+          input.schemaVersion,
+          input.conflictStrategy,
+          now,
+          now,
+        );
     } catch (err) {
       throw new LocalStorageError(
         'CONSTRAINT_VIOLATION',
@@ -329,8 +338,8 @@ export class NodeSqliteAdapter {
 
   public listCollections(): LocalCollection[] {
     const db = this.requireDb();
-    const rows = db
-      .prepare('SELECT * FROM local_collections ORDER BY updated_at DESC, id ASC LIMIT ?')
+    const rows = this.statementCache
+      .prepare(db, 'SELECT * FROM local_collections ORDER BY updated_at DESC, id ASC LIMIT ?')
       .all(DEFAULT_LOCAL_RESOURCE_LIMITS.maxQueryLimit) as Record<string, unknown>[];
     return rows.map((row) => ({
       id: String(row['id']),
@@ -351,11 +360,14 @@ export class NodeSqliteAdapter {
     const now = new Date().toISOString();
     const serialized = JSON.stringify(input.payload);
     try {
-      db.prepare(
-        `INSERT INTO local_records
-           (id, collection_id, payload, local_revision, server_revision, schema_version, created_at, updated_at)
-         VALUES (?, ?, ?, 1, 0, ?, ?, ?)`,
-      ).run(input.id, input.collectionId, serialized, input.schemaVersion, now, now);
+      this.statementCache
+        .prepare(
+          db,
+          `INSERT INTO local_records
+             (id, collection_id, payload, local_revision, server_revision, schema_version, created_at, updated_at)
+           VALUES (?, ?, ?, 1, 0, ?, ?, ?)`,
+        )
+        .run(input.id, input.collectionId, serialized, input.schemaVersion, now, now);
     } catch (err) {
       throw new LocalStorageError(
         'CONSTRAINT_VIOLATION',
@@ -384,8 +396,9 @@ export class NodeSqliteAdapter {
       Math.min(DEFAULT_LOCAL_RESOURCE_LIMITS.maxQueryLimit, Math.trunc(limit)),
     );
     const safeOffset = Math.max(0, Math.trunc(offset));
-    const rows = db
+    const rows = this.statementCache
       .prepare(
+        db,
         `SELECT * FROM local_records
          WHERE collection_id = ? AND deleted_at IS NULL
          ORDER BY updated_at DESC, id ASC
@@ -479,18 +492,24 @@ export class NodeSqliteAdapter {
   public getDiagnostics(): LocalDiagnosticsSnapshot {
     const db = this.requireDb();
     const colCount = Number(
-      (db.prepare('SELECT count(*) AS cnt FROM local_collections').get() as { cnt: number }).cnt,
-    );
-    const recCount = Number(
       (
-        db.prepare('SELECT count(*) AS cnt FROM local_records WHERE deleted_at IS NULL').get() as {
+        this.statementCache.prepare(db, 'SELECT count(*) AS cnt FROM local_collections').get() as {
           cnt: number;
         }
       ).cnt,
     );
+    const recCount = Number(
+      (
+        this.statementCache
+          .prepare(db, 'SELECT count(*) AS cnt FROM local_records WHERE deleted_at IS NULL')
+          .get() as { cnt: number }
+      ).cnt,
+    );
     const ver = Number(
-      (db.prepare('PRAGMA user_version').get() as { user_version?: number } | undefined)
-        ?.user_version ?? 0,
+      (
+        this.statementCache.prepare(db, 'PRAGMA user_version').get() as
+          { user_version?: number } | undefined
+      )?.user_version ?? 0,
     );
     return {
       databaseId: this.databaseId,
@@ -515,10 +534,12 @@ export class NodeSqliteAdapter {
     }
     this.lifecycle.transition('closing');
     try {
+      this.statementCache.clear();
       this.db?.close();
       this.db = null;
       this.lifecycle.transition('closed');
     } catch (err) {
+      this.statementCache.clear();
       this.lifecycle.transition('failed');
       throw new LocalStorageError('DATABASE_OPEN_FAILED', 'Failed to close SQLite database.', {
         cause: err,

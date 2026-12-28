@@ -1,0 +1,21 @@
+name: Bug report
+description: Report a reproducible SyncLab defect (do not post security vulnerabilities publicly — see SECURITY.md).
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: 'For security vulnerabilities, follow `SECURITY.md` privately instead of opening a public issue.'
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Clear description of expected vs actual behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction steps & environment
+      description: Node.js version, OS, browser, random seed (if applicable), and exact command.
+    validations:
+      required: true

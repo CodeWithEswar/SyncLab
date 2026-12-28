@@ -22,8 +22,19 @@ import {
 } from './modules/auth/authentication/token-verifier.js';
 import { createAuthenticateHook } from './modules/auth/middleware/authenticate.js';
 import { AuthorizationService } from './modules/authorization/authorization-service.js';
+import { registerBenchmarkRoutes } from './modules/benchmarks/routes.js';
 import { registerCollectionRoutes } from './modules/collections/routes.js';
+import { registerConflictRoutes } from './modules/conflicts/routes.js';
+import { registerConsistencyRoutes } from './modules/consistency/routes.js';
+import { registerDatasetRoutes } from './modules/datasets/routes.js';
+import { registerDeviceRoutes } from './modules/devices/routes.js';
+import { registerExperimentRoutes } from './modules/experiments/routes.js';
+import { registerNetworkRoutes } from './modules/network/routes.js';
+import { registerObservabilityRoutes } from './modules/observability/routes.js';
+import { registerOperationRoutes } from './modules/operations/routes.js';
+import { registerReplayRoutes } from './modules/replay/routes.js';
 import { registerProtocolRoutes } from './modules/protocol/routes.js';
+import { registerTopologyRoutes } from './modules/topology/routes.js';
 import { registerSyncRoutes } from './modules/synchronization/routes.js';
 import {
   PostgresSyncPushService,
@@ -351,6 +362,72 @@ export async function buildApp(
     authorization,
     governanceRepository,
     syncPushService,
+  });
+
+  registerConsistencyRoutes(app, {
+    authenticate,
+    authorization,
+    governanceRepository,
+  });
+
+  registerDeviceRoutes(app, {
+    authenticate,
+    authorization,
+    governanceRepository,
+  });
+
+  registerTopologyRoutes(app, {
+    authenticate,
+    authorization,
+    governanceRepository,
+  });
+
+  registerNetworkRoutes(app, {
+    authenticate,
+    authorization,
+    governanceRepository,
+  });
+
+  registerExperimentRoutes(app, {
+    authenticate,
+    authorization,
+    governanceRepository,
+  });
+
+  registerDatasetRoutes(app, {
+    authenticate,
+    authorization,
+    governanceRepository,
+  });
+
+  registerConflictRoutes(app, {
+    authenticate,
+    authorization,
+    governanceRepository,
+  });
+
+  registerOperationRoutes(app, {
+    authenticate,
+    authorization,
+    governanceRepository,
+  });
+
+  registerReplayRoutes(app, {
+    authenticate,
+    authorization,
+    governanceRepository,
+  });
+
+  registerObservabilityRoutes(app, {
+    authenticate,
+    authorization,
+    governanceRepository,
+  });
+
+  registerBenchmarkRoutes(app, {
+    authenticate,
+    authorization,
+    governanceRepository,
   });
 
   return app;

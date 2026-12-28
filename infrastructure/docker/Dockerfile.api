@@ -1,0 +1,44 @@
+# syntax=docker/dockerfile:1
+# Multi-stage production image for @synclab/api (DEPLOY-007, DEPLOY-008, DEPLOY-019).
+# Note: Build/runtime execution requires a Docker daemon (marked BLOCKED in local environments without Docker).
+
+FROM node:24-alpine AS builder
+WORKDIR /app
+
+RUN corepack enable && corepack prepare pnpm@12.23.0 --activate
+
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json turbo.json tsconfig.base.json ./
+COPY apps/api/package.json ./apps/api/
+COPY packages/config/package.json ./packages/config/
+COPY packages/algorithms/package.json ./packages/algorithms/
+COPY packages/core/package.json ./packages/core/
+COPY packages/database-types/package.json ./packages/database-types/
+COPY packages/permissions/package.json ./packages/permissions/
+COPY packages/postgres-adapter/package.json ./packages/postgres-adapter/
+COPY packages/protocol/package.json ./packages/protocol/
+COPY packages/storage-contracts/package.json ./packages/storage-contracts/
+
+RUN pnpm install --frozen-lockfile --filter @synclab/api...
+
+COPY packages ./packages
+COPY apps/api ./apps/api
+
+RUN pnpm --filter @synclab/api... build
+RUN pnpm --filter @synclab/api deploy --prod /prod/api
+
+FROM node:24-alpine AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV HOST=0.0.0.0
+ENV PORT=3001
+
+COPY --from=builder --chown=node:node /prod/api ./
+
+USER node
+EXPOSE 3001
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || '3001') + '/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+
+CMD ["node", "dist/server.js"]

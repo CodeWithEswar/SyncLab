@@ -5,7 +5,7 @@ export interface LocalMigration {
   readonly sql: string;
 }
 
-export const LOCAL_SCHEMA_VERSION = 9;
+export const LOCAL_SCHEMA_VERSION = 19;
 
 /**
  * Shared, ordered, idempotent local SQLite migrations executed inside
@@ -427,6 +427,438 @@ export const LOCAL_MIGRATIONS: readonly LocalMigration[] = [
 
       CREATE INDEX IF NOT EXISTS idx_local_recovery_sessions_started
         ON local_recovery_sessions (started_at DESC);
+    `,
+  },
+  {
+    id: '0010-logical-clock-state',
+    version: 10,
+    name: 'Create durable local_replica_clocks and local_causal_events tables',
+    sql: `
+      CREATE TABLE IF NOT EXISTS local_replica_clocks (
+        replica_id TEXT PRIMARY KEY,
+        causal_domain_id TEXT NOT NULL,
+        clock_schema_version INTEGER NOT NULL DEFAULT 1 CHECK (clock_schema_version = 1),
+        lamport_counter TEXT NOT NULL DEFAULT '0',
+        vector_context TEXT NOT NULL DEFAULT '{}' CHECK (length(vector_context) <= 16384),
+        hlc_physical TEXT NOT NULL DEFAULT '0',
+        hlc_logical TEXT NOT NULL DEFAULT '0',
+        state_revision INTEGER NOT NULL DEFAULT 0 CHECK (state_revision >= 0),
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS local_causal_events (
+        event_id TEXT PRIMARY KEY,
+        causal_domain_id TEXT NOT NULL,
+        replica_id TEXT NOT NULL,
+        operation_id TEXT NULL,
+        record_id TEXT NULL,
+        event_kind TEXT NOT NULL CHECK (event_kind IN ('local_mutation', 'remote_applied', 'message_sent', 'message_received')),
+        clock_version INTEGER NOT NULL DEFAULT 1 CHECK (clock_version = 1),
+        lamport_counter TEXT NOT NULL,
+        vector_context TEXT NOT NULL CHECK (length(vector_context) <= 16384),
+        hlc_physical TEXT NOT NULL,
+        hlc_logical TEXT NOT NULL,
+        recorded_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_local_causal_events_record
+        ON local_causal_events (record_id, recorded_at ASC)
+        WHERE record_id IS NOT NULL;
+    `,
+  },
+  {
+    id: '0011-durable-conflict-registry',
+    version: 11,
+    name: 'Create immutable local_conflict_cases and local_conflict_observations tables with deduplication constraint',
+    sql: `
+      CREATE TABLE IF NOT EXISTS local_conflict_cases (
+        conflict_id TEXT PRIMARY KEY,
+        conflict_fingerprint TEXT NOT NULL UNIQUE,
+        classification TEXT NOT NULL,
+        classification_version TEXT NOT NULL,
+        detector_version TEXT NOT NULL,
+        workspace_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        collection_id TEXT NOT NULL,
+        record_id TEXT NOT NULL,
+        local_operation_id TEXT NOT NULL,
+        remote_operation_id TEXT NULL,
+        local_fingerprint TEXT NOT NULL,
+        remote_fingerprint TEXT NULL,
+        base_revision TEXT NULL,
+        authoritative_revision TEXT NULL,
+        causal_relationship TEXT NOT NULL,
+        changed_field_paths_json TEXT NOT NULL DEFAULT '[]',
+        overlapping_field_paths_json TEXT NOT NULL DEFAULT '[]',
+        contributing_reasons_json TEXT NOT NULL DEFAULT '[]',
+        evidence_completeness TEXT NOT NULL,
+        retry_disposition TEXT NOT NULL,
+        lifecycle_state TEXT NOT NULL CHECK (
+          lifecycle_state IN ('detected', 'open', 'awaiting_evidence', 'blocked', 'ready_for_resolution', 'superseded', 'resolved')
+        ),
+        explanation TEXT NOT NULL,
+        observation_count INTEGER NOT NULL DEFAULT 1 CHECK (observation_count >= 1),
+        detected_at TEXT NOT NULL,
+        last_observed_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_local_conflict_cases_record
+        ON local_conflict_cases (record_id, lifecycle_state);
+
+      CREATE TABLE IF NOT EXISTS local_conflict_observations (
+        observation_id TEXT PRIMARY KEY,
+        conflict_id TEXT NOT NULL REFERENCES local_conflict_cases (conflict_id) ON DELETE RESTRICT,
+        observed_by TEXT NOT NULL,
+        observed_at TEXT NOT NULL,
+        note TEXT NULL
+      );
+    `,
+  },
+  {
+    id: '0012-conflict-resolutions-and-policies',
+    version: 12,
+    name: 'Create local_conflict_resolutions and local_resolution_policies tables with idempotency constraints',
+    sql: `
+      CREATE TABLE IF NOT EXISTS local_conflict_resolutions (
+        resolution_id TEXT PRIMARY KEY,
+        resolution_request_id TEXT NOT NULL UNIQUE,
+        conflict_id TEXT NOT NULL REFERENCES local_conflict_cases (conflict_id) ON DELETE RESTRICT,
+        plan_fingerprint TEXT NOT NULL,
+        strategy_id TEXT NOT NULL,
+        strategy_version INTEGER NOT NULL CHECK (strategy_version >= 1),
+        policy_version INTEGER NOT NULL CHECK (policy_version >= 1),
+        actor_id TEXT NOT NULL,
+        outcome TEXT NOT NULL CHECK (outcome IN ('applied', 'no_change')),
+        previous_revision TEXT NULL,
+        result_revision TEXT NULL,
+        proposed_payload_json TEXT NULL,
+        proposed_deleted INTEGER NOT NULL CHECK (proposed_deleted IN (0, 1)),
+        superseded_operation_ids_json TEXT NOT NULL DEFAULT '[]',
+        reason TEXT NOT NULL,
+        committed_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_local_conflict_resolutions_conflict
+        ON local_conflict_resolutions (conflict_id, committed_at DESC);
+
+      CREATE TABLE IF NOT EXISTS local_resolution_policies (
+        policy_id TEXT PRIMARY KEY,
+        collection_id TEXT NULL,
+        policy_version INTEGER NOT NULL CHECK (policy_version >= 1),
+        policy_json TEXT NOT NULL CHECK (length(policy_json) <= 16384),
+        updated_at TEXT NOT NULL
+      );
+    `,
+  },
+  {
+    id: '0013-durable-crdt-state',
+    version: 13,
+    name: 'Create local_crdt_states and local_crdt_commands tables for idempotent state-based CRDT persistence',
+    sql: `
+      CREATE TABLE IF NOT EXISTS local_crdt_states (
+        record_id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        crdt_type TEXT NOT NULL,
+        crdt_version INTEGER NOT NULL CHECK (crdt_version = 1),
+        record_incarnation TEXT NOT NULL,
+        state_json TEXT NOT NULL CHECK (length(state_json) <= 65536),
+        projected_json TEXT NOT NULL CHECK (length(projected_json) <= 65536),
+        local_revision INTEGER NOT NULL DEFAULT 1 CHECK (local_revision >= 1),
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS local_crdt_commands (
+        command_id TEXT PRIMARY KEY,
+        record_id TEXT NOT NULL,
+        replica_id TEXT NOT NULL,
+        event_id TEXT NOT NULL UNIQUE,
+        applied_at TEXT NOT NULL
+      );
+    `,
+  },
+  {
+    id: '0014-consistency-verification-reports',
+    version: 14,
+    name: 'Create immutable consistency runs, manifests, findings, reconciliation runs, and action tables',
+    sql: `
+      CREATE TABLE IF NOT EXISTS local_consistency_runs (
+        verification_id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        comparison_mode TEXT NOT NULL,
+        comparison_boundary TEXT NULL,
+        lifecycle TEXT NOT NULL,
+        status TEXT NOT NULL,
+        quiescence_status TEXT NOT NULL,
+        visited_nodes INTEGER NOT NULL DEFAULT 0 CHECK (visited_nodes >= 0),
+        excluded_branches INTEGER NOT NULL DEFAULT 0 CHECK (excluded_branches >= 0),
+        compared_records INTEGER NOT NULL DEFAULT 0 CHECK (compared_records >= 0),
+        finding_count INTEGER NOT NULL DEFAULT 0 CHECK (finding_count >= 0),
+        stale INTEGER NOT NULL DEFAULT 0 CHECK (stale IN (0, 1)),
+        summary TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        completed_at TEXT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_local_consistency_runs_started
+        ON local_consistency_runs (started_at DESC);
+
+      CREATE TABLE IF NOT EXISTS local_consistency_manifests (
+        manifest_id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        replica_id TEXT NOT NULL,
+        comparison_mode TEXT NOT NULL,
+        schema_version INTEGER NOT NULL,
+        state_format_version INTEGER NOT NULL,
+        hash_format_version INTEGER NOT NULL,
+        tree_format_version INTEGER NOT NULL,
+        captured_checkpoint TEXT NOT NULL,
+        captured_generation INTEGER NOT NULL,
+        record_count INTEGER NOT NULL CHECK (record_count >= 0),
+        tombstone_count INTEGER NOT NULL CHECK (tombstone_count >= 0),
+        root_fingerprint TEXT NOT NULL CHECK (length(root_fingerprint) = 64),
+        captured_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS local_consistency_findings (
+        finding_id TEXT PRIMARY KEY,
+        verification_id TEXT NOT NULL REFERENCES local_consistency_runs (verification_id) ON DELETE RESTRICT,
+        classification TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        collection_id TEXT NULL,
+        record_id TEXT NULL,
+        explanation TEXT NOT NULL,
+        recommended_action TEXT NOT NULL,
+        safe_to_auto_reconcile INTEGER NOT NULL CHECK (safe_to_auto_reconcile IN (0, 1))
+      );
+
+      CREATE TABLE IF NOT EXISTS local_reconciliation_runs (
+        plan_id TEXT PRIMARY KEY,
+        verification_id TEXT NOT NULL REFERENCES local_consistency_runs (verification_id) ON DELETE RESTRICT,
+        workspace_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        requires_manual_review INTEGER NOT NULL CHECK (requires_manual_review IN (0, 1)),
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS local_reconciliation_actions (
+        action_id TEXT PRIMARY KEY,
+        plan_id TEXT NOT NULL REFERENCES local_reconciliation_runs (plan_id) ON DELETE RESTRICT,
+        kind TEXT NOT NULL,
+        required_permission TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        safe_auto_executable INTEGER NOT NULL CHECK (safe_auto_executable IN (0, 1)),
+        target_service TEXT NOT NULL
+      );
+    `,
+  },
+  {
+    id: '0015-virtual-device-registry',
+    version: 15,
+    name: 'Create local_virtual_devices and local_device_events tables for recoverable device restoration',
+    sql: `
+      CREATE TABLE IF NOT EXISTS local_virtual_devices (
+        device_id TEXT PRIMARY KEY,
+        replica_id TEXT NOT NULL UNIQUE,
+        incarnation_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        display_name TEXT NOT NULL CHECK (length(trim(display_name)) BETWEEN 1 AND 80),
+        profile TEXT NOT NULL,
+        configuration_version INTEGER NOT NULL DEFAULT 1 CHECK (configuration_version >= 1),
+        configuration_json TEXT NOT NULL CHECK (length(configuration_json) <= 16384),
+        registration_status TEXT NOT NULL CHECK (registration_status IN ('registered', 'retired')),
+        transport_mode TEXT NOT NULL CHECK (transport_mode IN ('enabled', 'isolated')),
+        execution_generation INTEGER NOT NULL DEFAULT 1 CHECK (execution_generation >= 1),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        retired_at TEXT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS local_device_events (
+        event_id TEXT PRIMARY KEY,
+        device_id TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        execution_generation INTEGER NOT NULL,
+        correlation_id TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        occurred_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_local_device_events_occurred
+        ON local_device_events (occurred_at DESC);
+    `,
+  },
+  {
+    id: '0016-topology-layouts',
+    version: 16,
+    name: 'Create local_topology_layouts table for versioned presentation coordinates',
+    sql: `
+      CREATE TABLE IF NOT EXISTS local_topology_layouts (
+        layout_id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 80),
+        format_version INTEGER NOT NULL CHECK (format_version = 1),
+        revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+        layout_mode TEXT NOT NULL CHECK (
+          layout_mode IN ('manual', 'layered-horizontal', 'layered-vertical', 'radial')
+        ),
+        nodes_json TEXT NOT NULL CHECK (length(nodes_json) <= 131072),
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_local_topology_layouts_scope
+        ON local_topology_layouts (workspace_id, project_id, updated_at DESC);
+    `,
+  },
+  {
+    id: '0017-network-condition-policies',
+    version: 17,
+    name: 'Create local_network_policies and local_fault_decisions tables for reproducible fault configs',
+    sql: `
+      CREATE TABLE IF NOT EXISTS local_network_policies (
+        policy_id TEXT PRIMARY KEY,
+        device_id TEXT NOT NULL UNIQUE,
+        version INTEGER NOT NULL CHECK (version = 1),
+        revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+        name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 80),
+        enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+        blackout INTEGER NOT NULL CHECK (blackout IN (0, 1)),
+        seed TEXT NOT NULL CHECK (length(seed) BETWEEN 1 AND 128),
+        policy_json TEXT NOT NULL CHECK (length(policy_json) <= 16384),
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS local_fault_decisions (
+        decision_id TEXT PRIMARY KEY,
+        execution_id TEXT NOT NULL,
+        device_id TEXT NOT NULL,
+        correlation_id TEXT NOT NULL,
+        policy_version INTEGER NOT NULL,
+        direction TEXT NOT NULL CHECK (direction IN ('outbound', 'inbound')),
+        outcome TEXT NOT NULL,
+        injected_delay_ms INTEGER NOT NULL DEFAULT 0,
+        copy_index INTEGER NOT NULL DEFAULT 0,
+        seed TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        observed_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_local_fault_decisions_observed
+        ON local_fault_decisions (observed_at DESC);
+    `,
+  },
+  {
+    id: '0018-chaos-scenarios-and-reports',
+    version: 18,
+    name: 'Create local_chaos_scenarios and local_experiment_reports tables for immutable revisions and reports',
+    sql: `
+      CREATE TABLE IF NOT EXISTS local_chaos_scenarios (
+        scenario_id TEXT NOT NULL,
+        revision INTEGER NOT NULL CHECK (revision >= 1),
+        workspace_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 80),
+        lifecycle TEXT NOT NULL CHECK (lifecycle IN ('draft', 'validated', 'published', 'archived')),
+        scenario_json TEXT NOT NULL CHECK (length(scenario_json) <= 131072),
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (scenario_id, revision)
+      );
+
+      CREATE TABLE IF NOT EXISTS local_experiment_reports (
+        run_id TEXT PRIMARY KEY,
+        scenario_id TEXT NOT NULL,
+        scenario_revision INTEGER NOT NULL,
+        workspace_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        plan_fingerprint TEXT NOT NULL CHECK (length(plan_fingerprint) = 64),
+        execution_mode TEXT NOT NULL,
+        lifecycle TEXT NOT NULL,
+        verdict TEXT NOT NULL,
+        report_json TEXT NOT NULL CHECK (length(report_json) <= 131072),
+        completed_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_local_experiment_reports_completed
+        ON local_experiment_reports (completed_at DESC);
+    `,
+  },
+  {
+    id: '0019-datasets-and-domain-ledger',
+    version: 19,
+    name: 'Create local schema versions, inventory movements, double-entry journal tables, snapshots, and bulk jobs',
+    sql: `
+      CREATE TABLE IF NOT EXISTS local_collection_schemas (
+        collection_id TEXT NOT NULL,
+        schema_version INTEGER NOT NULL CHECK (schema_version >= 1),
+        workspace_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        domain_type TEXT NOT NULL,
+        lifecycle TEXT NOT NULL CHECK (lifecycle IN ('draft', 'validated', 'published', 'deprecated', 'archived')),
+        schema_json TEXT NOT NULL CHECK (length(schema_json) <= 131072),
+        published_at TEXT NULL,
+        PRIMARY KEY (collection_id, schema_version)
+      );
+
+      CREATE TABLE IF NOT EXISTS local_inventory_movements (
+        movement_id TEXT PRIMARY KEY,
+        operation_id TEXT NOT NULL,
+        command_type TEXT NOT NULL,
+        product_id TEXT NOT NULL,
+        warehouse_id TEXT NOT NULL,
+        quantity_delta INTEGER NOT NULL,
+        transfer_group_id TEXT NULL,
+        reverses_movement_id TEXT NULL,
+        reason TEXT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_local_inv_movements_pos
+        ON local_inventory_movements (product_id, warehouse_id, created_at ASC);
+
+      CREATE TABLE IF NOT EXISTS local_journal_transactions (
+        transaction_id TEXT PRIMARY KEY,
+        operation_id TEXT NOT NULL UNIQUE,
+        currency TEXT NOT NULL CHECK (length(currency) = 3),
+        description TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('posted', 'reversed')),
+        reverses_transaction_id TEXT NULL,
+        posted_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS local_journal_entries (
+        entry_id TEXT PRIMARY KEY,
+        transaction_id TEXT NOT NULL REFERENCES local_journal_transactions (transaction_id) ON DELETE RESTRICT,
+        account_id TEXT NOT NULL,
+        direction TEXT NOT NULL CHECK (direction IN ('debit', 'credit')),
+        amount_minor TEXT NOT NULL CHECK (length(amount_minor) BETWEEN 1 AND 30)
+      );
+
+      CREATE TABLE IF NOT EXISTS local_dataset_snapshots (
+        snapshot_id TEXT PRIMARY KEY,
+        dataset_id TEXT NOT NULL,
+        collection_id TEXT NOT NULL,
+        schema_version INTEGER NOT NULL CHECK (schema_version >= 1),
+        consistency_boundary TEXT NOT NULL CHECK (consistency_boundary IN ('device_local', 'authoritative_checkpoint')),
+        record_count INTEGER NOT NULL CHECK (record_count >= 0),
+        checksum_sha256 TEXT NOT NULL CHECK (length(checksum_sha256) = 64),
+        snapshot_json TEXT NOT NULL CHECK (length(snapshot_json) <= 524288),
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS local_bulk_jobs (
+        job_id TEXT PRIMARY KEY,
+        atomicity_mode TEXT NOT NULL,
+        lifecycle TEXT NOT NULL,
+        total_items INTEGER NOT NULL CHECK (total_items >= 0),
+        committed_count INTEGER NOT NULL CHECK (committed_count >= 0),
+        rejected_count INTEGER NOT NULL CHECK (rejected_count >= 0),
+        snapshot_json TEXT NOT NULL CHECK (length(snapshot_json) <= 131072),
+        updated_at TEXT NOT NULL
+      );
     `,
   },
 ];

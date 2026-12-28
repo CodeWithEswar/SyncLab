@@ -68,12 +68,10 @@ export interface ShellOutletContext {
 function SidebarInner({
   config,
   isDev,
-  onOpenCommandPalette,
   onOpenShortcuts,
 }: {
   readonly config: WebConfig;
   readonly isDev: boolean;
-  readonly onOpenCommandPalette: () => void;
   readonly onOpenShortcuts: () => void;
 }) {
   const { pathname } = useLocation();
@@ -117,7 +115,9 @@ function SidebarInner({
     [isDev],
   );
   const plannedRoutes = useMemo(() => getPlannedRoutes(), []);
-  const modifierKey = isMacPlatform() ? '⌘' : 'Ctrl';
+  const collapsedNavGroups = usePreferencesStore((state) => state.collapsedNavGroups);
+  const toggleNavGroup = usePreferencesStore((state) => state.toggleNavGroup);
+  const activeRouteGroup = findRouteByPath(pathname, isDev)?.group ?? null;
 
   const handleNavigate = useCallback(
     (path: string) => {
@@ -225,61 +225,78 @@ function SidebarInner({
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}
-
-        {/* Search / Command palette trigger */}
-        {!isCollapsedDesktop ? (
-          <button
-            type="button"
-            onClick={onOpenCommandPalette}
-            className="flex h-8 w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-2.5 text-xs text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--foreground)]"
-          >
-            <span className="inline-flex items-center gap-2">
-              <Icon name="search" size={13} />
-              Search…
-            </span>
-            <span className="inline-flex items-center gap-0.5">
-              <Kbd className="h-4 px-1 text-[0.625rem]">{modifierKey}</Kbd>
-              <Kbd className="h-4 px-1 text-[0.625rem]">K</Kbd>
-            </span>
-          </button>
-        ) : (
-          <Tooltip side="right" content={`Command palette (${modifierKey}+K)`}>
-            <IconButton
-              aria-label="Open command palette"
-              icon={<Icon name="search" size={15} />}
-              onClick={onOpenCommandPalette}
-              className="mx-auto"
-            />
-          </Tooltip>
-        )}
       </SidebarHeader>
 
       <SidebarContent>
         {NAVIGATION_GROUPS.map((group) => {
           const items = availableRoutes.filter((route) => route.group === group.id);
           if (items.length === 0) return null;
+          const isGroupOpen =
+            isCollapsedDesktop ||
+            group.id === activeRouteGroup ||
+            !collapsedNavGroups.includes(group.id);
           return (
             <SidebarGroup key={group.id}>
-              <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-              <SidebarMenu>
-                {items.map((route) => (
-                  <SidebarMenuItem key={route.id}>
-                    <SidebarMenuButton
-                      active={pathname === route.path}
-                      icon={<Icon name={route.icon} size={15} />}
-                      tooltip={route.label}
-                      onClick={() => handleNavigate(route.path)}
+              {isCollapsedDesktop ? (
+                <>
+                  <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+                  <SidebarMenu>
+                    {items.map((route) => (
+                      <SidebarMenuItem key={route.id}>
+                        <SidebarMenuButton
+                          active={pathname === route.path}
+                          icon={<Icon name={route.icon} size={16} />}
+                          tooltip={route.label}
+                          onClick={() => handleNavigate(route.path)}
+                        >
+                          {route.label}
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    ))}
+                  </SidebarMenu>
+                </>
+              ) : (
+                <Collapsible
+                  open={isGroupOpen}
+                  onOpenChange={() => {
+                    if (group.id !== activeRouteGroup) {
+                      toggleNavGroup(group.id);
+                    }
+                  }}
+                >
+                  <CollapsibleTrigger asChild>
+                    <button
+                      type="button"
+                      aria-expanded={isGroupOpen}
+                      className="flex w-full items-center justify-between rounded-[var(--radius-xs)] px-2.5 py-1 font-mono text-[0.6875rem] font-medium tracking-[0.06em] text-[var(--foreground-subtle)] uppercase transition-colors hover:text-[var(--foreground-muted)]"
                     >
-                      {route.label}
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
+                      <span>{group.label}</span>
+                      <Icon name={isGroupOpen ? 'chevronDown' : 'arrowRight'} size={11} />
+                    </button>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="mt-0.5">
+                    <SidebarMenu>
+                      {items.map((route) => (
+                        <SidebarMenuItem key={route.id}>
+                          <SidebarMenuButton
+                            active={pathname === route.path}
+                            icon={<Icon name={route.icon} size={15} />}
+                            tooltip={route.label}
+                            onClick={() => handleNavigate(route.path)}
+                          >
+                            {route.label}
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      ))}
+                    </SidebarMenu>
+                  </CollapsibleContent>
+                </Collapsible>
+              )}
             </SidebarGroup>
           );
         })}
 
-        {!isCollapsedDesktop ? (
+        {!isCollapsedDesktop && plannedRoutes.length > 0 ? (
           <SidebarGroup>
             <Collapsible open={roadmapOpen} onOpenChange={setRoadmapOpen}>
               <CollapsibleTrigger asChild>
@@ -315,7 +332,7 @@ function SidebarInner({
       <SidebarFooter>
         {!isCollapsedDesktop ? (
           <div className="flex items-center justify-between gap-2 px-1">
-            <Badge tone="neutral">Phase 05</Badge>
+            <Badge tone="neutral">0.1.0-alpha.1</Badge>
             <button
               type="button"
               onClick={onOpenShortcuts}
@@ -369,9 +386,13 @@ export function ApplicationShell({ config }: { readonly config: WebConfig }) {
     [location.pathname, isDev],
   );
 
-  // Close mobile nav and record visited available route + update document title.
+  // Close mobile nav, reset content scroll on route change, record recent route & update title.
   useEffect(() => {
     setMobileNavOpen(false);
+    const mainEl = document.getElementById('main-content');
+    if (mainEl) {
+      mainEl.scrollTop = 0;
+    }
     if (activeRoute) {
       recordRecentRoute(activeRoute.id);
       document.title = `${activeRoute.label} — ${config.VITE_APP_NAME}`;
@@ -532,12 +553,7 @@ export function ApplicationShell({ config }: { readonly config: WebConfig }) {
         onMobileOpenChange={setMobileNavOpen}
       >
         <Sidebar>
-          <SidebarInner
-            config={config}
-            isDev={isDev}
-            onOpenCommandPalette={openCommandPalette}
-            onOpenShortcuts={openShortcutsDialog}
-          />
+          <SidebarInner config={config} isDev={isDev} onOpenShortcuts={openShortcutsDialog} />
         </Sidebar>
 
         <SidebarInset>
@@ -684,7 +700,10 @@ export function ApplicationShell({ config }: { readonly config: WebConfig }) {
             </div>
           </header>
 
-          <main id="main-content" className="min-h-0 min-w-0 flex-1 focus:outline-none">
+          <main
+            id="main-content"
+            className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain focus:outline-none"
+          >
             <Suspense
               fallback={
                 <div className="p-6">

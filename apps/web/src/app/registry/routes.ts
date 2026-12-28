@@ -1,6 +1,13 @@
 import type { SyncLabIconName } from '@synclab/ui';
 
-export type NavigationGroupId = 'workspace' | 'engineering' | 'developer' | 'system';
+export type NavigationGroupId =
+  | 'workspace'
+  | 'synchronization'
+  | 'reliability'
+  | 'algorithms'
+  | 'observability'
+  | 'developer'
+  | 'system';
 
 export interface NavigationGroupMeta {
   readonly id: NavigationGroupId;
@@ -9,7 +16,10 @@ export interface NavigationGroupMeta {
 
 export const NAVIGATION_GROUPS: readonly NavigationGroupMeta[] = [
   { id: 'workspace', label: 'Workspace' },
-  { id: 'engineering', label: 'Engineering' },
+  { id: 'synchronization', label: 'Synchronization' },
+  { id: 'reliability', label: 'Reliability' },
+  { id: 'algorithms', label: 'Algorithms' },
+  { id: 'observability', label: 'Observability' },
   { id: 'developer', label: 'Developer' },
   { id: 'system', label: 'System' },
 ];
@@ -58,7 +68,7 @@ export const APP_ROUTES: readonly AppRouteDefinition[] = [
     path: '/',
     label: 'Overview',
     description: 'Command center showing actual readiness and available features.',
-    icon: 'command',
+    icon: 'dashboard',
     group: 'workspace',
     availability: 'available',
     showInNavigation: true,
@@ -66,11 +76,24 @@ export const APP_ROUTES: readonly AppRouteDefinition[] = [
     keywords: ['home', 'command center', 'status', 'readiness'],
   },
   {
+    id: 'recruiter',
+    path: '/recruiter',
+    label: 'Recruiter Tour',
+    description:
+      '30-second product summary, 60-second guided synchronization walkthrough, and 5-minute architecture deep dive.',
+    icon: 'sparkles',
+    group: 'workspace',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: ['recruiter', 'portfolio', 'tour', 'demo', 'interview', 'overview', 'showcase'],
+  },
+  {
     id: 'workspaces',
     path: '/workspaces',
     label: 'Workspaces',
     description: 'Multi-tenant workspaces, projects, memberships, and governance.',
-    icon: 'database',
+    icon: 'layers',
     group: 'workspace',
     availability: 'available',
     showInNavigation: true,
@@ -81,60 +104,86 @@ export const APP_ROUTES: readonly AppRouteDefinition[] = [
     id: 'playground',
     path: '/playground',
     label: 'Playground',
-    description: 'Interactive synchronization sandbox.',
-    icon: 'play',
-    group: 'workspace',
-    availability: 'planned',
-    plannedPhase: 'Future phase',
-    showInNavigation: false,
-    searchable: false,
+    description:
+      'Interactive React Flow network topology playground with live traffic console and device controls.',
+    icon: 'topology',
+    group: 'synchronization',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: ['playground', 'topology', 'network', 'graph', 'react flow', 'canvas'],
+  },
+  {
+    id: 'network-conditions',
+    path: '/network',
+    label: 'Network Conditions',
+    description:
+      'Application-level fault injection: blackout, latency, jitter, loss, duplication, bandwidth & clock skew.',
+    icon: 'networkOff',
+    group: 'reliability',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: [
+      'network',
+      'fault',
+      'latency',
+      'jitter',
+      'loss',
+      'duplicate',
+      'bandwidth',
+      'blackout',
+    ],
   },
   {
     id: 'devices',
     path: '/devices',
     label: 'Devices',
-    description: 'Virtual replica management and local SQLite state.',
+    description:
+      'Virtual replica management, lifecycle controls, transport isolation, and cloning.',
     icon: 'device',
     group: 'workspace',
-    availability: 'planned',
-    plannedPhase: 'Phase 07+',
-    showInNavigation: false,
-    searchable: false,
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: ['devices', 'replicas', 'virtual', 'isolate', 'clone', 'lifecycle'],
   },
   {
     id: 'datasets',
     path: '/datasets',
     label: 'Datasets',
-    description: 'Deterministic dataset fixtures for simulation.',
+    description:
+      'Dynamic collection schemas, inventory & double-entry ledger engines, synthetic data, and invariants.',
     icon: 'database',
     group: 'workspace',
-    availability: 'planned',
-    plannedPhase: 'Future phase',
-    showInNavigation: false,
-    searchable: false,
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: ['datasets', 'inventory', 'ledger', 'schema', 'synthetic', 'csv', 'transactions'],
   },
 
   // Engineering
   {
     id: 'chaos',
     path: '/chaos',
-    label: 'Chaos Studio',
-    description: 'Fault injection and network partition simulation.',
-    icon: 'networkOff',
-    group: 'engineering',
-    availability: 'planned',
-    plannedPhase: 'Future phase',
-    showInNavigation: false,
-    searchable: false,
+    label: 'Chaos',
+    description:
+      'Declarative failure scenarios, multi-device timeline, fault overlays, and reliability assertions.',
+    icon: 'chaos',
+    group: 'reliability',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: ['chaos', 'experiment', 'scenario', 'partition', 'assertions', 'recovery'],
   },
   {
     id: 'push-sync',
     path: '/sync',
-    label: 'Sync Studio',
+    label: 'Sync',
     description:
       'Unified bidirectional push/pull execution, receipts, change log, checkpoints, and lost-response lab.',
-    icon: 'refresh',
-    group: 'engineering',
+    icon: 'syncArrows',
+    group: 'synchronization',
     availability: 'available',
     showInNavigation: true,
     searchable: true,
@@ -143,50 +192,111 @@ export const APP_ROUTES: readonly AppRouteDefinition[] = [
   {
     id: 'recovery-studio',
     path: '/recovery',
-    label: 'Recovery Studio',
+    label: 'Recovery',
     description: 'Retry policies, backoff & jitter visualizer, circuit breakers, and resilience.',
     icon: 'recovery',
-    group: 'engineering',
+    group: 'reliability',
     availability: 'available',
     showInNavigation: true,
     searchable: true,
     keywords: ['retry', 'backoff', 'jitter', 'circuit', 'recovery', 'resilience'],
   },
   {
+    id: 'causality-studio',
+    path: '/causality',
+    label: 'Causality',
+    description: 'Lamport, Vector, and Hybrid Logical Clocks with causal relationship labs.',
+    icon: 'commit',
+    group: 'algorithms',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: ['clock', 'lamport', 'vector', 'hlc', 'causality', 'concurrent'],
+  },
+  {
     id: 'operations',
     path: '/operations',
     label: 'Operations',
-    description: 'Outbox/inbox inspection and idempotency ledger.',
-    icon: 'terminal',
-    group: 'engineering',
-    availability: 'planned',
-    plannedPhase: 'Phase 08–10',
-    showInNavigation: false,
-    searchable: false,
+    description:
+      'Persistent outbox/inbox explorer, op_8f21 lifecycle, sanitized requests, DLQ recovery, and traces.',
+    icon: 'queue',
+    group: 'synchronization',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: [
+      'operations',
+      'queue',
+      'outbox',
+      'inbox',
+      'receipt',
+      'trace',
+      'dead letter',
+      'retry',
+    ],
   },
   {
     id: 'conflicts',
     path: '/conflicts',
     label: 'Conflicts',
-    description: 'Concurrent write detection and resolution history.',
-    icon: 'conflict',
-    group: 'engineering',
-    availability: 'planned',
-    plannedPhase: 'Future phase',
-    showInNavigation: false,
-    searchable: false,
+    description: 'Three-way diff, causal conflict analysis, tombstones, and domain constraints.',
+    icon: 'merge',
+    group: 'synchronization',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: ['conflict', 'diff', 'tombstone', 'three-way', 'overlap'],
+  },
+  {
+    id: 'crdt-studio',
+    path: '/crdt',
+    label: 'CRDTs',
+    description: 'State-based G/PN-Counter, G/OR-Set, LWW-Register, and CRDT Map laboratories.',
+    icon: 'cube',
+    group: 'algorithms',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: ['crdt', 'counter', 'orset', 'semilattice', 'merge', 'lww'],
+  },
+  {
+    id: 'convergence-studio',
+    path: '/convergence',
+    label: 'Convergence',
+    description:
+      'Canonical SHA-256 hashing, deterministic Merkle trees, divergence analysis, and invariants.',
+    icon: 'convergence',
+    group: 'reliability',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: ['consistency', 'convergence', 'merkle', 'hash', 'anti-entropy', 'invariants'],
   },
   {
     id: 'time-machine',
     path: '/time-machine',
     label: 'Time Machine',
-    description: 'Deterministic virtual-clock replay.',
-    icon: 'clock',
-    group: 'engineering',
-    availability: 'planned',
-    plannedPhase: 'Future phase',
-    showInNavigation: false,
-    searchable: false,
+    description:
+      'Deterministic virtual-clock replay, verified snapshots, SIM-0028 scrubber, and isolated forks.',
+    icon: 'replay',
+    group: 'reliability',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: ['time machine', 'replay', 'snapshot', 'fork', 'virtual clock', 'history'],
+  },
+  {
+    id: 'observability',
+    path: '/observability',
+    label: 'Observability',
+    description:
+      'Metrics registry, cardinality limits, health freshness, declarative alerts, and SLO error budgets.',
+    icon: 'activity',
+    group: 'observability',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: ['observability', 'metrics', 'slo', 'error budget', 'alerts', 'health', 'otel'],
   },
 
   // Developer
@@ -194,33 +304,183 @@ export const APP_ROUTES: readonly AppRouteDefinition[] = [
     id: 'benchmarks',
     path: '/benchmarks',
     label: 'Benchmarks',
-    description: 'Throughput, latency, and convergence benchmarks.',
-    icon: 'refresh',
-    group: 'developer',
-    availability: 'planned',
-    plannedPhase: 'Future phase',
-    showInNavigation: false,
-    searchable: false,
+    description:
+      'Workload capacity simulator, versioned benchmark suites, Algorithm Arena, and regression policy comparator.',
+    icon: 'speed',
+    group: 'observability',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: [
+      'benchmarks',
+      'performance',
+      'throughput',
+      'latency',
+      'capacity',
+      'arena',
+      'regression',
+      'scalability',
+    ],
+  },
+  {
+    id: 'performance',
+    path: '/performance',
+    label: 'Performance',
+    description:
+      'Measured Phase 37 baselines, bundle budgets, SQLite statement reuse, adaptive batching calculator, cache policies, and regression checker.',
+    icon: 'analytics',
+    group: 'observability',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: [
+      'performance',
+      'bundle',
+      'cache',
+      'lru',
+      'batching',
+      'sqlite',
+      'budget',
+      'regression',
+      'latency',
+    ],
+  },
+  {
+    id: 'quality',
+    path: '/quality',
+    label: 'Quality',
+    description:
+      'Requirements traceability (Phases 01–38), compatibility matrix, duplicate-delivery correctness lab, and release readiness gates.',
+    icon: 'testTube',
+    group: 'system',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: [
+      'quality',
+      'qa',
+      'testing',
+      'traceability',
+      'reliability',
+      'compatibility',
+      'release',
+      'readiness',
+    ],
+  },
+  {
+    id: 'release',
+    path: '/release',
+    label: 'Releases',
+    description:
+      'Deployment readiness gates, package registry status (unpublished), environment metadata, and INR infrastructure budget planner.',
+    icon: 'rocket',
+    group: 'system',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: [
+      'release',
+      'deploy',
+      'docker',
+      'ci',
+      'npm',
+      'budget',
+      'environments',
+      'backup',
+      'runbook',
+    ],
   },
   {
     id: 'sdk',
     path: '/sdk',
     label: 'SDK',
-    description: 'Developer SDK reference and integration snippets.',
-    icon: 'copy',
+    description:
+      'Framework-independent @synclab/sdk lifecycle sandbox, API signatures, adapter matrix, and error reference.',
+    icon: 'package',
     group: 'developer',
-    availability: 'planned',
-    plannedPhase: 'Future phase',
-    showInNavigation: false,
-    searchable: false,
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: ['sdk', 'api', 'adapter', 'plugin', 'npm', 'typescript', 'errors', 'lifecycle'],
+  },
+  {
+    id: 'cli',
+    path: '/cli',
+    label: 'CLI',
+    description:
+      'Interactive SyncLab CLI command builder, reference, exit codes, and CI automation recipes.',
+    icon: 'terminal',
+    group: 'developer',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: ['cli', 'terminal', 'command', 'scaffolding', 'doctor', 'ci', 'exit codes'],
+  },
+  {
+    id: 'react-sdk',
+    path: '/react',
+    label: 'React SDK',
+    description:
+      'Headless @synclab/react provider, selective subscriptions simulator, live hooks sandbox, and compatibility matrix.',
+    icon: 'hierarchy',
+    group: 'developer',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: ['react', 'hooks', 'provider', 'useCollection', 'useSyncExternalStore', 'offline'],
+  },
+  {
+    id: 'examples',
+    path: '/examples',
+    label: 'Examples',
+    description:
+      'Real-world SyncLab applications: Inventory, Tasks (via @synclab/react), Financial Ledger, and Notes.',
+    icon: 'apps',
+    group: 'developer',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: [
+      'examples',
+      'applications',
+      'inventory',
+      'tasks',
+      'ledger',
+      'notes',
+      'credo',
+      'focus',
+      'case studies',
+    ],
+  },
+  {
+    id: 'docs',
+    path: '/docs',
+    label: 'Documentation',
+    description:
+      'Searchable developer documentation, live API/hook registries, real Lamport clock playground, guarantees, and glossary.',
+    icon: 'book',
+    group: 'developer',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: [
+      'docs',
+      'documentation',
+      'learn',
+      'academy',
+      'lamport',
+      'glossary',
+      'guarantees',
+      'api reference',
+    ],
   },
   {
     id: 'local-storage',
     path: '/storage',
-    label: 'Local Storage',
+    label: 'Storage',
     description: 'Browser SQLite capabilities, OPFS scope, and local schema migrations.',
-    icon: 'device',
-    group: 'developer',
+    icon: 'storage',
+    group: 'synchronization',
     availability: 'available',
     showInNavigation: true,
     searchable: true,
@@ -229,10 +489,10 @@ export const APP_ROUTES: readonly AppRouteDefinition[] = [
   {
     id: 'protocol-studio',
     path: '/protocol',
-    label: 'Protocol Studio',
+    label: 'Protocol',
     description: 'Validate sync/v1 messages, canonical JSON, and SHA-256 fingerprints.',
-    icon: 'terminal',
-    group: 'developer',
+    icon: 'workflow',
+    group: 'synchronization',
     availability: 'available',
     showInNavigation: true,
     searchable: true,
@@ -241,10 +501,10 @@ export const APP_ROUTES: readonly AppRouteDefinition[] = [
   {
     id: 'mutation-studio',
     path: '/mutations',
-    label: 'Mutation Studio',
+    label: 'Mutations',
     description: 'Atomic offline CRUD, fault injection, tombstones, and outbox inspection.',
-    icon: 'play',
-    group: 'developer',
+    icon: 'code',
+    group: 'synchronization',
     availability: 'available',
     showInNavigation: true,
     searchable: true,
@@ -253,10 +513,10 @@ export const APP_ROUTES: readonly AppRouteDefinition[] = [
   {
     id: 'queue-studio',
     path: '/queues',
-    label: 'Queue Studio',
+    label: 'Queues',
     description: 'Durable outbox/inbox queues, dependency scheduling, leases, and dead letters.',
-    icon: 'sort',
-    group: 'developer',
+    icon: 'queueStack',
+    group: 'synchronization',
     availability: 'available',
     showInNavigation: true,
     searchable: true,
@@ -278,11 +538,24 @@ export const APP_ROUTES: readonly AppRouteDefinition[] = [
 
   // System
   {
+    id: 'security-center',
+    path: '/security',
+    label: 'Security',
+    description:
+      'Manual security release readiness assessment, verified static audit evidence, RLS coverage summary, and privacy controls.',
+    icon: 'shield',
+    group: 'system',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: ['security', 'privacy', 'rls', 'audit', 'threat model', 'devsecops', 'readiness'],
+  },
+  {
     id: 'account',
     path: '/account',
     label: 'Account',
     description: 'Profile, session status, and privacy controls.',
-    icon: 'shield',
+    icon: 'user',
     group: 'system',
     availability: 'available',
     showInNavigation: true,
@@ -371,6 +644,29 @@ export function getRouteBreadcrumbs(
       if (subPage === 'queues') crumbs.push({ label: 'Queue Studio' });
       if (subPage === 'sync') crumbs.push({ label: 'Sync Studio' });
       if (subPage === 'recovery') crumbs.push({ label: 'Recovery Studio' });
+      if (subPage === 'causality') crumbs.push({ label: 'Causality Studio' });
+      if (subPage === 'conflicts') crumbs.push({ label: 'Conflict Studio' });
+      if (subPage === 'crdt') crumbs.push({ label: 'CRDT Studio' });
+      if (subPage === 'convergence') crumbs.push({ label: 'Convergence Studio' });
+      if (subPage === 'devices') crumbs.push({ label: 'Device Studio' });
+      if (subPage === 'playground') crumbs.push({ label: 'Network Playground' });
+      if (subPage === 'network') crumbs.push({ label: 'Network Conditions' });
+      if (subPage === 'chaos') crumbs.push({ label: 'Chaos Studio' });
+      if (subPage === 'datasets') crumbs.push({ label: 'Dataset Studio' });
+      if (subPage === 'operations') crumbs.push({ label: 'Operation Studio' });
+      if (subPage === 'time-machine') crumbs.push({ label: 'Time Machine' });
+      if (subPage === 'observability') crumbs.push({ label: 'Observability' });
+      if (subPage === 'benchmarks') crumbs.push({ label: 'Benchmarks' });
+      if (subPage === 'performance') crumbs.push({ label: 'Performance' });
+      if (subPage === 'quality') crumbs.push({ label: 'Quality' });
+      if (subPage === 'release') crumbs.push({ label: 'Release' });
+      if (subPage === 'recruiter') crumbs.push({ label: 'Recruiter Tour' });
+      if (subPage === 'sdk') crumbs.push({ label: 'SDK Explorer' });
+      if (subPage === 'cli') crumbs.push({ label: 'CLI Explorer' });
+      if (subPage === 'react') crumbs.push({ label: 'React SDK' });
+      if (subPage === 'examples') crumbs.push({ label: 'Applications' });
+      if (subPage === 'docs') crumbs.push({ label: 'Docs & Academy' });
+      if (subPage === 'security') crumbs.push({ label: 'Security Center' });
     } else if (rest) {
       crumbs.push({ label: rest.charAt(0).toUpperCase() + rest.slice(1) });
     }

@@ -11,6 +11,7 @@ const persistedPreferencesSchema = z.object({
   inspectorOpen: z.boolean().default(true),
   reducedMotionOverride: z.enum(['system', 'reduce']).default('system'),
   recentRouteIds: z.array(z.string().min(1).max(64)).max(MAX_RECENT_ROUTES).default([]),
+  collapsedNavGroups: z.array(z.string().min(1).max(32)).max(16).default([]),
   panelLayoutVersion: z.number().int().min(1).default(1),
 });
 
@@ -22,6 +23,7 @@ export const DEFAULT_PREFERENCES: PersistedPreferences = {
   inspectorOpen: true,
   reducedMotionOverride: 'system',
   recentRouteIds: [],
+  collapsedNavGroups: [],
   panelLayoutVersion: 1,
 };
 
@@ -58,6 +60,7 @@ export interface PreferencesState extends PersistedPreferences {
   readonly toggleInspector: () => void;
   readonly setReducedMotionOverride: (mode: 'system' | 'reduce') => void;
   readonly recordRecentRoute: (routeId: string) => void;
+  readonly toggleNavGroup: (groupId: string) => void;
   readonly resetSidebarLayout: () => void;
   readonly resetPanelLayout: () => void;
   readonly resetAllPreferences: () => void;
@@ -71,6 +74,7 @@ function pickPersisted(state: PreferencesState): PersistedPreferences {
     inspectorOpen: state.inspectorOpen,
     reducedMotionOverride: state.reducedMotionOverride,
     recentRouteIds: state.recentRouteIds,
+    collapsedNavGroups: state.collapsedNavGroups,
     panelLayoutVersion: state.panelLayoutVersion,
   };
 }
@@ -134,9 +138,20 @@ export const usePreferencesStore = create<PreferencesState>((set) => ({
       return next;
     }),
 
+  toggleNavGroup: (groupId) =>
+    set((state) => {
+      const exists = state.collapsedNavGroups.includes(groupId);
+      const nextGroups = exists
+        ? state.collapsedNavGroups.filter((g) => g !== groupId)
+        : [...state.collapsedNavGroups, groupId].slice(0, 16);
+      const next = { ...pickPersisted(state), collapsedNavGroups: nextGroups };
+      savePersistedPreferences(next);
+      return next;
+    }),
+
   resetSidebarLayout: () =>
     set((state) => {
-      const next = { ...pickPersisted(state), sidebarCollapsed: false };
+      const next = { ...pickPersisted(state), sidebarCollapsed: false, collapsedNavGroups: [] };
       savePersistedPreferences(next);
       return next;
     }),

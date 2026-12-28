@@ -46,11 +46,26 @@ jobs:
       - name: Check package boundaries and secret hygiene
         run: pnpm check:boundaries
 
+      - name: Validate documentation and links
+        run: pnpm check:docs
+
       - name: Run automated tests
         run: pnpm test
 
       - name: Build production artifacts
         run: pnpm build
+
+      - name: Run static security scan (source, migrations, dist)
+        run: pnpm check:security
+
+      - name: Enforce bundle performance budgets
+        run: pnpm check:perf
+
+      - name: Verify public package tarballs (dry-run)
+        run: |
+          pnpm --dir packages/sdk exec npm pack --dry-run
+          pnpm --dir apps/cli exec npm pack --dry-run
+          pnpm --dir packages/react exec npm pack --dry-run
 
       - name: Dependency security audit
         run: pnpm audit --audit-level=high

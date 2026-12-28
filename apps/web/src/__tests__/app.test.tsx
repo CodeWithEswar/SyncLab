@@ -60,9 +60,9 @@ describe('@synclab/web Phase 03 Application Shell', () => {
     renderShell(['/']);
 
     expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
-    expect(screen.getByText('Phase 03 · Shell Ready')).toBeInTheDocument();
-    expect(screen.getByText('Not implemented yet')).toBeInTheDocument();
-    expect(screen.getByText('Not configured (Phase 04)')).toBeInTheDocument();
+    expect(screen.getAllByText('0.1.0-alpha.1').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Available (local engine)')).toBeInTheDocument();
+    expect(screen.getByText('Supabase unconfigured')).toBeInTheDocument();
     expect(await screen.findByText('API unreachable')).toBeInTheDocument();
   });
 

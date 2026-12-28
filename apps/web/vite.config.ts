@@ -21,9 +21,23 @@ export default defineConfig({
     target: 'es2022',
     rollupOptions: {
       output: {
-        manualChunks: {
-          'react-vendor': ['react', 'react-dom', 'react-router'],
-          'motion-vendor': ['framer-motion'],
+        manualChunks(id) {
+          const normalized = id.replaceAll('\\', '/');
+          if (!normalized.includes('/node_modules/')) return undefined;
+          if (normalized.includes('/@xyflow/')) return undefined;
+          if (
+            normalized.includes('/node_modules/react/') ||
+            normalized.includes('/node_modules/react-dom/') ||
+            normalized.includes('/node_modules/react-router/') ||
+            normalized.includes('/node_modules/scheduler/')
+          ) {
+            return 'react-vendor';
+          }
+          if (normalized.includes('/node_modules/framer-motion/')) return 'motion-vendor';
+          if (normalized.includes('/node_modules/@supabase/')) return 'supabase-vendor';
+          if (normalized.includes('/node_modules/@tanstack/')) return 'query-vendor';
+          if (normalized.includes('/node_modules/zod/')) return 'validation-vendor';
+          return undefined;
         },
       },
     },

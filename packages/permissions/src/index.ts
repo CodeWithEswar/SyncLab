@@ -54,6 +54,19 @@ export type Permission =
   | 'device:create'
   | 'device:update'
   | 'device:delete'
+  | 'device:start'
+  | 'device:pause'
+  | 'device:stop'
+  | 'device:restart'
+  | 'device:isolate'
+  | 'device:clone'
+  | 'device:inspect-state'
+  | 'device:inspect-payload'
+  | 'device:run-diagnostics'
+  | 'device:retire'
+  | 'device:delete-local-storage'
+  | 'device:manage-templates'
+  | 'device:export-diagnostics'
   | 'dataset:read'
   | 'dataset:write'
   | 'simulation:read'
@@ -61,6 +74,15 @@ export type Permission =
   | 'simulation:cancel'
   | 'benchmark:read'
   | 'benchmark:run'
+  | 'benchmark:create'
+  | 'benchmark:update'
+  | 'benchmark:execute'
+  | 'benchmark:cancel'
+  | 'benchmark:inspect'
+  | 'benchmark:compare'
+  | 'benchmark:manage-baseline'
+  | 'benchmark:manage-limits'
+  | 'benchmark:export'
   | 'sync:push'
   | 'sync:pull'
   | 'sync:bootstrap'
@@ -95,6 +117,134 @@ export type Permission =
   | 'reliability:reconcile-operation'
   | 'reliability:export-diagnostics'
   | 'reliability:manage-policy'
+  | 'causality:read'
+  | 'causality:inspect-events'
+  | 'causality:inspect-metadata'
+  | 'causality:compare-versions'
+  | 'causality:run-laboratory'
+  | 'causality:run-diagnostics'
+  | 'causality:export-diagnostics'
+  | 'conflicts:read'
+  | 'conflicts:inspect-evidence'
+  | 'conflicts:inspect-payload'
+  | 'conflicts:inspect-dependencies'
+  | 'conflicts:run-diagnostics'
+  | 'conflicts:run-laboratory'
+  | 'conflicts:export'
+  | 'conflicts:preview-resolution'
+  | 'conflicts:resolve'
+  | 'conflicts:resolve-sensitive'
+  | 'conflicts:inspect-resolution-history'
+  | 'conflicts:inspect-history'
+  | 'conflicts:bulk-preview'
+  | 'conflicts:bulk-resolve'
+  | 'operations:read'
+  | 'operations:inspect-payload'
+  | 'operations:inspect-attempts'
+  | 'operations:inspect-requests'
+  | 'operations:inspect-receipts'
+  | 'operations:inspect-traces'
+  | 'operations:inspect-dependencies'
+  | 'operations:inspect-checkpoints'
+  | 'operations:request-retry'
+  | 'operations:reconcile'
+  | 'operations:preview-recovery'
+  | 'operations:execute-recovery'
+  | 'operations:export-diagnostics'
+  | 'operations:manage-diagnostic-capture'
+  | 'experiments:read'
+  | 'experiments:record'
+  | 'experiments:inspect-events'
+  | 'experiments:inspect-payload'
+  | 'experiments:inspect-snapshots'
+  | 'experiments:replay'
+  | 'experiments:fork'
+  | 'experiments:verify'
+  | 'experiments:reproduce'
+  | 'experiments:export'
+  | 'experiments:import'
+  | 'experiments:manage-retention'
+  | 'observability:read'
+  | 'observability:inspect-metrics'
+  | 'observability:inspect-traces'
+  | 'observability:inspect-logs'
+  | 'observability:inspect-payload'
+  | 'observability:inspect-health'
+  | 'observability:manage-alerts'
+  | 'observability:acknowledge-alerts'
+  | 'observability:manage-objectives'
+  | 'observability:manage-capture'
+  | 'observability:export'
+  | 'resolution-policies:read'
+  | 'resolution-policies:update'
+  | 'resolution-strategies:inspect'
+  | 'resolution-lab:execute'
+  | 'crdt:read'
+  | 'crdt:mutate'
+  | 'crdt:inspect-state'
+  | 'crdt:inspect-causal-context'
+  | 'crdt:configure'
+  | 'crdt:inspect-history'
+  | 'crdt:execute-laboratory'
+  | 'crdt:export-diagnostics'
+  | 'consistency:read'
+  | 'consistency:verify'
+  | 'consistency:inspect-manifest'
+  | 'consistency:inspect-state'
+  | 'consistency:inspect-findings'
+  | 'consistency:reconcile'
+  | 'consistency:manage-policy'
+  | 'consistency:export-diagnostics'
+  | 'topology:read'
+  | 'topology:edit-layout'
+  | 'topology:save-layout'
+  | 'topology:manage-shared-layout'
+  | 'topology:inspect-traffic'
+  | 'topology:inspect-payload'
+  | 'topology:export'
+  | 'topology:import'
+  | 'network:read-policy'
+  | 'network:create-policy'
+  | 'network:update-policy'
+  | 'network:apply-faults'
+  | 'network:disable-faults'
+  | 'network:manage-presets'
+  | 'network:inspect-events'
+  | 'network:export-diagnostics'
+  | 'network:run-laboratory'
+  | 'chaos:read-scenarios'
+  | 'chaos:create-scenario'
+  | 'chaos:update-scenario'
+  | 'chaos:publish-scenario'
+  | 'chaos:archive-scenario'
+  | 'chaos:run-experiment'
+  | 'chaos:pause-experiment'
+  | 'chaos:cancel-experiment'
+  | 'chaos:recover-experiment'
+  | 'chaos:inspect-evidence'
+  | 'chaos:export-report'
+  | 'chaos:manage-templates'
+  | 'datasets:read'
+  | 'datasets:create'
+  | 'datasets:update'
+  | 'datasets:archive'
+  | 'datasets:reset'
+  | 'datasets:clone'
+  | 'schemas:read'
+  | 'schemas:create'
+  | 'schemas:publish'
+  | 'schemas:migrate'
+  | 'records:read'
+  | 'records:create'
+  | 'records:update'
+  | 'records:delete'
+  | 'transactions:execute'
+  | 'transactions:inspect'
+  | 'transactions:reverse'
+  | 'datasets:generate'
+  | 'datasets:import'
+  | 'datasets:export'
+  | 'datasets:inspect-invariants'
   | 'sync:diagnostics'
   | 'sync:export'
   | 'audit:read';
@@ -134,6 +284,19 @@ export const ROLE_PERMISSIONS: Readonly<Record<WorkspaceRole, ReadonlySet<Permis
     'device:create',
     'device:update',
     'device:delete',
+    'device:start',
+    'device:pause',
+    'device:stop',
+    'device:restart',
+    'device:isolate',
+    'device:clone',
+    'device:inspect-state',
+    'device:inspect-payload',
+    'device:run-diagnostics',
+    'device:retire',
+    'device:delete-local-storage',
+    'device:manage-templates',
+    'device:export-diagnostics',
     'dataset:read',
     'dataset:write',
     'simulation:read',
@@ -175,6 +338,143 @@ export const ROLE_PERMISSIONS: Readonly<Record<WorkspaceRole, ReadonlySet<Permis
     'reliability:reconcile-operation',
     'reliability:export-diagnostics',
     'reliability:manage-policy',
+    'causality:read',
+    'causality:inspect-events',
+    'causality:inspect-metadata',
+    'causality:compare-versions',
+    'causality:run-laboratory',
+    'causality:run-diagnostics',
+    'causality:export-diagnostics',
+    'conflicts:read',
+    'conflicts:inspect-evidence',
+    'conflicts:inspect-payload',
+    'conflicts:inspect-dependencies',
+    'conflicts:run-diagnostics',
+    'conflicts:run-laboratory',
+    'conflicts:export',
+    'conflicts:preview-resolution',
+    'conflicts:resolve',
+    'conflicts:resolve-sensitive',
+    'conflicts:inspect-resolution-history',
+    'conflicts:inspect-history',
+    'conflicts:bulk-preview',
+    'conflicts:bulk-resolve',
+    'operations:read',
+    'operations:inspect-payload',
+    'operations:inspect-attempts',
+    'operations:inspect-requests',
+    'operations:inspect-receipts',
+    'operations:inspect-traces',
+    'operations:inspect-dependencies',
+    'operations:inspect-checkpoints',
+    'experiments:read',
+    'experiments:inspect-events',
+    'experiments:inspect-snapshots',
+    'experiments:verify',
+    'operations:request-retry',
+    'operations:reconcile',
+    'operations:preview-recovery',
+    'experiments:record',
+    'experiments:replay',
+    'experiments:fork',
+    'operations:execute-recovery',
+    'operations:export-diagnostics',
+    'experiments:reproduce',
+    'experiments:export',
+    'experiments:import',
+    'operations:manage-diagnostic-capture',
+    'experiments:inspect-payload',
+    'experiments:manage-retention',
+    'observability:read',
+    'observability:inspect-metrics',
+    'observability:inspect-traces',
+    'observability:inspect-logs',
+    'observability:inspect-payload',
+    'observability:inspect-health',
+    'observability:manage-alerts',
+    'observability:acknowledge-alerts',
+    'observability:manage-objectives',
+    'observability:manage-capture',
+    'observability:export',
+    'benchmark:create',
+    'benchmark:update',
+    'benchmark:execute',
+    'benchmark:cancel',
+    'benchmark:inspect',
+    'benchmark:compare',
+    'benchmark:manage-baseline',
+    'benchmark:manage-limits',
+    'benchmark:export',
+    'resolution-policies:read',
+    'resolution-policies:update',
+    'resolution-strategies:inspect',
+    'resolution-lab:execute',
+    'crdt:read',
+    'crdt:mutate',
+    'crdt:inspect-state',
+    'crdt:inspect-causal-context',
+    'crdt:configure',
+    'crdt:inspect-history',
+    'crdt:execute-laboratory',
+    'crdt:export-diagnostics',
+    'consistency:read',
+    'consistency:verify',
+    'consistency:inspect-manifest',
+    'consistency:inspect-state',
+    'consistency:inspect-findings',
+    'consistency:reconcile',
+    'consistency:manage-policy',
+    'consistency:export-diagnostics',
+    'topology:read',
+    'topology:edit-layout',
+    'topology:save-layout',
+    'topology:manage-shared-layout',
+    'topology:inspect-traffic',
+    'topology:inspect-payload',
+    'topology:export',
+    'topology:import',
+    'network:read-policy',
+    'network:create-policy',
+    'network:update-policy',
+    'network:apply-faults',
+    'network:disable-faults',
+    'network:manage-presets',
+    'network:inspect-events',
+    'network:export-diagnostics',
+    'network:run-laboratory',
+    'chaos:read-scenarios',
+    'chaos:create-scenario',
+    'chaos:update-scenario',
+    'chaos:publish-scenario',
+    'chaos:archive-scenario',
+    'chaos:run-experiment',
+    'chaos:pause-experiment',
+    'chaos:cancel-experiment',
+    'chaos:recover-experiment',
+    'chaos:inspect-evidence',
+    'chaos:export-report',
+    'chaos:manage-templates',
+    'datasets:read',
+    'datasets:create',
+    'datasets:update',
+    'datasets:archive',
+    'datasets:reset',
+    'datasets:clone',
+    'schemas:read',
+    'schemas:create',
+    'schemas:publish',
+    'schemas:migrate',
+    'records:read',
+    'records:create',
+    'records:update',
+    'records:delete',
+    'transactions:execute',
+    'transactions:inspect',
+    'transactions:reverse',
+    'datasets:generate',
+    'datasets:import',
+    'datasets:export',
+    'datasets:inspect-invariants',
     'sync:diagnostics',
     'sync:export',
     'audit:read',
@@ -200,6 +500,19 @@ export const ROLE_PERMISSIONS: Readonly<Record<WorkspaceRole, ReadonlySet<Permis
     'device:create',
     'device:update',
     'device:delete',
+    'device:start',
+    'device:pause',
+    'device:stop',
+    'device:restart',
+    'device:isolate',
+    'device:clone',
+    'device:inspect-state',
+    'device:inspect-payload',
+    'device:run-diagnostics',
+    'device:retire',
+    'device:delete-local-storage',
+    'device:manage-templates',
+    'device:export-diagnostics',
     'dataset:read',
     'dataset:write',
     'simulation:read',
@@ -236,6 +549,128 @@ export const ROLE_PERMISSIONS: Readonly<Record<WorkspaceRole, ReadonlySet<Permis
     'reliability:restart-worker',
     'reliability:reconcile-operation',
     'reliability:export-diagnostics',
+    'causality:read',
+    'causality:inspect-events',
+    'causality:inspect-metadata',
+    'causality:compare-versions',
+    'causality:run-laboratory',
+    'causality:run-diagnostics',
+    'causality:export-diagnostics',
+    'conflicts:read',
+    'conflicts:inspect-evidence',
+    'conflicts:inspect-payload',
+    'conflicts:inspect-dependencies',
+    'conflicts:run-diagnostics',
+    'conflicts:run-laboratory',
+    'conflicts:export',
+    'conflicts:preview-resolution',
+    'conflicts:resolve',
+    'conflicts:inspect-resolution-history',
+    'conflicts:inspect-history',
+    'conflicts:bulk-preview',
+    'conflicts:bulk-resolve',
+    'operations:read',
+    'operations:inspect-attempts',
+    'operations:inspect-requests',
+    'operations:inspect-receipts',
+    'operations:inspect-traces',
+    'operations:inspect-dependencies',
+    'operations:inspect-checkpoints',
+    'experiments:read',
+    'experiments:inspect-events',
+    'experiments:inspect-snapshots',
+    'experiments:verify',
+    'operations:request-retry',
+    'operations:reconcile',
+    'operations:preview-recovery',
+    'experiments:record',
+    'experiments:replay',
+    'experiments:fork',
+    'operations:execute-recovery',
+    'operations:export-diagnostics',
+    'experiments:reproduce',
+    'experiments:export',
+    'experiments:import',
+    'resolution-policies:read',
+    'resolution-policies:update',
+    'resolution-strategies:inspect',
+    'resolution-lab:execute',
+    'crdt:read',
+    'crdt:mutate',
+    'crdt:inspect-state',
+    'crdt:inspect-causal-context',
+    'crdt:configure',
+    'crdt:inspect-history',
+    'crdt:execute-laboratory',
+    'crdt:export-diagnostics',
+    'consistency:read',
+    'consistency:verify',
+    'consistency:inspect-manifest',
+    'consistency:inspect-state',
+    'consistency:inspect-findings',
+    'consistency:reconcile',
+    'consistency:export-diagnostics',
+    'topology:read',
+    'topology:edit-layout',
+    'topology:save-layout',
+    'topology:manage-shared-layout',
+    'topology:inspect-traffic',
+    'topology:export',
+    'topology:import',
+    'network:read-policy',
+    'network:create-policy',
+    'network:update-policy',
+    'network:apply-faults',
+    'network:disable-faults',
+    'network:inspect-events',
+    'network:run-laboratory',
+    'chaos:read-scenarios',
+    'chaos:create-scenario',
+    'chaos:update-scenario',
+    'chaos:publish-scenario',
+    'chaos:run-experiment',
+    'chaos:pause-experiment',
+    'chaos:cancel-experiment',
+    'chaos:recover-experiment',
+    'chaos:inspect-evidence',
+    'chaos:export-report',
+    'datasets:read',
+    'datasets:create',
+    'datasets:update',
+    'datasets:archive',
+    'datasets:clone',
+    'schemas:read',
+    'schemas:create',
+    'schemas:publish',
+    'schemas:migrate',
+    'records:read',
+    'records:create',
+    'records:update',
+    'records:delete',
+    'transactions:execute',
+    'transactions:inspect',
+    'transactions:reverse',
+    'datasets:generate',
+    'datasets:import',
+    'datasets:export',
+    'datasets:inspect-invariants',
+    'observability:read',
+    'observability:inspect-metrics',
+    'observability:inspect-traces',
+    'observability:inspect-logs',
+    'observability:inspect-health',
+    'observability:manage-alerts',
+    'observability:acknowledge-alerts',
+    'observability:manage-objectives',
+    'observability:export',
+    'benchmark:create',
+    'benchmark:update',
+    'benchmark:execute',
+    'benchmark:cancel',
+    'benchmark:inspect',
+    'benchmark:compare',
+    'benchmark:manage-baseline',
+    'benchmark:export',
     'sync:diagnostics',
     'audit:read',
   ]),
@@ -249,6 +684,14 @@ export const ROLE_PERMISSIONS: Readonly<Record<WorkspaceRole, ReadonlySet<Permis
     'device:read',
     'device:create',
     'device:update',
+    'device:start',
+    'device:pause',
+    'device:stop',
+    'device:restart',
+    'device:isolate',
+    'device:clone',
+    'device:inspect-state',
+    'device:run-diagnostics',
     'dataset:read',
     'dataset:write',
     'simulation:read',
@@ -276,6 +719,92 @@ export const ROLE_PERMISSIONS: Readonly<Record<WorkspaceRole, ReadonlySet<Permis
     'reliability:inspect-session',
     'reliability:run-diagnostics',
     'reliability:reconcile-operation',
+    'causality:read',
+    'causality:inspect-events',
+    'causality:inspect-metadata',
+    'causality:compare-versions',
+    'causality:run-laboratory',
+    'causality:run-diagnostics',
+    'conflicts:read',
+    'conflicts:inspect-evidence',
+    'conflicts:inspect-dependencies',
+    'conflicts:run-laboratory',
+    'conflicts:preview-resolution',
+    'conflicts:resolve',
+    'conflicts:inspect-resolution-history',
+    'conflicts:inspect-history',
+    'conflicts:bulk-preview',
+    'operations:read',
+    'operations:inspect-attempts',
+    'operations:inspect-receipts',
+    'operations:inspect-traces',
+    'operations:inspect-dependencies',
+    'operations:inspect-checkpoints',
+    'experiments:read',
+    'experiments:inspect-events',
+    'experiments:inspect-snapshots',
+    'experiments:verify',
+    'operations:request-retry',
+    'operations:reconcile',
+    'operations:preview-recovery',
+    'experiments:record',
+    'experiments:replay',
+    'experiments:fork',
+    'resolution-policies:read',
+    'resolution-strategies:inspect',
+    'resolution-lab:execute',
+    'crdt:read',
+    'crdt:mutate',
+    'crdt:inspect-state',
+    'crdt:inspect-history',
+    'crdt:execute-laboratory',
+    'consistency:read',
+    'consistency:verify',
+    'consistency:inspect-manifest',
+    'consistency:inspect-findings',
+    'consistency:reconcile',
+    'topology:read',
+    'topology:edit-layout',
+    'topology:save-layout',
+    'topology:inspect-traffic',
+    'topology:export',
+    'network:read-policy',
+    'network:apply-faults',
+    'network:disable-faults',
+    'network:inspect-events',
+    'network:run-laboratory',
+    'chaos:read-scenarios',
+    'chaos:create-scenario',
+    'chaos:run-experiment',
+    'chaos:cancel-experiment',
+    'chaos:inspect-evidence',
+    'datasets:read',
+    'datasets:create',
+    'datasets:update',
+    'datasets:clone',
+    'schemas:read',
+    'schemas:create',
+    'records:read',
+    'records:create',
+    'records:update',
+    'records:delete',
+    'transactions:execute',
+    'transactions:inspect',
+    'datasets:generate',
+    'datasets:import',
+    'datasets:export',
+    'datasets:inspect-invariants',
+    'observability:read',
+    'observability:inspect-metrics',
+    'observability:inspect-traces',
+    'observability:inspect-logs',
+    'observability:inspect-health',
+    'observability:acknowledge-alerts',
+    'benchmark:create',
+    'benchmark:execute',
+    'benchmark:cancel',
+    'benchmark:inspect',
+    'benchmark:compare',
   ]),
   viewer: new Set<Permission>([
     'workspace:read',
@@ -283,6 +812,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<WorkspaceRole, ReadonlySet<Permis
     'member:leave',
     'project:read',
     'device:read',
+    'device:run-diagnostics',
     'dataset:read',
     'simulation:read',
     'benchmark:read',
@@ -296,6 +826,44 @@ export const ROLE_PERMISSIONS: Readonly<Record<WorkspaceRole, ReadonlySet<Permis
     'recovery:inspect-circuit',
     'reliability:read',
     'reliability:inspect-session',
+    'causality:read',
+    'causality:inspect-events',
+    'causality:compare-versions',
+    'conflicts:read',
+    'conflicts:inspect-dependencies',
+    'conflicts:inspect-resolution-history',
+    'conflicts:inspect-history',
+    'operations:read',
+    'operations:inspect-attempts',
+    'operations:inspect-receipts',
+    'operations:inspect-checkpoints',
+    'experiments:read',
+    'experiments:inspect-events',
+    'experiments:inspect-snapshots',
+    'experiments:verify',
+    'resolution-policies:read',
+    'resolution-strategies:inspect',
+    'crdt:read',
+    'crdt:inspect-history',
+    'crdt:execute-laboratory',
+    'consistency:read',
+    'consistency:inspect-manifest',
+    'consistency:inspect-findings',
+    'topology:read',
+    'topology:inspect-traffic',
+    'network:read-policy',
+    'network:inspect-events',
+    'chaos:read-scenarios',
+    'chaos:inspect-evidence',
+    'datasets:read',
+    'schemas:read',
+    'records:read',
+    'transactions:inspect',
+    'datasets:inspect-invariants',
+    'observability:read',
+    'observability:inspect-metrics',
+    'observability:inspect-health',
+    'benchmark:inspect',
   ]),
 };
 
@@ -311,6 +879,7 @@ const READ_ONLY_PERMISSIONS: ReadonlySet<Permission> = new Set<Permission>([
   'dataset:read',
   'simulation:read',
   'benchmark:read',
+  'benchmark:inspect',
   'sync:pull',
   'sync:bootstrap',
   'sync:inspect',
@@ -319,6 +888,11 @@ const READ_ONLY_PERMISSIONS: ReadonlySet<Permission> = new Set<Permission>([
   'sync:inspect-checkpoint',
   'sync:inspect-conflicts',
   'sync:diagnostics',
+  'datasets:read',
+  'schemas:read',
+  'records:read',
+  'transactions:inspect',
+  'datasets:inspect-invariants',
   'audit:read',
 ]);
 
@@ -426,6 +1000,16 @@ export function evaluateAuthorization(request: AuthorizationRequest): Authorizat
     (request.action === 'project:update' ||
       request.action === 'project:archive' ||
       request.action === 'dataset:write' ||
+      request.action === 'datasets:create' ||
+      request.action === 'datasets:update' ||
+      request.action === 'datasets:reset' ||
+      request.action === 'records:create' ||
+      request.action === 'records:update' ||
+      request.action === 'records:delete' ||
+      request.action === 'transactions:execute' ||
+      request.action === 'transactions:reverse' ||
+      request.action === 'datasets:generate' ||
+      request.action === 'datasets:import' ||
       request.action === 'simulation:run' ||
       request.action === 'sync:push' ||
       request.action === 'sync:reconcile')
