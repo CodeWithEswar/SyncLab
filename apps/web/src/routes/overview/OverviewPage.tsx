@@ -500,7 +500,18 @@ export default function OverviewPage() {
               <InfoRow label="Authentication" value={authStatus} />
               <InfoRow
                 label="Sync engine"
-                value={<StatusValue tone="info" label="Local engine" />}
+                value={
+                  pgDep.label === 'Ready' ? (
+                    <StatusValue tone="success" label="Cloud + Local" />
+                  ) : (
+                    <StatusValue tone="info" label="Local engine" />
+                  )
+                }
+                tooltip={
+                  pgDep.label === 'Ready'
+                    ? 'Direct PostgreSQL sync backend verified; interactive studios run isolated browser engines.'
+                    : 'Interactive studios run isolated browser-local engines.'
+                }
               />
             </dl>
           </Card>

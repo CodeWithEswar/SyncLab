@@ -3,7 +3,10 @@ import type { FastifyInstance } from 'fastify';
 import Fastify from 'fastify';
 import type { PostgresClientManager } from '@synclab/postgres-adapter';
 import { handleApiError } from '../errors.js';
-import { registerMonitoringRoutes } from '../modules/monitoring/routes.js';
+import {
+  createDbVerificationTracker,
+  registerMonitoringRoutes,
+} from '../modules/monitoring/routes.js';
 
 function createMockPg() {
   const rows = [
@@ -82,12 +85,15 @@ describe('@synclab/api monitoring & keepalive routes', () => {
 
   it('records keepalive ping in PostgreSQL and serves safe aggregate status', async () => {
     const pg = createMockPg();
+    const tracker = createDbVerificationTracker();
     app = Fastify({ logger: false });
     app.setErrorHandler(handleApiError);
     registerMonitoringRoutes(app, {
       postgresManager: pg.manager,
       keepaliveSecret: 'super-secret-keepalive-token-12345',
+      dbVerification: tracker,
     });
+    expect(tracker.getSnapshot()).toBeNull();
 
     const postRes = await app.inject({
       method: 'POST',
@@ -98,6 +104,7 @@ describe('@synclab/api monitoring & keepalive routes', () => {
     expect(postRes.json().ok).toBe(true);
     expect(postRes.json().services).toHaveLength(2);
     expect(pg.query).toHaveBeenCalledTimes(2);
+    expect(tracker.getSnapshot()).not.toBeNull();
 
     const getRes = await app.inject({ method: 'GET', url: '/status/monitoring' });
     expect(getRes.statusCode).toBe(200);

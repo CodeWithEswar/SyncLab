@@ -3,9 +3,35 @@ import type { FastifyInstance } from 'fastify';
 import type { PostgresClientManager } from '@synclab/postgres-adapter';
 import { AppError } from '../../errors.js';
 
+export interface DbVerificationSnapshot {
+  readonly verifiedAt: string;
+  readonly latencyMs: number;
+}
+
+export interface DbVerificationTracker {
+  readonly recordSuccess: (latencyMs: number) => void;
+  readonly getSnapshot: () => DbVerificationSnapshot | null;
+}
+
+export function createDbVerificationTracker(): DbVerificationTracker {
+  let latest: DbVerificationSnapshot | null = null;
+  return {
+    recordSuccess(latencyMs: number) {
+      latest = {
+        verifiedAt: new Date().toISOString(),
+        latencyMs: Math.max(0, Math.round(latencyMs)),
+      };
+    },
+    getSnapshot() {
+      return latest;
+    },
+  };
+}
+
 export interface MonitoringRouteDependencies {
   readonly postgresManager: PostgresClientManager | null;
   readonly keepaliveSecret: string | undefined;
+  readonly dbVerification?: DbVerificationTracker | undefined;
 }
 
 export interface ServiceStatusRecord {
@@ -70,12 +96,14 @@ export function registerMonitoringRoutes(
       );
     }
 
+    const started = performance.now();
     const result = await deps.postgresManager.query<Record<string, unknown>>(
       `SELECT service_name, status, http_status, latency_ms,
               last_checked_at, last_healthy_at, consecutive_failures, total_pings
        FROM public.service_keepalive_status
        ORDER BY service_name ASC`,
     );
+    deps.dbVerification?.recordSuccess(performance.now() - started);
 
     return {
       status: 'ok' as const,
@@ -109,6 +137,7 @@ export function registerMonitoringRoutes(
     const started = performance.now();
     await deps.postgresManager.query('SELECT 1 AS ok');
     const dbLatencyMs = Math.max(0, Math.round(performance.now() - started));
+    deps.dbVerification?.recordSuccess(dbLatencyMs);
 
     const updated = await deps.postgresManager.query<Record<string, unknown>>(
       `INSERT INTO public.service_keepalive_status (

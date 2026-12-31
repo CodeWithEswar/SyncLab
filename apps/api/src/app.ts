@@ -27,7 +27,10 @@ import { AuthorizationService } from './modules/authorization/authorization-serv
 import { registerBenchmarkRoutes } from './modules/benchmarks/routes.js';
 import { registerCollectionRoutes } from './modules/collections/routes.js';
 import { SupabaseCollectionRepository } from './modules/collections/supabase-collection-repository.js';
-import { registerMonitoringRoutes } from './modules/monitoring/routes.js';
+import {
+  createDbVerificationTracker,
+  registerMonitoringRoutes,
+} from './modules/monitoring/routes.js';
 import { registerConflictRoutes } from './modules/conflicts/routes.js';
 import { registerConsistencyRoutes } from './modules/consistency/routes.js';
 import { registerDatasetRoutes } from './modules/datasets/routes.js';
@@ -239,10 +242,23 @@ export async function buildApp(
         })
       : null;
 
+  const dbVerification = createDbVerificationTracker();
+
   if (postgresManager) {
     app.addHook('onClose', async () => {
       await postgresManager.close();
     });
+    if (config.NODE_ENV !== 'test') {
+      const probeStart = performance.now();
+      void postgresManager
+        .query('SELECT 1 AS ok')
+        .then(() => {
+          dbVerification.recordSuccess(performance.now() - probeStart);
+        })
+        .catch(() => {
+          // Leave verification snapshot null so /ready honestly reports unverified.
+        });
+    }
   }
 
   const collectionRepository =
@@ -290,6 +306,7 @@ export async function buildApp(
     },
     async (_request, reply) => {
       const draining = isShuttingDown();
+      const verifiedDb = dbVerification.getSnapshot();
       const checks: Record<string, DependencyCheck> = {
         runtime: {
           status: draining ? 'unavailable' : 'ready',
@@ -307,7 +324,9 @@ export async function buildApp(
           status: profileRepository ? 'ready' : 'not_configured',
           required: false,
           detail: profileRepository
-            ? 'User-scoped Supabase profile repository initialized (connection unverified).'
+            ? verifiedDb
+              ? `Supabase PostgreSQL verified (${verifiedDb.latencyMs}ms at ${verifiedDb.verifiedAt}).`
+              : 'User-scoped Supabase profile repository initialized (connection unverified).'
             : 'Database connection is not configured.',
         },
         collections: {
@@ -325,7 +344,9 @@ export async function buildApp(
           status: postgresManager ? 'ready' : 'not_configured',
           required: false,
           detail: postgresManager
-            ? 'Direct PostgreSQL adapter pool initialized (connection unverified on /ready).'
+            ? verifiedDb
+              ? `Direct PostgreSQL adapter pool verified (${verifiedDb.latencyMs}ms at ${verifiedDb.verifiedAt}).`
+              : 'Direct PostgreSQL adapter pool initialized (connection unverified on /ready).'
             : 'DATABASE_URL is not configured. Direct PostgreSQL push/pull sync routes require DATABASE_URL.',
         },
       };
@@ -347,6 +368,7 @@ export async function buildApp(
   registerMonitoringRoutes(app, {
     postgresManager,
     keepaliveSecret: config.KEEPALIVE_SECRET,
+    dbVerification,
   });
 
   registerProfileRoutes(app, {
