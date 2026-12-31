@@ -1,15 +1,22 @@
 export interface Env {
-  /** Exact HTTPS `/health` URL of the deployed SyncLab API (never `/ready` or DB routes). */
+  /** Exact HTTPS `/health` URL of the deployed SyncLab API. */
   readonly API_HEALTH_URL: string;
+  /** Exact HTTPS `/internal/keepalive` URL to record real DB pings in `service_keepalive_status`. */
+  readonly API_KEEPALIVE_URL: string;
+  /** Exact HTTPS Supabase Auth health endpoint for lightweight fallback heartbeat. */
+  readonly SUPABASE_HEALTH_URL?: string;
+  /** Cloudflare Worker Secret matching Render's `KEEPALIVE_SECRET` env var. */
+  readonly KEEPALIVE_SECRET?: string;
 }
 
 const REQUEST_TIMEOUT_MS = 10_000;
+const DB_KEEPALIVE_CRON = '0 */6 * * *';
 
-function parseValidatedHealthUrl(raw: string): URL | null {
+function parseAllowedHttpsUrl(raw: string, expectedPath: string): URL | null {
   try {
     const parsed = new URL(raw);
     if (parsed.protocol !== 'https:') return null;
-    if (parsed.pathname !== '/health') return null;
+    if (parsed.pathname !== expectedPath) return null;
     if (parsed.search.length > 0 || parsed.hash.length > 0) return null;
     return parsed;
   } catch {
@@ -17,77 +24,115 @@ function parseValidatedHealthUrl(raw: string): URL | null {
   }
 }
 
-async function pingHealth(
-  env: Env,
-  trigger: 'cron' | 'manual',
-): Promise<{
-  readonly ok: boolean;
-  readonly status?: number;
-  readonly latencyMs: number;
-  readonly error?: string;
-}> {
+async function pingGet(eventPrefix: string, rawUrl: string, expectedPath: string): Promise<void> {
   const started = Date.now();
-  const target = parseValidatedHealthUrl(env.API_HEALTH_URL);
+  const target = parseAllowedHttpsUrl(rawUrl, expectedPath);
   if (!target) {
     console.error(
       JSON.stringify({
-        event: 'keepalive.invalid_url',
-        trigger,
+        event: `${eventPrefix}.invalid_url`,
         timestamp: new Date().toISOString(),
       }),
     );
-    return {
-      ok: false,
-      latencyMs: 0,
-      error: 'Invalid API_HEALTH_URL (must be https://.../health).',
-    };
+    return;
   }
 
   try {
     const response = await fetch(target.toString(), {
       method: 'GET',
-      headers: { Accept: 'application/json', 'User-Agent': 'synclab-keepalive-worker/1.0' },
+      headers: { Accept: 'application/json', 'User-Agent': 'synclab-keepalive-worker/1.1' },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
-    // Drain/cancel body without buffering unbounded payloads into Worker memory.
     await response.body?.cancel();
-    const latencyMs = Date.now() - started;
-
     console.log(
       JSON.stringify({
-        event: 'keepalive.ping',
-        trigger,
+        event: `${eventPrefix}.ping`,
         status: response.status,
         ok: response.ok,
-        latencyMs,
+        latencyMs: Date.now() - started,
         timestamp: new Date().toISOString(),
       }),
     );
-
-    return { ok: response.ok, status: response.status, latencyMs };
   } catch (err) {
-    const latencyMs = Date.now() - started;
-    const message = err instanceof Error ? err.message : 'Request failed';
     console.error(
       JSON.stringify({
-        event: 'keepalive.error',
-        trigger,
-        latencyMs,
-        error: message,
+        event: `${eventPrefix}.error`,
+        latencyMs: Date.now() - started,
+        error: err instanceof Error ? err.message : 'Request failed',
         timestamp: new Date().toISOString(),
       }),
     );
-    return { ok: false, latencyMs, error: message };
+  }
+}
+
+async function recordSupabaseKeepalive(env: Env): Promise<void> {
+  const started = Date.now();
+  if (!env.KEEPALIVE_SECRET || env.KEEPALIVE_SECRET.trim().length < 16) {
+    console.warn(
+      JSON.stringify({
+        event: 'supabase_db.secret_missing',
+        detail: 'Set KEEPALIVE_SECRET Worker secret and Render env var to record DB pings.',
+        timestamp: new Date().toISOString(),
+      }),
+    );
+    return;
+  }
+
+  const target = parseAllowedHttpsUrl(env.API_KEEPALIVE_URL, '/internal/keepalive');
+  if (!target) {
+    console.error(
+      JSON.stringify({
+        event: 'supabase_db.invalid_url',
+        timestamp: new Date().toISOString(),
+      }),
+    );
+    return;
+  }
+
+  try {
+    const response = await fetch(target.toString(), {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${env.KEEPALIVE_SECRET}`,
+        'User-Agent': 'synclab-keepalive-worker/1.1',
+      },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    await response.body?.cancel();
+    console.log(
+      JSON.stringify({
+        event: 'supabase_db.recorded',
+        status: response.status,
+        ok: response.ok,
+        latencyMs: Date.now() - started,
+        timestamp: new Date().toISOString(),
+      }),
+    );
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        event: 'supabase_db.error',
+        latencyMs: Date.now() - started,
+        error: err instanceof Error ? err.message : 'Request failed',
+        timestamp: new Date().toISOString(),
+      }),
+    );
   }
 }
 
 export default {
-  async scheduled(
-    _controller: ScheduledController,
-    env: Env,
-    ctx: ExecutionContext,
-  ): Promise<void> {
-    ctx.waitUntil(pingHealth(env, 'cron'));
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (controller.cron === DB_KEEPALIVE_CRON) {
+      const tasks: Promise<void>[] = [recordSupabaseKeepalive(env)];
+      if (env.SUPABASE_HEALTH_URL) {
+        tasks.push(pingGet('supabase_auth', env.SUPABASE_HEALTH_URL, '/auth/v1/health'));
+      }
+      ctx.waitUntil(Promise.allSettled(tasks).then(() => undefined));
+      return;
+    }
+
+    ctx.waitUntil(pingGet('render_api', env.API_HEALTH_URL, '/health'));
   },
 
   async fetch(): Promise<Response> {
@@ -95,7 +140,7 @@ export default {
       JSON.stringify({
         service: 'synclab-api-keepalive',
         status: 'ok',
-        schedule: '*/12 * * * *',
+        schedules: ['*/12 * * * *', DB_KEEPALIVE_CRON],
       }),
       {
         status: 200,

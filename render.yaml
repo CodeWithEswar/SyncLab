@@ -38,3 +38,5 @@ services:
         sync: false
       - key: DATABASE_SSL_CA
         sync: false
+      - key: KEEPALIVE_SECRET
+        sync: false

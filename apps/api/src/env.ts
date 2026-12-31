@@ -75,6 +75,10 @@ export const apiEnvSchema = z.object({
   DATABASE_SSL_CA: optionalNonEmpty.transform((value) =>
     value ? value.replace(/\\n/g, '\n') : undefined,
   ),
+  /** Optional shared bearer secret used by Cloudflare Cron to call POST /internal/keepalive. */
+  KEEPALIVE_SECRET: optionalNonEmpty.refine((value) => value === undefined || value.length >= 16, {
+    message: 'KEEPALIVE_SECRET must be at least 16 characters when configured.',
+  }),
 });
 
 export type ApiConfig = z.infer<typeof apiEnvSchema>;

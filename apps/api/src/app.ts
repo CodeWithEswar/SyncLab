@@ -27,6 +27,7 @@ import { AuthorizationService } from './modules/authorization/authorization-serv
 import { registerBenchmarkRoutes } from './modules/benchmarks/routes.js';
 import { registerCollectionRoutes } from './modules/collections/routes.js';
 import { SupabaseCollectionRepository } from './modules/collections/supabase-collection-repository.js';
+import { registerMonitoringRoutes } from './modules/monitoring/routes.js';
 import { registerConflictRoutes } from './modules/conflicts/routes.js';
 import { registerConsistencyRoutes } from './modules/consistency/routes.js';
 import { registerDatasetRoutes } from './modules/datasets/routes.js';
@@ -342,6 +343,11 @@ export async function buildApp(
       });
     },
   );
+
+  registerMonitoringRoutes(app, {
+    postgresManager,
+    keepaliveSecret: config.KEEPALIVE_SECRET,
+  });
 
   registerProfileRoutes(app, {
     authenticate,
