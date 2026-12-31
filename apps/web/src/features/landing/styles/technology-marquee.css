@@ -1,0 +1,135 @@
+/*
+ * SyncLab Infinite Hero Technology Marquee (Expo-inspired continuous logo rail)
+ * - Compositor-only transform animation at 30px/s constant speed.
+ * - Soft CSS mask-image fading on horizontal edges (10% desktop / 6% mobile).
+ * - Pauses cleanly via animation-play-state without resetting position.
+ * - Honors prefers-reduced-motion with a manually scrollable horizontal rail.
+ */
+
+.technology-rail-root {
+  --marquee-gap: 12px;
+  --marquee-tile-size: 40px;
+  --marquee-distance: 832px;
+  --marquee-duration: 27.73s;
+}
+
+.technology-rail-viewport {
+  overflow: hidden;
+  min-width: 0;
+  width: 100%;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    black 10%,
+    black 90%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(to right, transparent 0%, black 10%, black 90%, transparent 100%);
+}
+
+@media (max-width: 767px) {
+  .technology-rail-viewport {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      black 6%,
+      black 94%,
+      transparent 100%
+    );
+    mask-image: linear-gradient(to right, transparent 0%, black 6%, black 94%, transparent 100%);
+  }
+}
+
+.technology-rail-track {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  will-change: transform;
+  padding-block: 6px;
+  animation: technology-marquee var(--marquee-duration, 36.27s) linear infinite;
+  animation-play-state: running;
+}
+
+.technology-rail-track[data-paused='true'] {
+  animation-play-state: paused;
+}
+
+.technology-rail-group {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--marquee-gap);
+  padding-right: var(--marquee-gap);
+}
+
+.technology-logo-tile {
+  position: relative;
+  overflow: hidden;
+  width: var(--marquee-tile-size);
+  height: var(--marquee-tile-size);
+  border-radius: var(--radius-lg);
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    transform 180ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 180ms cubic-bezier(0.2, 0, 0, 1);
+  box-shadow:
+    inset 0 0 0 1px var(--neutral-border),
+    var(--shadow-subtle);
+}
+
+.technology-logo-tile:hover,
+.technology-logo-tile:focus-visible {
+  transform: translateY(-1px) scale(1.08);
+}
+
+@keyframes technology-marquee {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(calc(-1 * var(--marquee-distance)), 0, 0);
+  }
+}
+
+/* Reduced motion: stop infinite loop and provide clean manually scrollable rail */
+.technology-rail-viewport[data-reduced-motion='true'] {
+  overflow-x: auto;
+  -webkit-mask-image: none;
+  mask-image: none;
+  padding-inline: 4px;
+}
+
+.technology-rail-track[data-reduced-motion='true'] {
+  animation: none;
+  will-change: auto;
+  margin-inline: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .technology-rail-viewport {
+    overflow-x: auto;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .technology-rail-track {
+    animation: none !important;
+    will-change: auto;
+  }
+
+  .technology-logo-tile:hover,
+  .technology-logo-tile:focus-visible {
+    transform: none;
+  }
+}
+
+/* Keep tab focus on the original, scrollable set even midway through a cycle. */
+.technology-rail-viewport:focus-within {
+  mask-image: none;
+}
+.technology-rail-viewport:focus-within .technology-rail-track {
+  animation: none;
+}

@@ -1,20 +1,30 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type {
-  AssignableRole,
-  ProjectStatus,
-  WorkspaceStatus,
-  WorkspaceType,
+import {
+  getAuditActionsForCategory,
+  isDefaultWorkspaceAvatarConfig,
+  parseWorkspaceAvatarConfig,
+  sanitizeAuditMetadata,
+  type AssignableRole,
+  type ProjectStatus,
+  type WorkspaceAvatarConfig,
+  type WorkspaceStatus,
+  type WorkspaceType,
 } from '@synclab/permissions';
 import type { ApiConfig } from '../../env.js';
 import { AppError } from '../../errors.js';
 import { createUserSupabaseClient } from '../../infrastructure/supabase/client.js';
 import type {
+  AuditEventPage,
+  AuditEventQueryOptions,
   GovernanceRepository,
   InvitationRecord,
+  InvitationSummaryRecord,
   MemberRecord,
   ProjectRecord,
+  ProjectSummaryRecord,
   WorkspaceAuditEventRecord,
   WorkspaceRecord,
+  WorkspaceSlugAvailability,
   WorkspaceSummary,
 } from './types.js';
 
@@ -28,6 +38,7 @@ function mapWorkspace(row: Record<string, unknown>): WorkspaceRecord {
     description: typeof row['description'] === 'string' ? row['description'] : null,
     type: row['type'] as WorkspaceType,
     status: row['status'] as WorkspaceStatus,
+    avatarConfig: parseWorkspaceAvatarConfig(row['avatar_config']),
     createdBy: String(row['created_by']),
     createdAt: String(row['created_at']),
     updatedAt: String(row['updated_at']),
@@ -137,17 +148,76 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
       .eq('user_id', userId)
       .eq('status', 'active');
     if (error) throw new Error('Failed to load workspaces.', { cause: error });
-    return (data ?? [])
-      .filter((row) => row.workspaces !== null)
-      .map((row) => {
-        const ws = mapWorkspace(row.workspaces as unknown as Record<string, unknown>);
-        return {
-          ...ws,
-          role: row.role as WorkspaceSummary['role'],
-          projectCount: 0,
-          memberCount: 0,
-        };
-      });
+    const rows = (data ?? []).filter((row) => row.workspaces !== null);
+    if (rows.length === 0) return [];
+
+    const workspaceIds = rows.map((row) =>
+      String((row.workspaces as unknown as Record<string, unknown>)['id']),
+    );
+    const countsByWs = new Map<string, number>();
+    const previewsByWs = new Map<
+      string,
+      { userId: string; displayName: string; avatarUrl: string | null }[]
+    >();
+
+    // Single batched read via security_invoker directory view (zero N+1 queries).
+    const { data: memberRows } = await client
+      .from('workspace_member_directory')
+      .select('workspace_id, user_id, display_name, avatar_url, joined_at')
+      .in('workspace_id', workspaceIds)
+      .eq('status', 'active')
+      .order('joined_at', { ascending: true });
+
+    for (const m of memberRows ?? []) {
+      const wsId = String(m['workspace_id']);
+      countsByWs.set(wsId, (countsByWs.get(wsId) ?? 0) + 1);
+      const list = previewsByWs.get(wsId) ?? [];
+      if (list.length < 4) {
+        list.push({
+          userId: String(m['user_id']),
+          displayName:
+            typeof m['display_name'] === 'string' && m['display_name'].trim().length > 0
+              ? m['display_name']
+              : 'SyncLab User',
+          avatarUrl: typeof m['avatar_url'] === 'string' ? m['avatar_url'] : null,
+        });
+        previewsByWs.set(wsId, list);
+      }
+    }
+
+    return rows.map((row) => {
+      const ws = mapWorkspace(row.workspaces as unknown as Record<string, unknown>);
+      return {
+        ...ws,
+        role: row.role as WorkspaceSummary['role'],
+        projectCount: 0,
+        memberCount: countsByWs.get(ws.id) ?? 1,
+        memberPreviews: previewsByWs.get(ws.id) ?? [],
+      };
+    });
+  }
+
+  public async checkWorkspaceSlugAvailability(
+    token: string,
+    slug: string,
+    excludeWorkspaceId?: string,
+  ): Promise<WorkspaceSlugAvailability> {
+    const normalized = slug.trim().toLowerCase();
+    const isGlobal = this.privileged !== null;
+    const client = this.privileged ?? this.userClient(token);
+    const { data, error } = await client
+      .from('workspaces')
+      .select('id')
+      .eq('slug', normalized)
+      .maybeSingle();
+    if (error) throw new Error('Failed to check workspace slug availability.', { cause: error });
+    const available =
+      !data || (excludeWorkspaceId !== undefined && String(data.id) === excludeWorkspaceId);
+    return {
+      slug: normalized,
+      available,
+      scope: isGlobal ? 'global' : 'visible',
+    };
   }
 
   public async getWorkspaceByIdOrSlug(
@@ -190,16 +260,21 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
       readonly slug: string;
       readonly description: string | null;
       readonly type: WorkspaceType;
+      readonly avatarConfig?: WorkspaceAvatarConfig | null | undefined;
       readonly requestId: string;
     },
   ): Promise<WorkspaceSummary> {
     const client = this.userClient(token);
+    const normalizedAvatar = isDefaultWorkspaceAvatarConfig(input.avatarConfig)
+      ? null
+      : (input.avatarConfig ?? null);
     const { data, error } = await client.rpc('create_workspace_tx', {
       p_name: input.name,
       p_slug: input.slug,
       p_description: input.description,
       p_type: input.type,
       p_request_id: input.requestId,
+      p_avatar_config: normalizedAvatar,
     });
     if (error) {
       if (error.code === '23505') {
@@ -222,14 +297,23 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
   public async updateWorkspace(
     token: string,
     workspaceId: string,
-    patch: { readonly name?: string; readonly description?: string | null },
-    actorId: string,
-    requestId: string,
+    patch: {
+      readonly name?: string;
+      readonly description?: string | null;
+      readonly avatarConfig?: WorkspaceAvatarConfig | null;
+    },
+    _actorId: string,
+    _requestId: string,
   ): Promise<WorkspaceRecord> {
     const client = this.userClient(token);
     const body: Record<string, unknown> = { updated_at: new Date().toISOString() };
     if (patch.name !== undefined) body['name'] = patch.name;
     if (patch.description !== undefined) body['description'] = patch.description;
+    if (patch.avatarConfig !== undefined) {
+      body['avatar_config'] = isDefaultWorkspaceAvatarConfig(patch.avatarConfig)
+        ? null
+        : patch.avatarConfig;
+    }
     const { data, error } = await client
       .from('workspaces')
       .update(body)
@@ -237,14 +321,6 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
       .select('*')
       .single();
     if (error) throw new Error('Failed to update workspace.', { cause: error });
-    await this.writeAudit(
-      workspaceId,
-      actorId,
-      'workspace.updated',
-      'workspace',
-      workspaceId,
-      requestId,
-    );
     return mapWorkspace(data as Record<string, unknown>);
   }
 
@@ -252,8 +328,8 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
     token: string,
     workspaceId: string,
     status: WorkspaceStatus,
-    actorId: string,
-    requestId: string,
+    _actorId: string,
+    _requestId: string,
   ): Promise<WorkspaceRecord> {
     const client = this.userClient(token);
     const now = new Date().toISOString();
@@ -264,14 +340,6 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
       .select('*')
       .single();
     if (error) throw new Error('Failed to update workspace lifecycle.', { cause: error });
-    await this.writeAudit(
-      workspaceId,
-      actorId,
-      status === 'archived' ? 'workspace.archived' : 'workspace.restored',
-      'workspace',
-      workspaceId,
-      requestId,
-    );
     return mapWorkspace(data as Record<string, unknown>);
   }
 
@@ -332,21 +400,31 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
   }
 
   public async removeMember(
-    _token: string,
+    token: string,
     workspaceId: string,
     targetUserId: string,
-    actorId: string,
+    _actorId: string,
     action: 'member.removed' | 'member.left',
     requestId: string,
   ): Promise<void> {
-    const { error } = await this.requirePrivileged()
-      .from('workspace_members')
-      .update({ status: 'removed', updated_at: new Date().toISOString() })
-      .eq('workspace_id', workspaceId)
-      .eq('user_id', targetUserId)
-      .eq('status', 'active');
-    if (error) throw new Error('Failed to remove member.', { cause: error });
-    await this.writeAudit(workspaceId, actorId, action, 'member', targetUserId, requestId);
+    const { error } = await this.userClient(token).rpc('remove_workspace_member_tx', {
+      p_workspace_id: workspaceId,
+      p_target_user_id: targetUserId,
+      p_action: action,
+      p_request_id: requestId,
+    });
+    if (error) {
+      if (error.code === 'P0002') {
+        throw new AppError(404, 'MEMBER_NOT_FOUND', 'Member not found.');
+      }
+      if (error.code === '42501') {
+        if (error.message.includes('WORKSPACE_ARCHIVED')) {
+          throw new AppError(409, 'WORKSPACE_ARCHIVED', 'Archived workspaces are read-only.');
+        }
+        throw new AppError(403, 'FORBIDDEN', 'You do not have permission to perform this action.');
+      }
+      throw new Error('Failed to remove member.', { cause: error });
+    }
   }
 
   public async transferOwnership(
@@ -394,7 +472,7 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
   }
 
   public async createInvitation(
-    _token: string,
+    token: string,
     input: {
       readonly workspaceId: string;
       readonly emailNormalized: string;
@@ -405,20 +483,14 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
       readonly requestId: string;
     },
   ): Promise<InvitationRecord> {
-    const { data, error } = await this.requirePrivileged()
-      .from('workspace_invitations')
-      .insert({
-        workspace_id: input.workspaceId,
-        email_normalized: input.emailNormalized,
-        role: input.role,
-        token_hash: input.tokenHash,
-        invited_by: input.invitedBy,
-        expires_at: input.expiresAt,
-      })
-      .select(
-        'id, workspace_id, email_normalized, role, invited_by, status, expires_at, accepted_by, accepted_at, created_at',
-      )
-      .single();
+    const { data, error } = await this.userClient(token).rpc('create_workspace_invitation_tx', {
+      p_workspace_id: input.workspaceId,
+      p_email_normalized: input.emailNormalized,
+      p_role: input.role,
+      p_token_hash: input.tokenHash,
+      p_expires_at: input.expiresAt,
+      p_request_id: input.requestId,
+    });
     if (error) {
       if (error.code === '23505') {
         throw new AppError(
@@ -427,78 +499,132 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
           'A pending invitation already exists for this email.',
         );
       }
+      if (error.code === '42501') {
+        throw new AppError(403, 'FORBIDDEN', 'You do not have permission to create this invite.');
+      }
       throw new Error('Failed to create invitation.', { cause: error });
     }
-    const record = mapInvitation(data as Record<string, unknown>);
-    await this.writeAudit(
-      input.workspaceId,
-      input.invitedBy,
-      'invitation.created',
-      'invitation',
-      record.id,
-      input.requestId,
-      { role: input.role },
-    );
-    return record;
+    return mapInvitation(data as Record<string, unknown>);
   }
 
   public async revokeInvitation(
-    _token: string,
+    token: string,
     workspaceId: string,
     invitationId: string,
-    actorId: string,
+    _actorId: string,
     requestId: string,
   ): Promise<InvitationRecord> {
-    const { data, error } = await this.requirePrivileged()
-      .from('workspace_invitations')
-      .update({ status: 'revoked' })
-      .eq('workspace_id', workspaceId)
-      .eq('id', invitationId)
-      .select(
-        'id, workspace_id, email_normalized, role, invited_by, status, expires_at, accepted_by, accepted_at, created_at',
-      )
-      .single();
-    if (error) throw new Error('Failed to revoke invitation.', { cause: error });
-    await this.writeAudit(
-      workspaceId,
-      actorId,
-      'invitation.revoked',
-      'invitation',
-      invitationId,
-      requestId,
-    );
+    const { data, error } = await this.userClient(token).rpc('revoke_workspace_invitation_tx', {
+      p_workspace_id: workspaceId,
+      p_invitation_id: invitationId,
+      p_request_id: requestId,
+    });
+    if (error) {
+      if (error.code === '42501') {
+        throw new AppError(403, 'FORBIDDEN', 'You do not have permission to revoke this invite.');
+      }
+      if (error.code === 'P0002') {
+        throw new AppError(404, 'INVITATION_INVALID', 'Invitation not found.');
+      }
+      throw new Error('Failed to revoke invitation.', { cause: error });
+    }
     return mapInvitation(data as Record<string, unknown>);
   }
 
   public async reissueInvitation(
-    _token: string,
+    token: string,
     workspaceId: string,
     invitationId: string,
     newTokenHash: string,
     newExpiresAt: string,
-    actorId: string,
+    _actorId: string,
     requestId: string,
   ): Promise<InvitationRecord> {
-    const { data, error } = await this.requirePrivileged()
-      .from('workspace_invitations')
-      .update({ token_hash: newTokenHash, expires_at: newExpiresAt, status: 'pending' })
-      .eq('workspace_id', workspaceId)
-      .eq('id', invitationId)
-      .neq('status', 'accepted')
-      .select(
-        'id, workspace_id, email_normalized, role, invited_by, status, expires_at, accepted_by, accepted_at, created_at',
-      )
-      .single();
-    if (error) throw new Error('Failed to reissue invitation.', { cause: error });
-    await this.writeAudit(
-      workspaceId,
-      actorId,
-      'invitation.reissued',
-      'invitation',
-      invitationId,
-      requestId,
-    );
+    const { data, error } = await this.userClient(token).rpc('reissue_workspace_invitation_tx', {
+      p_workspace_id: workspaceId,
+      p_invitation_id: invitationId,
+      p_new_token_hash: newTokenHash,
+      p_new_expires_at: newExpiresAt,
+      p_request_id: requestId,
+    });
+    if (error) {
+      if (error.code === '42501') {
+        throw new AppError(403, 'FORBIDDEN', 'You do not have permission to reissue this invite.');
+      }
+      if (error.code === 'P0002') {
+        throw new AppError(404, 'INVITATION_INVALID', 'Invitation not found.');
+      }
+      throw new Error('Failed to reissue invitation.', { cause: error });
+    }
     return mapInvitation(data as Record<string, unknown>);
+  }
+
+  public async getInvitationSummary(tokenHash: string): Promise<InvitationSummaryRecord | null> {
+    const { data, error } = await createUserSupabaseClient(this.config).rpc(
+      'get_invitation_summary_by_token_hash',
+      { p_token_hash: tokenHash },
+    );
+    if (error || !data || typeof data !== 'object') return null;
+    const raw = data as Record<string, unknown>;
+    const ws = (raw['workspace'] ?? {}) as Record<string, unknown>;
+    const inviter = (raw['inviter'] ?? {}) as Record<string, unknown>;
+    return {
+      status: raw['status'] as InvitationSummaryRecord['status'],
+      role: raw['role'] as AssignableRole,
+      expiresAt: String(raw['expires_at']),
+      emailMasked: String(raw['email_masked'] ?? ''),
+      workspace: {
+        id: typeof ws['id'] === 'string' ? ws['id'] : '',
+        name: String(ws['name'] ?? 'Workspace'),
+        slug: String(ws['slug'] ?? ''),
+        type: ws['type'] as WorkspaceType,
+        status: ws['status'] as WorkspaceStatus,
+        avatarConfig: parseWorkspaceAvatarConfig(ws['avatar_config']),
+      },
+      inviter: {
+        displayName:
+          typeof inviter['display_name'] === 'string' ? inviter['display_name'] : 'SyncLab Member',
+        avatarUrl: typeof inviter['avatar_url'] === 'string' ? inviter['avatar_url'] : null,
+      },
+    };
+  }
+
+  public async declineInvitation(
+    token: string,
+    input: {
+      readonly tokenHash: string;
+      readonly verifiedEmail: string;
+      readonly actorId: string;
+      readonly requestId: string;
+    },
+  ): Promise<{ readonly ok: true; readonly workspaceName: string }> {
+    const { data, error } = await this.userClient(token).rpc('decline_workspace_invitation_tx', {
+      p_token_hash: input.tokenHash,
+      p_verified_email: input.verifiedEmail,
+      p_request_id: input.requestId,
+    });
+    if (error) {
+      if (error.code === '42501') {
+        throw new AppError(
+          403,
+          'INVITATION_IDENTITY_MISMATCH',
+          'Signed-in account email does not match this invitation.',
+        );
+      }
+      if (error.message.includes('REVOKED')) {
+        throw new AppError(409, 'INVITATION_REVOKED', 'Invitation has been revoked.');
+      }
+      if (error.message.includes('EXPIRED')) {
+        throw new AppError(410, 'INVITATION_EXPIRED', 'Invitation has expired.');
+      }
+      throw new AppError(409, 'INVITATION_INVALID', 'Invitation is no longer active.');
+    }
+    const raw = (data ?? {}) as Record<string, unknown>;
+    return {
+      ok: true,
+      workspaceName:
+        typeof raw['workspace_name'] === 'string' ? raw['workspace_name'] : 'Workspace',
+    };
   }
 
   public async acceptInvitation(
@@ -509,16 +635,34 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
       readonly actorId: string;
       readonly requestId: string;
     },
-  ): Promise<{ readonly workspaceId: string }> {
+  ): Promise<{ readonly workspaceId: string; readonly workspaceSlug?: string | undefined }> {
     const { data, error } = await this.userClient(token).rpc('accept_workspace_invitation_tx', {
       p_token_hash: input.tokenHash,
       p_verified_email: input.verifiedEmail,
       p_request_id: input.requestId,
     });
     if (error) {
+      if (error.message.includes('INVITATION_IDENTITY_MISMATCH')) {
+        throw new AppError(
+          403,
+          'INVITATION_IDENTITY_MISMATCH',
+          'Signed-in account email does not match this invitation.',
+        );
+      }
+      if (error.message.includes('INVITATION_REVOKED')) {
+        throw new AppError(409, 'INVITATION_REVOKED', 'Invitation has been revoked.');
+      }
+      if (error.message.includes('INVITATION_EXPIRED')) {
+        throw new AppError(410, 'INVITATION_EXPIRED', 'Invitation has expired.');
+      }
+      if (error.message.includes('MEMBERSHIP_ALREADY_EXISTS')) {
+        throw new AppError(409, 'MEMBERSHIP_ALREADY_EXISTS', 'Already a member of this workspace.');
+      }
       throw new AppError(409, 'INVITATION_INVALID', error.message);
     }
-    return { workspaceId: String(data) };
+    const workspaceId = String(data);
+    const ws = await this.getWorkspaceByIdOrSlug(token, workspaceId).catch(() => null);
+    return { workspaceId, workspaceSlug: ws?.slug };
   }
 
   public async listProjects(token: string, workspaceId: string): Promise<ProjectRecord[]> {
@@ -529,6 +673,25 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
       .order('updated_at', { ascending: false });
     if (error) throw new Error('Failed to load projects.', { cause: error });
     return (data ?? []).map((r) => mapProject(r as Record<string, unknown>));
+  }
+
+  public async checkProjectSlugAvailability(
+    token: string,
+    workspaceId: string,
+    slug: string,
+    excludeProjectId?: string,
+  ): Promise<{ readonly slug: string; readonly available: boolean }> {
+    const normalized = slug.trim().toLowerCase();
+    const { data, error } = await this.userClient(token)
+      .from('projects')
+      .select('id')
+      .eq('workspace_id', workspaceId)
+      .eq('slug', normalized)
+      .maybeSingle();
+    if (error) throw new Error('Failed to check project slug availability.', { cause: error });
+    const available =
+      !data || (excludeProjectId !== undefined && String(data.id) === excludeProjectId);
+    return { slug: normalized, available };
   }
 
   public async getProjectByIdOrSlug(
@@ -575,16 +738,7 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
       }
       throw new Error('Failed to create project.', { cause: error });
     }
-    const project = mapProject(data as Record<string, unknown>);
-    await this.writeAudit(
-      input.workspaceId,
-      input.createdBy,
-      'project.created',
-      'project',
-      project.id,
-      input.requestId,
-    );
-    return project;
+    return mapProject(data as Record<string, unknown>);
   }
 
   public async updateProject(
@@ -592,8 +746,8 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
     workspaceId: string,
     projectId: string,
     patch: { readonly name?: string; readonly description?: string | null },
-    actorId: string,
-    requestId: string,
+    _actorId: string,
+    _requestId: string,
   ): Promise<ProjectRecord> {
     const body: Record<string, unknown> = { updated_at: new Date().toISOString() };
     if (patch.name !== undefined) body['name'] = patch.name;
@@ -606,7 +760,6 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
       .select('*')
       .single();
     if (error) throw new Error('Failed to update project.', { cause: error });
-    await this.writeAudit(workspaceId, actorId, 'project.updated', 'project', projectId, requestId);
     return mapProject(data as Record<string, unknown>);
   }
 
@@ -615,8 +768,8 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
     workspaceId: string,
     projectId: string,
     status: ProjectStatus,
-    actorId: string,
-    requestId: string,
+    _actorId: string,
+    _requestId: string,
   ): Promise<ProjectRecord> {
     const now = new Date().toISOString();
     const { data, error } = await this.userClient(token)
@@ -627,14 +780,6 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
       .select('*')
       .single();
     if (error) throw new Error('Failed to update project status.', { cause: error });
-    await this.writeAudit(
-      workspaceId,
-      actorId,
-      status === 'archived' ? 'project.archived' : 'project.restored',
-      'project',
-      projectId,
-      requestId,
-    );
     return mapProject(data as Record<string, unknown>);
   }
 
@@ -642,8 +787,8 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
     token: string,
     workspaceId: string,
     projectId: string,
-    actorId: string,
-    requestId: string,
+    _actorId: string,
+    _requestId: string,
   ): Promise<void> {
     const { error } = await this.userClient(token)
       .from('projects')
@@ -651,21 +796,217 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
       .eq('workspace_id', workspaceId)
       .eq('id', projectId);
     if (error) throw new Error('Failed to delete project.', { cause: error });
-    await this.writeAudit(workspaceId, actorId, 'project.deleted', 'project', projectId, requestId);
+  }
+
+  public async getProjectSummary(
+    token: string,
+    workspaceId: string,
+    projectId: string,
+    options: { readonly includeAudit: boolean },
+  ): Promise<ProjectSummaryRecord> {
+    const client = this.userClient(token);
+
+    const safeCount = async (
+      table: string,
+      extra?: readonly [string, string][],
+    ): Promise<number | null> => {
+      try {
+        let q = client
+          .from(table)
+          .select('*', { count: 'exact', head: true })
+          .eq('workspace_id', workspaceId)
+          .eq('project_id', projectId);
+        if (extra) {
+          for (const [col, val] of extra) {
+            q = q.eq(col, val);
+          }
+        }
+        const { count, error } = await q;
+        if (error || typeof count !== 'number') return null;
+        return count;
+      } catch {
+        return null;
+      }
+    };
+
+    const safeLatestSyncAt = async (): Promise<string | null> => {
+      try {
+        const { data, error } = await client
+          .from('sync_checkpoints')
+          .select('last_successful_sync_at')
+          .eq('workspace_id', workspaceId)
+          .eq('project_id', projectId)
+          .not('last_successful_sync_at', 'is', null)
+          .order('last_successful_sync_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (error || !data) return null;
+        const val = (data as Record<string, unknown>)['last_successful_sync_at'];
+        return typeof val === 'string' ? val : null;
+      } catch {
+        return null;
+      }
+    };
+
+    const safeAudit = async (): Promise<{
+      status: 'ok' | 'restricted' | 'unavailable';
+      events: WorkspaceAuditEventRecord[];
+    }> => {
+      if (!options.includeAudit) return { status: 'restricted', events: [] };
+      try {
+        const page = await this.listAuditEventsPage(token, workspaceId, {
+          projectId,
+          limit: 6,
+        });
+        return { status: 'ok', events: page.events };
+      } catch {
+        return { status: 'unavailable', events: [] };
+      }
+    };
+
+    const [
+      collections,
+      records,
+      devices,
+      activeDevices,
+      scenarios,
+      simulationRuns,
+      failedSimulationRuns,
+      consistencyRuns,
+      crdtStates,
+      topologyLayouts,
+      networkPolicies,
+      benchmarks,
+      totalOperations,
+      pendingOperations,
+      appliedOperations,
+      conflictedOperations,
+      rejectedOperations,
+      checkpoints,
+      lastSuccessfulSyncAt,
+      openConflicts,
+      totalConflicts,
+      audit,
+    ] = await Promise.all([
+      safeCount('collections'),
+      safeCount('records'),
+      safeCount('devices'),
+      safeCount('devices', [['status', 'active']]),
+      safeCount('failure_scenarios'),
+      safeCount('simulation_runs'),
+      safeCount('simulation_runs', [['status', 'failed']]),
+      safeCount('consistency_runs'),
+      safeCount('crdt_states'),
+      safeCount('topology_layouts'),
+      safeCount('network_condition_policies'),
+      safeCount('benchmark_results'),
+      safeCount('sync_operations'),
+      safeCount('sync_operations', [['status', 'pending']]),
+      safeCount('sync_operations', [['status', 'applied']]),
+      safeCount('sync_operations', [['status', 'conflicted']]),
+      safeCount('sync_operations', [['status', 'rejected']]),
+      safeCount('sync_checkpoints'),
+      safeLatestSyncAt(),
+      safeCount('sync_conflicts', [['status', 'open']]),
+      safeCount('sync_conflicts'),
+      safeAudit(),
+    ]);
+
+    return {
+      projectId,
+      workspaceId,
+      generatedAt: new Date().toISOString(),
+      resources: {
+        collections,
+        records,
+        devices,
+        activeDevices,
+        scenarios,
+        simulationRuns,
+        failedSimulationRuns,
+        consistencyRuns,
+        crdtStates,
+        topologyLayouts,
+        networkPolicies,
+        benchmarks,
+      },
+      sync: {
+        totalOperations,
+        pendingOperations,
+        appliedOperations,
+        conflictedOperations,
+        rejectedOperations,
+        checkpoints,
+        lastSuccessfulSyncAt,
+        openConflicts,
+        totalConflicts,
+      },
+      auditPermission: options.includeAudit,
+      recentActivityStatus: audit.status,
+      recentActivity: audit.events,
+    };
   }
 
   public async listAuditEvents(
     token: string,
     workspaceId: string,
+    options?: AuditEventQueryOptions,
   ): Promise<WorkspaceAuditEventRecord[]> {
-    const { data, error } = await this.userClient(token)
+    const page = await this.listAuditEventsPage(token, workspaceId, {
+      ...options,
+      limit: options?.limit ?? 100,
+    });
+    return page.events;
+  }
+
+  public async listAuditEventsPage(
+    token: string,
+    workspaceId: string,
+    options: AuditEventQueryOptions = {},
+  ): Promise<AuditEventPage> {
+    const limit = Math.max(1, Math.min(100, options.limit ?? 20));
+    let query = this.userClient(token)
       .from('workspace_audit_events')
-      .select('*')
+      .select(
+        'id, workspace_id, actor_id, action, resource_type, resource_id, outcome, metadata, request_id, created_at',
+      )
       .eq('workspace_id', workspaceId)
       .order('created_at', { ascending: false })
-      .limit(100);
+      .order('id', { ascending: false })
+      .limit(limit + 1);
+
+    if (options.outcome) {
+      query = query.eq('outcome', options.outcome);
+    }
+    if (options.resourceType) {
+      query = query.eq('resource_type', options.resourceType);
+    }
+    if (options.projectId && UUID_REGEX.test(options.projectId)) {
+      query = query.or(
+        `resource_id.eq.${options.projectId},metadata->>projectId.eq.${options.projectId}`,
+      );
+    }
+    if (options.category) {
+      query = query.in('action', [...getAuditActionsForCategory(options.category)]);
+    }
+    if (options.cursor) {
+      const sep = options.cursor.indexOf('|');
+      if (sep <= 0) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid audit cursor.');
+      const cursorIso = options.cursor.slice(0, sep);
+      const cursorId = options.cursor.slice(sep + 1);
+      if (Number.isNaN(Date.parse(cursorIso)) || !UUID_REGEX.test(cursorId)) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'Invalid audit cursor.');
+      }
+      query = query.or(
+        `created_at.lt.${cursorIso},and(created_at.eq.${cursorIso},id.lt.${cursorId})`,
+      );
+    }
+
+    const { data, error } = await query;
     if (error) throw new Error('Failed to load audit events.', { cause: error });
-    return (data ?? []).map((row) => ({
+    const rows = data ?? [];
+    const hasMore = rows.length > limit;
+    const events: WorkspaceAuditEventRecord[] = rows.slice(0, limit).map((row) => ({
       id: String(row['id']),
       workspaceId: String(row['workspace_id']),
       actorId: typeof row['actor_id'] === 'string' ? row['actor_id'] : null,
@@ -673,9 +1014,15 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
       resourceType: String(row['resource_type']),
       resourceId: typeof row['resource_id'] === 'string' ? row['resource_id'] : null,
       outcome: row['outcome'] as WorkspaceAuditEventRecord['outcome'],
-      metadata: (row['metadata'] as Record<string, unknown> | null) ?? {},
+      metadata: { ...sanitizeAuditMetadata(row['metadata']) },
       requestId: String(row['request_id']),
       createdAt: String(row['created_at']),
     }));
+    const last = events[events.length - 1];
+    return {
+      events,
+      hasMore,
+      nextCursor: hasMore && last ? `${last.createdAt}|${last.id}` : null,
+    };
   }
 }

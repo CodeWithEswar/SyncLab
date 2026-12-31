@@ -7,9 +7,19 @@ import {
 } from '../../foundations/syntax/highlighter.js';
 import { resolveLanguage } from '../../foundations/syntax/language-registry.js';
 import { sanitizeDownloadFilename } from '../../foundations/syntax/sanitize.js';
+import { useCopyToClipboard } from '../../hooks/useCopyToClipboard.js';
 import { Icon } from '../../icons/index.js';
 import { cn } from '../../utils/cn.js';
-import { Dialog, DialogContent, DialogTrigger } from '../overlays/index.js';
+import {
+  Dialog,
+  DialogContent,
+  DialogTrigger,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../overlays/index.js';
 import { CopyCodeButton } from './CopyCodeButton.js';
 import { useCodeTheme } from './useCodeTheme.js';
 
@@ -128,12 +138,14 @@ export function CodeBlock({
   headerExtra,
   className,
 }: CodeBlockProps) {
-  const theme = useCodeTheme(themeOverride);
+  const theme = useCodeTheme(themeOverride ?? 'dark');
   const langMeta = useMemo(() => resolveLanguage(language), [language]);
   const [internalWrap, setInternalWrap] = useState(defaultWrap);
   const [expandedLong, setExpandedLong] = useState(false);
+  const [expandDialogOpen, setExpandDialogOpen] = useState(false);
   const [tokens, setTokens] = useState<readonly HighlightLine[]>(() => buildPlainTokenLines(code));
   const [fallback, setFallback] = useState(false);
+  const { copy } = useCopyToClipboard();
 
   const isWrapped = wrap ?? internalWrap;
   const displayTitle = filename ?? title ?? langMeta.label;
@@ -221,25 +233,31 @@ export function CodeBlock({
 
   return (
     <div
+      data-ui-code={theme}
       data-code-theme={theme}
       data-code-lang={langMeta.id}
       className={cn(
-        'min-w-0 max-w-full overflow-hidden rounded-[var(--radius-lg)] border border-[var(--code-border)] bg-[var(--code-background)]',
+        'min-w-0 max-w-full overflow-hidden rounded-[var(--radius-code-block)] border border-[var(--code-border)] bg-[var(--code-background)]',
         className,
       )}
     >
       {/* Header */}
       {!compact ? (
-        <div className="flex h-10 min-w-0 items-center justify-between gap-2 border-b border-[var(--code-border)] bg-[var(--code-header)] px-3">
+        <div className="flex h-11 min-w-0 flex-nowrap items-center justify-between gap-2 border-b border-[var(--code-border)] bg-[var(--code-header)] px-4">
           <div className="flex min-w-0 items-center gap-2">
-            <Icon name={langMeta.icon} size={14} className="text-[var(--foreground-muted)]" />
+            <Icon
+              name={langMeta.icon}
+              size={14}
+              className="shrink-0 text-[var(--foreground-muted)]"
+            />
             <span className="truncate font-mono text-xs font-medium text-[var(--foreground)]">
               {displayTitle}
             </span>
             {headerExtra}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1">
+          {/* Desktop inline actions */}
+          <div className="hidden shrink-0 items-center gap-1.5 lg:flex">
             {allowWrapToggle ? (
               <button
                 type="button"
@@ -247,13 +265,14 @@ export function CodeBlock({
                 aria-pressed={isWrapped}
                 aria-label={isWrapped ? 'Disable word wrap' : 'Enable word wrap'}
                 className={cn(
-                  'inline-flex h-6 items-center gap-1 rounded-[var(--radius-xs)] px-1.5 font-mono text-[0.6875rem] transition-colors',
+                  'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[var(--radius-button)] border px-2.5 font-mono text-[0.6875rem] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]',
                   isWrapped
-                    ? 'bg-[var(--surface-elevated)] text-[var(--foreground)]'
-                    : 'text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]',
+                    ? 'border-[var(--interactive-outline)] bg-[var(--selected-background)]/45 text-[var(--interactive-foreground)]'
+                    : 'border-transparent text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]',
                 )}
               >
-                Wrap
+                <Icon name="wrap" size={13} />
+                <span>Wrap</span>
               </button>
             ) : null}
 
@@ -264,41 +283,138 @@ export function CodeBlock({
                   triggerDownload(code, filename ?? title, langMeta.extension, langMeta.mimeType)
                 }
                 aria-label={`Download ${sanitizeDownloadFilename(filename ?? title, langMeta.extension)}`}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-[var(--radius-xs)] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--radius-compact)] text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]"
               >
-                <Icon name="storage" size={12} />
+                <Icon name="download" size={14} />
               </button>
             ) : null}
 
             {allowExpand ? (
-              <Dialog>
+              <Dialog open={expandDialogOpen} onOpenChange={setExpandDialogOpen}>
                 <DialogTrigger asChild>
                   <button
                     type="button"
                     aria-label="Expand code viewer"
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-[var(--radius-xs)] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+                    className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--radius-compact)] text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]"
                   >
-                    <Icon name="apps" size={12} />
+                    <Icon name="expand" size={14} />
                   </button>
                 </DialogTrigger>
                 <DialogContent
-                  title={displayTitle}
-                  description={`${langMeta.label} · ${totalLines} lines · UTF-8`}
+                  title={
+                    <span className="inline-flex min-w-0 items-center gap-2.5">
+                      <span className="grid size-7 shrink-0 place-items-center rounded-[var(--radius-compact)] border border-[var(--border)] bg-[var(--sidebar)] text-[var(--foreground-muted)]">
+                        <Icon name={langMeta.icon} size={14} />
+                      </span>
+                      <span className="truncate font-mono text-sm font-semibold">
+                        {displayTitle}
+                      </span>
+                    </span>
+                  }
+                  description={`${langMeta.label} · ${totalLines} ${totalLines === 1 ? 'line' : 'lines'} · UTF-8`}
                   className="w-[min(64rem,calc(100vw-2rem))]"
                 >
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setInternalWrap((w) => !w)}
-                        aria-pressed={isWrapped}
-                        className="rounded-[var(--radius-xs)] border border-[var(--border)] px-2 py-1 text-xs text-[var(--foreground-secondary)] hover:bg-[var(--surface-hover)]"
-                      >
-                        {isWrapped ? 'Disable wrap' : 'Enable wrap'}
-                      </button>
-                      {allowCopy ? <CopyCodeButton value={code} /> : null}
+                  <div
+                    data-ui-code={theme}
+                    className="overflow-hidden rounded-[var(--radius-code-block)] border border-[var(--code-border)] bg-[var(--code-background)]"
+                  >
+                    <div className="flex h-10 flex-nowrap items-center justify-between gap-2 border-b border-[var(--code-border)] bg-[var(--code-header)] px-3.5">
+                      <span className="truncate font-mono text-[0.6875rem] text-[var(--foreground-muted)] tabular-nums">
+                        {langMeta.label} · {totalLines} {totalLines === 1 ? 'line' : 'lines'}
+                      </span>
+                      <div className="hidden shrink-0 items-center gap-1.5 sm:flex">
+                        <button
+                          type="button"
+                          onClick={() => setInternalWrap((w) => !w)}
+                          aria-pressed={isWrapped}
+                          aria-label={isWrapped ? 'Disable word wrap' : 'Enable word wrap'}
+                          className={cn(
+                            'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[var(--radius-button)] border px-2.5 font-mono text-[0.6875rem] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]',
+                            isWrapped
+                              ? 'border-[var(--interactive-outline)] bg-[var(--selected-background)]/45 text-[var(--interactive-foreground)]'
+                              : 'border-transparent text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]',
+                          )}
+                        >
+                          <Icon name="wrap" size={13} />
+                          <span>Wrap</span>
+                        </button>
+                        {canDownload ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              triggerDownload(
+                                code,
+                                filename ?? title,
+                                langMeta.extension,
+                                langMeta.mimeType,
+                              )
+                            }
+                            aria-label={`Download ${sanitizeDownloadFilename(filename ?? title, langMeta.extension)}`}
+                            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--radius-compact)] text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]"
+                          >
+                            <Icon name="download" size={14} />
+                          </button>
+                        ) : null}
+                        {allowCopy ? <CopyCodeButton value={code} compact /> : null}
+                      </div>
+                      <div className="shrink-0 sm:hidden">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button
+                              type="button"
+                              aria-label="Expanded code actions"
+                              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]"
+                            >
+                              <Icon name="more" size={16} />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="min-w-[10.5rem]">
+                            <DropdownMenuItem onSelect={() => setInternalWrap((w) => !w)}>
+                              <Icon
+                                name="wrap"
+                                size={14}
+                                className="text-[var(--foreground-muted)]"
+                              />
+                              <span className="flex-1">Word wrap</span>
+                              {isWrapped ? <Icon name="check" size={14} /> : null}
+                            </DropdownMenuItem>
+                            {canDownload ? (
+                              <DropdownMenuItem
+                                onSelect={() =>
+                                  triggerDownload(
+                                    code,
+                                    filename ?? title,
+                                    langMeta.extension,
+                                    langMeta.mimeType,
+                                  )
+                                }
+                              >
+                                <Icon
+                                  name="download"
+                                  size={14}
+                                  className="text-[var(--foreground-muted)]"
+                                />
+                                <span>Download</span>
+                              </DropdownMenuItem>
+                            ) : null}
+                            {allowCopy ? (
+                              <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem onSelect={() => void copy(code)}>
+                                  <Icon
+                                    name="copy"
+                                    size={14}
+                                    className="text-[var(--foreground-muted)]"
+                                  />
+                                  <span>Copy code</span>
+                                </DropdownMenuItem>
+                              </>
+                            ) : null}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
                     </div>
-                    <div className="scrollbar-premium max-h-[65vh] overflow-auto rounded-[var(--radius-md)] border border-[var(--code-border)] bg-[var(--code-background)] py-3">
+                    <div className="scrollbar-premium max-h-[65dvh] overflow-auto py-3">
                       <pre className="m-0">
                         <code>{renderLines(tokens, { wrapped: isWrapped, lineNums: true })}</code>
                       </pre>
@@ -310,45 +426,115 @@ export function CodeBlock({
 
             {allowCopy ? <CopyCodeButton value={code} compact /> : null}
           </div>
+
+          {/* Tablet & mobile overflow menu */}
+          {allowWrapToggle || canDownload || allowExpand || allowCopy ? (
+            <div className="shrink-0 lg:hidden">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Code block actions"
+                    className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <Icon name="more" size={16} />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-[10.5rem]">
+                  {allowWrapToggle ? (
+                    <DropdownMenuItem onSelect={() => setInternalWrap((w) => !w)}>
+                      <Icon name="wrap" size={14} className="text-[var(--foreground-muted)]" />
+                      <span className="flex-1">Word wrap</span>
+                      {isWrapped ? <Icon name="check" size={14} /> : null}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canDownload ? (
+                    <DropdownMenuItem
+                      onSelect={() =>
+                        triggerDownload(
+                          code,
+                          filename ?? title,
+                          langMeta.extension,
+                          langMeta.mimeType,
+                        )
+                      }
+                    >
+                      <Icon name="download" size={14} className="text-[var(--foreground-muted)]" />
+                      <span>Download</span>
+                    </DropdownMenuItem>
+                  ) : null}
+                  {allowExpand ? (
+                    <DropdownMenuItem onSelect={() => setExpandDialogOpen(true)}>
+                      <Icon name="expand" size={14} className="text-[var(--foreground-muted)]" />
+                      <span>Expand viewer</span>
+                    </DropdownMenuItem>
+                  ) : null}
+                  {allowCopy && (allowWrapToggle || canDownload || allowExpand) ? (
+                    <DropdownMenuSeparator />
+                  ) : null}
+                  {allowCopy ? (
+                    <DropdownMenuItem onSelect={() => void copy(code)}>
+                      <Icon name="copy" size={14} className="text-[var(--foreground-muted)]" />
+                      <span>Copy code</span>
+                    </DropdownMenuItem>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
       {/* Viewport */}
-      <div
-        style={maxHeight !== undefined ? { maxHeight: `${maxHeight}px` } : undefined}
-        className={cn('scrollbar-premium relative overflow-auto py-3', compact && 'pr-12')}
-      >
-        {compact && allowCopy ? (
-          <div className="absolute top-2 right-2 z-10">
-            <CopyCodeButton value={code} compact />
-          </div>
+      <div className="relative">
+        <div
+          style={maxHeight !== undefined ? { maxHeight: `${maxHeight}px` } : undefined}
+          className={cn('scrollbar-premium relative overflow-auto py-3', compact && 'pr-12')}
+        >
+          {compact && allowCopy ? (
+            <div className="absolute top-2 right-2 z-10">
+              <CopyCodeButton value={code} compact />
+            </div>
+          ) : null}
+          <pre className="m-0">
+            <code>
+              {renderLines(visibleLines, { wrapped: isWrapped, lineNums: showLineNumbers })}
+            </code>
+          </pre>
+        </div>
+        {shouldCollapse ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[var(--code-background)] to-transparent"
+          />
         ) : null}
-        <pre className="m-0">
-          <code>
-            {renderLines(visibleLines, { wrapped: isWrapped, lineNums: showLineNumbers })}
-          </code>
-        </pre>
       </div>
 
-      {/* Collapsible bar */}
+      {/* Centered icon-only Collapsible bar */}
       {collapseAfterLines !== undefined && totalLines > collapseAfterLines ? (
-        <div className="flex items-center justify-between border-t border-[var(--code-border)] bg-[var(--code-header)] px-3 py-1.5">
-          <span className="font-mono text-[0.6875rem] text-[var(--foreground-muted)]">
-            {shouldCollapse ? `${hiddenCount} hidden lines` : `Showing all ${totalLines} lines`}
-          </span>
+        <div className="flex items-center justify-center border-t border-[var(--code-border)] bg-[var(--code-header)] px-4 py-1.5">
           <button
             type="button"
             onClick={() => setExpandedLong((prev) => !prev)}
-            className="text-xs font-medium text-[var(--foreground)] underline-offset-4 hover:underline"
+            aria-label={shouldCollapse ? 'Expand code' : 'Collapse code'}
+            title={
+              shouldCollapse
+                ? `Expand code (${hiddenCount} hidden lines)`
+                : `Collapse code (Showing all ${totalLines} lines)`
+            }
+            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--code-background)] text-[var(--foreground-muted)] transition-colors hover:border-[var(--interactive-outline)] hover:text-[var(--interactive-foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
-            {shouldCollapse ? 'Expand code' : 'Collapse code'}
+            <Icon name={shouldCollapse ? 'chevronDown' : 'chevronUp'} size={15} />
           </button>
+          <span className="sr-only" aria-live="polite">
+            {shouldCollapse ? `${hiddenCount} hidden lines` : `Showing all ${totalLines} lines`}
+          </span>
         </div>
       ) : null}
 
       {/* Footer */}
       {!compact ? (
-        <div className="flex h-7 items-center justify-between gap-2 border-t border-[var(--code-border)] bg-[var(--code-footer)] px-3 font-mono text-[0.6875rem] text-[var(--code-line-number)]">
+        <div className="flex h-8 items-center justify-between gap-2 border-t border-[var(--code-border)] bg-[var(--code-footer)] px-4 font-mono text-[0.6875rem] text-[var(--code-line-number)]">
           <span>
             {langMeta.label} · UTF-8{fallback && langMeta.shikiLang ? ' · plain fallback' : ''}
           </span>

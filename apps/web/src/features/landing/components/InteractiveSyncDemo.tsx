@@ -6,6 +6,36 @@ import {
 } from '@synclab/core';
 import { Badge, Button, Icon, Switch } from '@synclab/ui';
 
+function StockLevel({
+  label,
+  value,
+  tone = 'var(--information-foreground)',
+}: {
+  readonly label: string;
+  readonly value: number;
+  readonly tone?: string;
+}) {
+  return (
+    <div className="grid grid-cols-[5rem_1fr_2rem] items-center gap-3 text-sm">
+      <span>{label}</span>
+      <div
+        aria-hidden="true"
+        className="h-4 overflow-hidden rounded-sm bg-[var(--surface-elevated)]"
+        style={{
+          maskImage:
+            'repeating-linear-gradient(90deg, black 0 calc(10% - 3px),transparent calc(10% - 3px) 10%)',
+        }}
+      >
+        <div
+          className="h-full origin-left motion-safe:transition-transform motion-safe:duration-500"
+          style={{ background: tone, transform: `scaleX(${value / 100})` }}
+        />
+      </div>
+      <span className="text-right font-mono">{value}</span>
+    </div>
+  );
+}
+
 /**
  * Interactive landing demonstration strictly reusing @synclab/core models (LANDING-005).
  * Clearly labeled as a local educational state simulation (does not execute live cloud infra).
@@ -27,27 +57,28 @@ export function InteractiveSyncDemo() {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
       {/* Left: 7-step @synclab/core walkthrough */}
-      <div className="flex min-w-0 flex-col justify-between rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
+      <div className="flex min-w-0 flex-col justify-between rounded-[var(--radius-xl)] bg-[var(--background)] p-4 sm:p-8">
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Badge tone="neutral">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge size="compact" tone="neutral">
                 Step {step.stepNumber} / {RECRUITER_DEMO_STEPS.length}
               </Badge>
-              <Badge tone={step.deviceAStatus === 'online' ? 'success' : 'warning'}>
+              <Badge
+                size="compact"
+                icon={step.deviceAStatus === 'online' ? 'network' : 'networkOff'}
+                tone={step.deviceAStatus === 'online' ? 'success' : 'warning'}
+              >
                 Device A: {step.deviceAStatus}
               </Badge>
             </div>
-            <span className="font-mono text-[0.6875rem] text-[var(--foreground-subtle)] uppercase">
-              @synclab/core model
-            </span>
           </div>
 
-          <div>
-            <h3 className="text-lg font-semibold tracking-[-0.015em] text-[var(--foreground)]">
+          <div aria-live="polite">
+            <h3 className="text-xl font-semibold tracking-[-0.015em] text-[var(--foreground)]">
               {step.title}
             </h3>
-            <p className="mt-1 text-sm leading-relaxed text-[var(--foreground-secondary)]">
+            <p className="mt-2 text-sm leading-relaxed text-[var(--foreground-secondary)]">
               {step.summary}
             </p>
           </div>
@@ -61,7 +92,7 @@ export function InteractiveSyncDemo() {
                 onClick={() => setStepIndex(idx)}
                 aria-label={`Go to step ${entry.stepNumber}: ${entry.title}`}
                 aria-current={idx === stepIndex ? 'step' : undefined}
-                className={`h-2 rounded-full transition-colors ${
+                className={`h-6 rounded-full border-y-8 border-transparent bg-clip-padding transition-colors ${
                   idx === stepIndex
                     ? 'bg-[var(--foreground)]'
                     : idx < stepIndex
@@ -72,29 +103,29 @@ export function InteractiveSyncDemo() {
             ))}
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] p-3">
-              <p className="text-[0.6875rem] text-[var(--foreground-muted)]">Authoritative stock</p>
-              <p className="mt-1 font-mono text-2xl font-semibold text-[var(--foreground)]">
-                {step.authoritativeStock}
-              </p>
-            </div>
-            <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] p-3">
-              <p className="text-[0.6875rem] text-[var(--foreground-muted)]">Device A / B</p>
-              <p className="mt-1 font-mono text-2xl font-semibold text-[var(--foreground)]">
-                {step.deviceAStock} / {step.deviceBStock}
-              </p>
-            </div>
-            <div className="col-span-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] p-3 sm:col-span-1">
-              <p className="text-[0.6875rem] text-[var(--foreground-muted)]">Attempts / Effects</p>
-              <p className="mt-1 font-mono text-2xl font-semibold text-[var(--foreground)]">
-                {step.deliveryAttempts} / {step.uniqueAuthoritativeEffects}
-              </p>
-            </div>
+          <div className="space-y-3" role="group" aria-label="Stock in units">
+            <StockLevel
+              label="Device A"
+              value={step.deviceAStock}
+              tone={
+                step.deviceAStatus === 'offline'
+                  ? 'var(--warning-foreground)'
+                  : 'var(--information-foreground)'
+              }
+            />
+            <StockLevel
+              label="Server"
+              value={step.authoritativeStock}
+              tone="var(--success-foreground)"
+            />
+            <StockLevel label="Device B" value={step.deviceBStock} />
           </div>
-
-          <p className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] px-3.5 py-2.5 font-mono text-xs text-[var(--foreground-secondary)]">
+          <p className="text-xs leading-relaxed text-[var(--foreground-muted)]">
             {step.outcomeNote}
+          </p>
+          <p className="font-mono text-xs text-[var(--foreground-muted)]">
+            Attempts {step.deliveryAttempts} · Effects {step.uniqueAuthoritativeEffects} · Pending{' '}
+            {step.pendingOperations}
           </p>
         </div>
 
@@ -125,24 +156,26 @@ export function InteractiveSyncDemo() {
       </div>
 
       {/* Right: Interactive idempotency toggle backed by simulateDuplicateDeliveryInventory */}
-      <div className="flex min-w-0 flex-col justify-between rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
+      <div className="flex min-w-0 flex-col justify-between rounded-[var(--radius-xl)] bg-[var(--background)] p-4 sm:p-8">
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-[var(--foreground)]">
-              Duplicate-delivery experiment
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xl tracking-tight font-semibold text-[var(--foreground)]">
+              Retry a sale
             </h3>
-            <Badge tone={dupSim.invariantViolated ? 'danger' : 'success'}>
+            <Badge
+              icon={dupSim.invariantViolated ? 'error' : 'check'}
+              tone={dupSim.invariantViolated ? 'danger' : 'success'}
+            >
               {dupSim.invariantViolated ? 'Invariant broken' : 'Invariant intact'}
             </Badge>
           </div>
-          <p className="text-xs leading-relaxed text-[var(--foreground-muted)]">
-            Start with 100 units. Device A sells 10 offline, Device B sells 20 online. Toggle
-            idempotency to see what happens when <code className="font-mono">op_a</code> is
-            redelivered.
+          <p className="text-sm leading-relaxed text-[var(--foreground-muted)]">
+            Start with 100 units. A sells 10 offline and B sells 20 online. What happens if A sends
+            the sale again?
           </p>
 
-          <div className="flex items-center justify-between rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] px-3.5 py-3">
-            <span className="text-xs font-medium text-[var(--foreground)]">
+          <div className="flex items-center justify-between gap-3 border-y border-[var(--border)] py-4">
+            <span className="text-sm font-medium text-[var(--foreground)]">
               Transactional idempotency
             </span>
             <Switch
@@ -154,7 +187,7 @@ export function InteractiveSyncDemo() {
 
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[var(--foreground-muted)]">Duplicate retries of op_a</span>
+              <span className="text-[var(--foreground-muted)]">Extra attempts by A</span>
               <span className="font-mono font-medium text-[var(--foreground)]">
                 {duplicateDeliveries}×
               </span>
@@ -170,7 +203,7 @@ export function InteractiveSyncDemo() {
                   type="button"
                   onClick={() => setDuplicateDeliveries(count)}
                   aria-pressed={duplicateDeliveries === count}
-                  className={`rounded-[var(--radius-sm)] border py-1.5 font-mono text-xs transition-colors ${
+                  className={`rounded-[var(--radius-sm)] border py-2 font-mono text-sm transition-colors ${
                     duplicateDeliveries === count
                       ? 'border-[var(--foreground)] bg-[var(--foreground)] text-[var(--background)]'
                       : 'border-[var(--border)] bg-[var(--background)] text-[var(--foreground-secondary)] hover:bg-[var(--surface-hover)]'
@@ -182,32 +215,28 @@ export function InteractiveSyncDemo() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 pt-1">
-            <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] p-3">
-              <p className="text-[0.6875rem] text-[var(--foreground-muted)]">Expected stock</p>
-              <p className="mt-1 font-mono text-2xl font-semibold text-[var(--foreground)]">
-                {dupSim.expectedStock}
-              </p>
-            </div>
-            <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] p-3">
-              <p className="text-[0.6875rem] text-[var(--foreground-muted)]">Resulting stock</p>
-              <p
-                className={`mt-1 font-mono text-2xl font-semibold ${
-                  dupSim.invariantViolated
-                    ? 'text-[var(--danger-foreground)]'
-                    : 'text-[var(--success-foreground)]'
-                }`}
-              >
-                {dupSim.actualStock}
-              </p>
-            </div>
+          <div className="space-y-3 pt-3" aria-live="polite">
+            <StockLevel
+              label="Expected"
+              value={dupSim.expectedStock}
+              tone="var(--foreground-muted)"
+            />
+            <StockLevel
+              label="Actual"
+              value={dupSim.actualStock}
+              tone={
+                dupSim.invariantViolated ? 'var(--danger-foreground)' : 'var(--success-foreground)'
+              }
+            />
+            <p className="text-sm text-[var(--foreground-muted)]">
+              {dupSim.duplicateEffects === 0
+                ? 'Each sale counted once.'
+                : `Extra units deducted: ${dupSim.expectedStock - dupSim.actualStock}`}
+            </p>
           </div>
         </div>
-
-        <p className="mt-4 border-t border-[var(--border)] pt-3 text-[0.6875rem] text-[var(--foreground-subtle)]">
-          Duplicate effects recorded:{' '}
-          <span className="font-mono text-[var(--foreground)]">{dupSim.duplicateEffects}</span> ·
-          Local educational model (does not call live cloud APIs).
+        <p className="mt-5 border-t border-[var(--border)] pt-4 text-xs text-[var(--foreground-muted)]">
+          Duplicate effects: {dupSim.duplicateEffects} · Local @synclab/core model
         </p>
       </div>
     </div>

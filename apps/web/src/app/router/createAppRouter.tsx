@@ -6,10 +6,11 @@ import {
   useNavigate,
   type RouteObject,
 } from 'react-router';
-import { LoadingState } from '@synclab/ui';
+import { SystemLoadingState, StartupLoader } from '@synclab/ui';
 import type { WebConfig } from '../../env';
 import { ProtectedRoute } from '../../features/auth/guards/ProtectedRoute';
 import { ApplicationShell } from '../../layouts/application-shell/ApplicationShell';
+import { ProjectStudioHost } from '../../features/projects/ProjectStudioHost';
 import RouteErrorPage from '../../routes/error/RouteErrorPage';
 
 const OverviewPage = lazy(() => import('../../routes/overview/OverviewPage'));
@@ -67,14 +68,22 @@ const CliExplorerPage = lazy(() => import('../../features/cli/CliExplorerPage'))
 const ReactStudioPage = lazy(() => import('../../features/react-studio/ReactStudioPage'));
 const ExamplesGalleryPage = lazy(() => import('../../features/examples/ExamplesGalleryPage'));
 const DocsPortalPage = lazy(() => import('../../features/docs/DocsPortalPage'));
+const DocsArticleView = lazy(() => import('../../features/docs/DocsArticleView'));
+const DocsLayout = lazy(() =>
+  import('../../features/docs/DocsLayout').then((m) => ({ default: m.DocsLayout })),
+);
 const SecurityCenterPage = lazy(() => import('../../features/security-center/SecurityCenterPage'));
 const MembersPage = lazy(() => import('../../features/members/MembersPage'));
 const InvitationsPage = lazy(() => import('../../features/invitations/InvitationsPage'));
 const AcceptInvitationPage = lazy(() => import('../../features/invitations/AcceptInvitationPage'));
+const NotificationsPage = lazy(() => import('../../features/notifications/NotificationsPage'));
 
 // Statically eliminated from production builds when import.meta.env.DEV is false.
 const LazyDesignSystemLab = import.meta.env.DEV
   ? lazy(() => import('../../dev/DesignSystemLab'))
+  : null;
+const LazyMdxPreviewPage = import.meta.env.DEV
+  ? lazy(() => import('../../features/docs/dev/MdxPreviewPage'))
   : null;
 
 function DevLabRoute() {
@@ -96,7 +105,6 @@ export function buildAppRoutes(config: WebConfig): RouteObject[] {
         </ProtectedRoute>
       ),
     },
-    { path: 'invitations/accept', element: <AcceptInvitationPage /> },
     { path: 'w/:workspaceSlug', element: <WorkspaceOverviewPage /> },
     { path: 'w/:workspaceSlug/projects', element: <ProjectsPage /> },
     { path: 'w/:workspaceSlug/members', element: <MembersPage /> },
@@ -130,39 +138,212 @@ export function buildAppRoutes(config: WebConfig): RouteObject[] {
     { path: 'cli', element: <CliExplorerPage /> },
     { path: 'react', element: <ReactStudioPage /> },
     { path: 'examples', element: <ExamplesGalleryPage /> },
-    { path: 'docs', element: <DocsPortalPage /> },
     { path: 'security', element: <SecurityCenterPage /> },
     { path: 'w/:workspaceSlug/p/:projectSlug', element: <ProjectDetailPage mode="overview" /> },
     { path: 'w/:workspaceSlug/p/:projectSlug/data', element: <DataFoundationPage /> },
     { path: 'w/:workspaceSlug/p/:projectSlug/storage', element: <LocalStorageStudioPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/protocol', element: <ProtocolStudioPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/mutations', element: <MutationStudioPage /> },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/protocol',
+      element: (
+        <ProjectStudioHost title="Protocol">
+          <ProtocolStudioPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/mutations',
+      element: (
+        <ProjectStudioHost title="Mutations">
+          <MutationStudioPage />
+        </ProjectStudioHost>
+      ),
+    },
     { path: 'w/:workspaceSlug/p/:projectSlug/queues', element: <QueueStudioPage /> },
     { path: 'w/:workspaceSlug/p/:projectSlug/sync', element: <PushStudioPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/recovery', element: <RecoveryStudioPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/causality', element: <CausalityStudioPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/conflicts', element: <ConflictStudioPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/crdt', element: <CrdtStudioPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/convergence', element: <ConvergenceStudioPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/devices', element: <DeviceStudioPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/playground', element: <NetworkPlaygroundPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/network', element: <NetworkConditionsStudioPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/chaos', element: <ChaosStudioPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/datasets', element: <DatasetStudioPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/operations', element: <OperationStudioPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/time-machine', element: <TimeMachinePage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/observability', element: <ObservabilityPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/benchmarks', element: <BenchmarksPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/performance', element: <PerformanceStudioPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/quality', element: <QualityStudioPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/release', element: <ReleaseStudioPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/recruiter', element: <RecruiterPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/sdk', element: <SdkExplorerPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/cli', element: <CliExplorerPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/react', element: <ReactStudioPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/examples', element: <ExamplesGalleryPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/docs', element: <DocsPortalPage /> },
-    { path: 'w/:workspaceSlug/p/:projectSlug/security', element: <SecurityCenterPage /> },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/recovery',
+      element: (
+        <ProjectStudioHost title="Recovery">
+          <RecoveryStudioPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/causality',
+      element: (
+        <ProjectStudioHost title="Causality">
+          <CausalityStudioPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/conflicts',
+      element: (
+        <ProjectStudioHost title="Conflicts" tab="conflicts">
+          <ConflictStudioPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/crdt',
+      element: (
+        <ProjectStudioHost title="CRDT studio">
+          <CrdtStudioPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/convergence',
+      element: (
+        <ProjectStudioHost title="Convergence" tab="convergence">
+          <ConvergenceStudioPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/devices',
+      element: (
+        <ProjectStudioHost title="Devices" tab="devices">
+          <DeviceStudioPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/playground',
+      element: (
+        <ProjectStudioHost title="Topology" tab="playground">
+          <NetworkPlaygroundPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/network',
+      element: (
+        <ProjectStudioHost title="Network conditions">
+          <NetworkConditionsStudioPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/chaos',
+      element: (
+        <ProjectStudioHost title="Chaos" tab="chaos">
+          <ChaosStudioPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/datasets',
+      element: (
+        <ProjectStudioHost title="Datasets" tab="datasets">
+          <DatasetStudioPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/operations',
+      element: (
+        <ProjectStudioHost title="Operations">
+          <OperationStudioPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/time-machine',
+      element: (
+        <ProjectStudioHost title="Time Machine">
+          <TimeMachinePage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/observability',
+      element: (
+        <ProjectStudioHost title="Observability">
+          <ObservabilityPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/benchmarks',
+      element: (
+        <ProjectStudioHost title="Benchmarks" tab="benchmarks">
+          <BenchmarksPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/performance',
+      element: (
+        <ProjectStudioHost title="Performance">
+          <PerformanceStudioPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/quality',
+      element: (
+        <ProjectStudioHost title="Quality">
+          <QualityStudioPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/release',
+      element: (
+        <ProjectStudioHost title="Release">
+          <ReleaseStudioPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/recruiter',
+      element: (
+        <ProjectStudioHost title="Recruiter">
+          <RecruiterPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/sdk',
+      element: (
+        <ProjectStudioHost title="SDK">
+          <SdkExplorerPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/cli',
+      element: (
+        <ProjectStudioHost title="CLI">
+          <CliExplorerPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/react',
+      element: (
+        <ProjectStudioHost title="React">
+          <ReactStudioPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/examples',
+      element: (
+        <ProjectStudioHost title="Examples">
+          <ExamplesGalleryPage />
+        </ProjectStudioHost>
+      ),
+    },
+    {
+      path: 'w/:workspaceSlug/p/:projectSlug/security',
+      element: (
+        <ProjectStudioHost title="Security">
+          <SecurityCenterPage />
+        </ProjectStudioHost>
+      ),
+    },
     {
       path: 'w/:workspaceSlug/p/:projectSlug/settings',
       element: <ProjectDetailPage mode="settings" />,
@@ -184,19 +365,17 @@ export function buildAppRoutes(config: WebConfig): RouteObject[] {
     children.push({ path: 'dev/design-system', element: <DevLabRoute /> });
   }
 
+  for (const route of children) {
+    if (route.path?.startsWith('w/:workspaceSlug'))
+      route.element = <ProtectedRoute>{route.element}</ProtectedRoute>;
+  }
   children.push({ path: '*', element: <NotFoundPage /> });
 
   return [
     {
       path: '/',
       element: (
-        <Suspense
-          fallback={
-            <div className="flex min-h-screen items-center justify-center bg-[var(--background)] p-6">
-              <LoadingState label="Loading SyncLab…" />
-            </div>
-          }
-        >
+        <Suspense fallback={<StartupLoader stage="Initializing application…" />}>
           <LandingPage />
         </Suspense>
       ),
@@ -204,12 +383,122 @@ export function buildAppRoutes(config: WebConfig): RouteObject[] {
     },
     { path: '/landing', element: <Navigate to="/" replace /> },
     { path: '/welcome', element: <Navigate to="/" replace /> },
-    { path: '/auth/sign-in', element: <SignInPage />, errorElement: <RouteErrorPage /> },
-    { path: '/auth/callback', element: <AuthCallbackPage />, errorElement: <RouteErrorPage /> },
+    {
+      path: '/auth/sign-in',
+      element: (
+        <Suspense fallback={<SystemLoadingState label="Loading sign-in…" />}>
+          <SignInPage />
+        </Suspense>
+      ),
+      errorElement: <RouteErrorPage />,
+    },
+    {
+      path: '/auth/callback',
+      element: (
+        <Suspense fallback={<SystemLoadingState label="Restoring session…" />}>
+          <AuthCallbackPage />
+        </Suspense>
+      ),
+      errorElement: <RouteErrorPage />,
+    },
+    {
+      path: '/invitations/accept',
+      element: (
+        <Suspense fallback={<SystemLoadingState label="Loading invitation…" />}>
+          <AcceptInvitationPage config={config} />
+        </Suspense>
+      ),
+      errorElement: <RouteErrorPage />,
+    },
+    {
+      path: '/invite/:token',
+      element: (
+        <Suspense fallback={<SystemLoadingState label="Loading invitation…" />}>
+          <AcceptInvitationPage config={config} />
+        </Suspense>
+      ),
+      errorElement: <RouteErrorPage />,
+    },
+    {
+      path: '/notifications',
+      element: (
+        <ProtectedRoute allowGuest>
+          <Suspense fallback={<SystemLoadingState label="Loading notifications…" />}>
+            <NotificationsPage config={config} />
+          </Suspense>
+        </ProtectedRoute>
+      ),
+      errorElement: <RouteErrorPage />,
+    },
+    { path: '/w/:workspaceSlug/p/:projectSlug/docs', element: <Navigate to="/docs" replace /> },
+    {
+      path: '/docs',
+      element: (
+        <Suspense fallback={<SystemLoadingState label="Loading documentation…" />}>
+          <DocsLayout />
+        </Suspense>
+      ),
+      errorElement: <RouteErrorPage />,
+      children: [
+        {
+          index: true,
+          element: (
+            <Suspense fallback={<SystemLoadingState compact label="Loading guide…" />}>
+              <DocsPortalPage />
+            </Suspense>
+          ),
+        },
+        {
+          path: 'getting-started/quick-start',
+          element: <Navigate to="/docs/getting-started/quickstart" replace />,
+        },
+        {
+          path: 'sdk',
+          element: <Navigate to="/docs/sdk/typescript-sdk" replace />,
+        },
+        {
+          path: 'algorithms',
+          element: <Navigate to="/docs/algorithms/lamport-clocks" replace />,
+        },
+        ...(LazyMdxPreviewPage
+          ? [
+              {
+                path: 'dev/mdx-preview',
+                element: (
+                  <Suspense fallback={<SystemLoadingState compact label="Loading MDX preview…" />}>
+                    <LazyMdxPreviewPage />
+                  </Suspense>
+                ),
+              },
+            ]
+          : []),
+        {
+          path: ':section/:slug',
+          element: (
+            <Suspense fallback={<SystemLoadingState compact label="Loading article…" />}>
+              <DocsArticleView />
+            </Suspense>
+          ),
+        },
+        {
+          path: '*',
+          element: (
+            <Suspense fallback={<SystemLoadingState compact label="Loading page…" />}>
+              <DocsArticleView />
+            </Suspense>
+          ),
+        },
+      ],
+    },
     {
       element: <ApplicationShell config={config} />,
       errorElement: <RouteErrorPage />,
-      children,
+      children: [
+        {
+          errorElement: <RouteErrorPage />,
+          children,
+        },
+      ],
     },
   ];
 }

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router';
-import { LoadingState } from '@synclab/ui';
+import { SystemLoadingState } from '@synclab/ui';
 import { sanitizeReturnPath } from '@synclab/permissions';
 import { useAuth } from '../providers/AuthProvider';
 
@@ -21,9 +21,10 @@ export function ProtectedRoute({ children, allowGuest = false }: ProtectedRouteP
 
   if (status === 'initializing' || status === 'signing-out') {
     return (
-      <div className="p-6">
-        <LoadingState label="Checking authentication status…" />
-      </div>
+      <SystemLoadingState
+        compact
+        label={status === 'signing-out' ? 'Signing out…' : 'Restoring session…'}
+      />
     );
   }
 

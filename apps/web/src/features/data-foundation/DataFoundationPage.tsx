@@ -1,13 +1,19 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useOutletContext, useParams } from 'react-router';
+import { useOutletContext, useParams } from 'react-router';
 import {
-  Alert,
+  AlertDialog,
+  AlertDialogContent,
   Badge,
   Button,
   Dialog,
   DialogContent,
   DialogTrigger,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   EmptyState,
   ErrorState,
   FieldDescription,
@@ -17,8 +23,8 @@ import {
   Icon,
   Input,
   JsonPreview,
-  LoadingState,
   Select,
+  Skeleton,
   Table,
   TableBody,
   TableCell,
@@ -27,16 +33,18 @@ import {
   TableRow,
   Textarea,
   Timestamp,
+  Tooltip,
+  cn,
   useToast,
 } from '@synclab/ui';
 import { isValidSlug, normalizeSlug, roleHasPermission } from '@synclab/permissions';
 import type { ShellOutletContext } from '../../layouts/application-shell/ApplicationShell';
-import { PageHeader, PageLayout } from '../../layouts/page-layout/PageLayout';
+import { PageLayout } from '../../layouts/page-layout/PageLayout';
 import { useAuth } from '../auth/providers/AuthProvider';
-import { RoleBadge } from '../permissions/PermissionGate';
+import { ProjectDetailsShell } from '../projects/ProjectDetailsShell';
+import { WorkspaceDetailsLoading } from '../workspaces/WorkspaceDetailsShell';
 import {
   WorkspaceAuthRequiredView,
-  WorkspaceSubnav,
   useProjectQuery,
   useWorkspaceQuery,
 } from '../workspaces/useWorkspaceQueries';
@@ -57,19 +65,80 @@ interface CollectionDto {
   readonly archivedAt: string | null;
 }
 
+const COLLECTION_NAME_MAX = 80;
+const COLLECTION_SLUG_MAX = 64;
+const COLLECTION_DESC_MAX = 400;
+
+function CharCounter({ current, max }: { readonly current: number; readonly max: number }) {
+  const isAtMax = current >= max;
+  const isNearMax = !isAtMax && current >= Math.floor(max * 0.9);
+  return (
+    <span
+      aria-live="off"
+      className={cn(
+        'font-mono text-[0.6875rem] tabular-nums transition-colors duration-[var(--duration-fast)]',
+        isAtMax
+          ? 'font-medium text-[var(--danger-foreground)]'
+          : isNearMax
+            ? 'text-[var(--warning-foreground)]'
+            : 'text-[var(--foreground-subtle)]',
+      )}
+    >
+      {current}/{max}
+    </span>
+  );
+}
+
 const STRATEGY_OPTIONS = [
-  { value: 'last_write_wins', label: 'Last Write Wins (contract)' },
-  { value: 'manual', label: 'Manual resolution (contract)' },
-  { value: 'server_wins', label: 'Server Wins (contract)' },
-  { value: 'reject', label: 'Reject conflict (contract)' },
+  { value: 'last_write_wins', label: 'Last Write Wins' },
+  { value: 'manual', label: 'Manual resolution' },
+  { value: 'server_wins', label: 'Server Wins' },
+  { value: 'reject', label: 'Reject conflict' },
 ] as const;
+
+const STRATEGY_LABELS: Readonly<Record<CollectionDto['conflictStrategy'], string>> = {
+  last_write_wins: 'Last Write Wins',
+  manual: 'Manual',
+  server_wins: 'Server Wins',
+  reject: 'Reject',
+};
+
+const STATUS_FILTER_OPTIONS = [
+  { value: 'all', label: 'All statuses' },
+  { value: 'active', label: 'Active' },
+  { value: 'archived', label: 'Archived' },
+] as const;
+
+function CollectionsSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading collections" className="space-y-3">
+      <div className="flex items-center gap-2">
+        <Skeleton className="h-9 flex-1 rounded-full" />
+        <Skeleton className="h-9 w-32 rounded-full" />
+      </div>
+      <div className="overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--card)]">
+        {[0, 1, 2].map((i) => (
+          <div
+            key={i}
+            className="flex items-center justify-between gap-4 border-b border-[var(--border)] px-4 py-3.5 last:border-b-0"
+          >
+            <div className="space-y-1.5">
+              <Skeleton className="h-4 w-32 rounded-full" />
+              <Skeleton className="h-3 w-20 rounded-full" />
+            </div>
+            <Skeleton className="h-5 w-16 rounded-full" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function DataFoundationPage() {
   const { workspaceSlug, projectSlug } = useParams<{
     workspaceSlug: string;
     projectSlug: string;
   }>();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const { config } = useOutletContext<ShellOutletContext>();
@@ -100,8 +169,17 @@ export default function DataFoundationPage() {
     },
   });
 
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'archived'>('all');
+
   const [createOpen, setCreateOpen] = useState(false);
+  const [editing, setEditing] = useState<CollectionDto | null>(null);
   const [inspecting, setInspecting] = useState<CollectionDto | null>(null);
+  const [pendingAction, setPendingAction] = useState<{
+    readonly kind: 'archive' | 'delete';
+    readonly collection: CollectionDto;
+  } | null>(null);
+
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
@@ -110,21 +188,32 @@ export default function DataFoundationPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const collections = collectionsQuery.data ?? [];
+  const filteredCollections = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return collections.filter((col) => {
+      if (statusFilter === 'active' && col.archivedAt !== null) return false;
+      if (statusFilter === 'archived' && col.archivedAt === null) return false;
+      if (!q) return true;
+      return (
+        col.name.toLowerCase().includes(q) ||
+        col.slug.toLowerCase().includes(q) ||
+        (col.description?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [collections, search, statusFilter]);
+
   if (accessMode !== 'authenticated') {
     return <WorkspaceAuthRequiredView title="Data Foundation" />;
   }
 
   if (workspaceQuery.isLoading || projectQuery.isLoading) {
-    return (
-      <PageLayout variant="wide">
-        <LoadingState label="Loading project…" />
-      </PageLayout>
-    );
+    return <WorkspaceDetailsLoading />;
   }
 
   if (workspaceQuery.isError || !workspace || projectQuery.isError || !project) {
     return (
-      <PageLayout variant="wide">
+      <PageLayout variant="full" className="gap-4 px-3 py-4 sm:px-6">
         <ErrorState
           titleAs="h1"
           title="Project unavailable"
@@ -134,13 +223,40 @@ export default function DataFoundationPage() {
     );
   }
 
-  const base = `/w/${encodeURIComponent(workspace.slug)}/p/${encodeURIComponent(project.slug)}`;
-  const canCreate =
-    workspace.status === 'active' &&
-    project.status === 'active' &&
-    roleHasPermission(workspace.role, 'dataset:write');
+  const isWritable = workspace.status === 'active' && project.status === 'active';
+  const canCreate = isWritable && roleHasPermission(workspace.role, 'dataset:write');
+  const canUpdate = isWritable && roleHasPermission(workspace.role, 'dataset:write');
+  const canArchive = isWritable && roleHasPermission(workspace.role, 'project:archive');
+  const canRestore = isWritable && roleHasPermission(workspace.role, 'project:restore');
+  const canDelete = isWritable && roleHasPermission(workspace.role, 'project:delete');
 
-  const collections = collectionsQuery.data ?? [];
+  const invalidateProjectData = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: ['collections', identity?.userId, workspace.id, project.id],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ['project-summary', identity?.userId, workspace.id, project.id],
+      }),
+    ]);
+  };
+
+  const resetCreateForm = () => {
+    setName('');
+    setSlug('');
+    setSlugTouched(false);
+    setDescription('');
+    setStrategy('last_write_wins');
+    setError(null);
+  };
+
+  const openEdit = (col: CollectionDto) => {
+    setEditing(col);
+    setName(col.name);
+    setDescription(col.description ?? '');
+    setStrategy(col.conflictStrategy);
+    setError(null);
+  };
 
   const handleCreate = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -149,8 +265,18 @@ export default function DataFoundationPage() {
       setError('Collection name is required.');
       return;
     }
-    if (!isValidSlug(slug)) {
-      setError('Slug must use lowercase letters, numbers, and internal hyphens only.');
+    if (name.trim().length > COLLECTION_NAME_MAX) {
+      setError(`Collection name must be ${COLLECTION_NAME_MAX} characters or fewer.`);
+      return;
+    }
+    if (slug.length > COLLECTION_SLUG_MAX || !isValidSlug(slug)) {
+      setError(
+        `Slug must be ${COLLECTION_SLUG_MAX} characters or fewer using lowercase letters, numbers, and internal hyphens only.`,
+      );
+      return;
+    }
+    if (description.trim().length > COLLECTION_DESC_MAX) {
+      setError(`Description must be ${COLLECTION_DESC_MAX} characters or fewer.`);
       return;
     }
     setBusy(true);
@@ -174,14 +300,9 @@ export default function DataFoundationPage() {
           }),
         },
       );
-      await queryClient.invalidateQueries({
-        queryKey: ['collections', identity?.userId, workspace.id, project.id],
-      });
+      await invalidateProjectData();
       setCreateOpen(false);
-      setName('');
-      setSlug('');
-      setSlugTouched(false);
-      setDescription('');
+      resetCreateForm();
       notify({ title: 'Collection created', variant: 'success' });
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to create collection.');
@@ -190,129 +311,264 @@ export default function DataFoundationPage() {
     }
   };
 
+  const handleSaveEdit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!editing || !canUpdate || busy) return;
+    if (!name.trim()) {
+      setError('Collection name is required.');
+      return;
+    }
+    if (name.trim().length > COLLECTION_NAME_MAX) {
+      setError(`Collection name must be ${COLLECTION_NAME_MAX} characters or fewer.`);
+      return;
+    }
+    if (description.trim().length > COLLECTION_DESC_MAX) {
+      setError(`Description must be ${COLLECTION_DESC_MAX} characters or fewer.`);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const token = await getAccessToken();
+      if (!token) return;
+      await apiRequest(
+        config.VITE_API_BASE_URL,
+        `/v1/workspaces/${workspace.id}/projects/${project.id}/collections/${editing.id}`,
+        token,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            name: name.trim(),
+            description: description.trim() || null,
+            conflictStrategy: strategy,
+          }),
+        },
+      );
+      await invalidateProjectData();
+      setEditing(null);
+      resetCreateForm();
+      notify({ title: 'Collection updated', variant: 'success' });
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Unable to update collection.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRestore = async (col: CollectionDto) => {
+    if (!canRestore || busy) return;
+    setBusy(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) return;
+      await apiRequest(
+        config.VITE_API_BASE_URL,
+        `/v1/workspaces/${workspace.id}/projects/${project.id}/collections/${col.id}/restore`,
+        token,
+        { method: 'POST' },
+      );
+      await invalidateProjectData();
+      notify({ title: 'Collection restored', description: col.name, variant: 'success' });
+    } catch (err) {
+      notify({
+        title: 'Unable to restore collection',
+        description: err instanceof ApiClientError ? err.message : 'Please try again.',
+        variant: 'error',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmPendingAction = async () => {
+    if (!pendingAction || busy) return;
+    setBusy(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) return;
+      if (pendingAction.kind === 'archive') {
+        await apiRequest(
+          config.VITE_API_BASE_URL,
+          `/v1/workspaces/${workspace.id}/projects/${project.id}/collections/${pendingAction.collection.id}/archive`,
+          token,
+          { method: 'POST' },
+        );
+        notify({
+          title: 'Collection archived',
+          description: pendingAction.collection.name,
+          variant: 'info',
+        });
+      } else {
+        await apiRequest(
+          config.VITE_API_BASE_URL,
+          `/v1/workspaces/${workspace.id}/projects/${project.id}/collections/${pendingAction.collection.id}`,
+          token,
+          { method: 'DELETE' },
+        );
+        notify({
+          title: 'Collection deleted',
+          description: pendingAction.collection.name,
+          variant: 'info',
+        });
+      }
+      await invalidateProjectData();
+      setPendingAction(null);
+    } catch (err) {
+      notify({
+        title:
+          pendingAction.kind === 'archive'
+            ? 'Unable to archive collection'
+            : 'Unable to delete collection',
+        description: err instanceof ApiClientError ? err.message : 'Please try again.',
+        variant: 'error',
+      });
+      setPendingAction(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const errStatus =
+    collectionsQuery.error instanceof ApiClientError ? collectionsQuery.error.status : undefined;
+  const hasFilters = search.trim().length > 0 || statusFilter !== 'all';
+
   return (
-    <PageLayout variant="wide">
-      <PageHeader
-        title="Data foundation"
-        description={`Dataset collection contracts for ${project.name}. Records, change logs, and sync engines activate in Phases 07–12.`}
-        status={<RoleBadge role={workspace.role} />}
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={() => void navigate(base)}>
-              Back to project
-            </Button>
-            {canCreate ? (
-              <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-                <DialogTrigger asChild>
-                  <Button size="sm" leadingIcon={<Icon name="add" size={14} />}>
-                    New collection
-                  </Button>
-                </DialogTrigger>
-                <DialogContent
-                  title="Create collection"
-                  description="Define a logical dataset boundary enforced by composite tenant-safe foreign keys."
+    <ProjectDetailsShell
+      workspace={workspace}
+      project={project}
+      active="data"
+      actions={
+        canCreate ? (
+          <Dialog
+            open={createOpen}
+            onOpenChange={(open) => {
+              setCreateOpen(open);
+              if (open) resetCreateForm();
+            }}
+          >
+            <Tooltip content="New collection">
+              <DialogTrigger asChild>
+                <Button
+                  size="sm"
+                  aria-label="New collection"
+                  leadingIcon={<Icon name="add" size={14} />}
+                  className="size-9 min-h-0 shrink-0 rounded-full p-0 sm:h-9 sm:w-auto sm:px-3.5"
                 >
-                  <form className="space-y-4" onSubmit={(e) => void handleCreate(e)}>
-                    <FormField>
-                      <FieldLabel htmlFor="col-name" required>
-                        Name
-                      </FieldLabel>
-                      <Input
-                        id="col-name"
-                        value={name}
-                        onChange={(e) => {
-                          setName(e.target.value);
-                          if (!slugTouched) setSlug(normalizeSlug(e.target.value));
-                        }}
-                        maxLength={80}
-                        placeholder="Orders"
-                      />
-                    </FormField>
-                    <FormField>
-                      <FieldLabel htmlFor="col-slug" required>
-                        Slug
-                      </FieldLabel>
-                      <Input
-                        id="col-slug"
-                        value={slug}
-                        onChange={(e) => {
-                          setSlugTouched(true);
-                          setSlug(normalizeSlug(e.target.value));
-                        }}
-                        maxLength={64}
-                        className="font-mono"
-                        placeholder="orders"
-                      />
-                      <FieldDescription>Unique within this project.</FieldDescription>
-                    </FormField>
-                    <FormField>
-                      <FieldLabel htmlFor="col-strategy">Conflict strategy contract</FieldLabel>
-                      <Select
-                        id="col-strategy"
-                        value={strategy}
-                        onValueChange={(v) => setStrategy(v as CollectionDto['conflictStrategy'])}
-                        options={STRATEGY_OPTIONS}
-                      />
-                    </FormField>
-                    <FormField>
-                      <FieldLabel htmlFor="col-desc">Description</FieldLabel>
-                      <Textarea
-                        id="col-desc"
-                        value={description}
-                        onChange={(e) => setDescription(e.target.value)}
-                        maxLength={400}
-                      />
-                    </FormField>
-                    {error ? <FieldError>{error}</FieldError> : null}
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setCreateOpen(false)}
-                      >
-                        Cancel
-                      </Button>
-                      <Button type="submit" size="sm" loading={busy}>
-                        Create collection
-                      </Button>
-                    </div>
-                  </form>
-                </DialogContent>
-              </Dialog>
-            ) : null}
-          </div>
-        }
-        tabs={
-          <WorkspaceSubnav
-            workspaceSlug={workspace.slug}
-            role={workspace.role}
-            workspaceType={workspace.type}
-            active="projects"
-          />
-        }
-      />
-
-      <Alert
-        tone="info"
-        title="Storage contract layer only"
-        description="Conflict strategies and record schemas are stored as versioned metadata contracts. Synchronization mutation execution, local SQLite storage, and conflict resolution engines arrive in Phases 07–13."
-      />
-
+                  <span className="hidden sm:inline">New collection</span>
+                </Button>
+              </DialogTrigger>
+            </Tooltip>
+            <DialogContent
+              title="Create collection"
+              description="Define a logical dataset boundary enforced by composite tenant-safe foreign keys."
+            >
+              <form className="space-y-4" onSubmit={(e) => void handleCreate(e)}>
+                <FormField>
+                  <div className="flex items-center justify-between gap-2">
+                    <FieldLabel htmlFor="col-name" required>
+                      Name
+                    </FieldLabel>
+                    <CharCounter current={name.length} max={COLLECTION_NAME_MAX} />
+                  </div>
+                  <Input
+                    id="col-name"
+                    value={name}
+                    onChange={(e) => {
+                      const next = e.target.value.slice(0, COLLECTION_NAME_MAX);
+                      setName(next);
+                      if (!slugTouched) {
+                        setSlug(normalizeSlug(next).slice(0, COLLECTION_SLUG_MAX));
+                      }
+                    }}
+                    maxLength={COLLECTION_NAME_MAX}
+                    placeholder="Orders"
+                  />
+                </FormField>
+                <FormField>
+                  <div className="flex items-center justify-between gap-2">
+                    <FieldLabel htmlFor="col-slug" required>
+                      Slug
+                    </FieldLabel>
+                    <CharCounter current={slug.length} max={COLLECTION_SLUG_MAX} />
+                  </div>
+                  <Input
+                    id="col-slug"
+                    value={slug}
+                    onChange={(e) => {
+                      setSlugTouched(true);
+                      setSlug(normalizeSlug(e.target.value).slice(0, COLLECTION_SLUG_MAX));
+                    }}
+                    maxLength={COLLECTION_SLUG_MAX}
+                    className="font-mono"
+                    placeholder="orders"
+                  />
+                  <FieldDescription>Unique within this project.</FieldDescription>
+                </FormField>
+                <FormField>
+                  <FieldLabel htmlFor="col-strategy">Conflict strategy</FieldLabel>
+                  <Select
+                    id="col-strategy"
+                    value={strategy}
+                    onValueChange={(v) => setStrategy(v as CollectionDto['conflictStrategy'])}
+                    options={STRATEGY_OPTIONS}
+                  />
+                </FormField>
+                <FormField>
+                  <div className="flex items-center justify-between gap-2">
+                    <FieldLabel htmlFor="col-desc">Description</FieldLabel>
+                    <CharCounter current={description.length} max={COLLECTION_DESC_MAX} />
+                  </div>
+                  <Textarea
+                    id="col-desc"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value.slice(0, COLLECTION_DESC_MAX))}
+                    maxLength={COLLECTION_DESC_MAX}
+                  />
+                </FormField>
+                {error ? <FieldError>{error}</FieldError> : null}
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setCreateOpen(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" size="sm" loading={busy}>
+                    Create collection
+                  </Button>
+                </div>
+              </form>
+            </DialogContent>
+          </Dialog>
+        ) : null
+      }
+    >
       {collectionsQuery.isLoading ? (
-        <LoadingState label="Loading collections…" />
+        <CollectionsSkeleton />
       ) : collectionsQuery.isError ? (
-        <ErrorState
-          titleAs="h2"
-          title="Collections unavailable"
-          description={
-            collectionsQuery.error instanceof ApiClientError &&
-            collectionsQuery.error.status === 503
-              ? 'Direct PostgreSQL storage is not configured on the API server.'
-              : 'Unable to load collections for this project.'
-          }
-          onRetry={() => void collectionsQuery.refetch()}
-        />
+        errStatus === 403 ? (
+          <ErrorState
+            titleAs="h2"
+            title="Access restricted"
+            description="You do not have permission to view collections in this project."
+          />
+        ) : errStatus === 503 ? (
+          <ErrorState
+            titleAs="h2"
+            title="Collections unavailable"
+            description="Collection storage is not configured on the API server. Configure Supabase Auth or DATABASE_URL in apps/api/.env and restart the API."
+            onRetry={() => void collectionsQuery.refetch()}
+          />
+        ) : (
+          <ErrorState
+            titleAs="h2"
+            title="Collections unavailable"
+            description="Unable to load collections for this project right now."
+            onRetry={() => void collectionsQuery.refetch()}
+          />
+        )
       ) : collections.length === 0 ? (
         <EmptyState
           titleAs="h2"
@@ -328,57 +584,310 @@ export default function DataFoundationPage() {
           }
         />
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Collection</TableHead>
-              <TableHead>Schema</TableHead>
-              <TableHead>Conflict Strategy</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Updated</TableHead>
-              <TableHead className="text-right">Inspect</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {collections.map((col) => (
-              <TableRow key={col.id}>
-                <TableCell>
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-[var(--foreground)]">{col.name}</p>
-                    <p className="font-mono text-[0.6875rem] text-[var(--foreground-subtle)]">
-                      {col.slug}
-                    </p>
-                  </div>
-                </TableCell>
-                <TableCell className="font-mono text-xs">v{col.schemaVersion}</TableCell>
-                <TableCell className="font-mono text-xs">{col.conflictStrategy}</TableCell>
-                <TableCell>
-                  <Badge tone={col.archivedAt ? 'warning' : 'success'}>
-                    {col.archivedAt ? 'archived' : 'active'}
-                  </Badge>
-                </TableCell>
-                <TableCell className="whitespace-nowrap">
-                  <Timestamp value={col.updatedAt} />
-                </TableCell>
-                <TableCell className="text-right">
-                  <Button variant="outline" size="compact" onClick={() => setInspecting(col)}>
-                    Schema
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+        <div className="flex min-w-0 flex-col gap-3">
+          {/* Compact toolbar */}
+          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap">
+            <div className="relative min-w-0 flex-1">
+              <Input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search collections..."
+                aria-label="Search collections"
+                className="h-9"
+              />
+            </div>
+            <div className="w-[9.5rem] shrink-0">
+              <Select
+                aria-label="Filter collections by status"
+                value={statusFilter}
+                onValueChange={(v) => setStatusFilter(v as 'all' | 'active' | 'archived')}
+                options={STATUS_FILTER_OPTIONS}
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 text-xs text-[var(--foreground-subtle)]">
+            <span className="tabular-nums">
+              {filteredCollections.length}{' '}
+              {filteredCollections.length === 1 ? 'collection' : 'collections'}
+              {hasFilters ? ` (of ${collections.length})` : ''}
+            </span>
+            {hasFilters ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="compact"
+                onClick={() => {
+                  setSearch('');
+                  setStatusFilter('all');
+                }}
+              >
+                Clear filters
+              </Button>
+            ) : null}
+          </div>
+
+          {filteredCollections.length === 0 ? (
+            <EmptyState
+              titleAs="h2"
+              icon="search"
+              title="No matching collections"
+              description="Try adjusting your search or status filter."
+              primaryAction={
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setSearch('');
+                    setStatusFilter('all');
+                  }}
+                >
+                  Clear filters
+                </Button>
+              }
+            />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Collection</TableHead>
+                  <TableHead>Schema</TableHead>
+                  <TableHead>Conflict Strategy</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Updated</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredCollections.map((col) => (
+                  <TableRow key={col.id}>
+                    <TableCell>
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-[var(--foreground)]">{col.name}</p>
+                        <p className="font-mono text-[0.6875rem] text-[var(--foreground-subtle)]">
+                          /{col.slug}
+                        </p>
+                      </div>
+                    </TableCell>
+                    <TableCell className="font-mono text-xs whitespace-nowrap">
+                      v{col.schemaVersion}
+                    </TableCell>
+                    <TableCell className="text-xs whitespace-nowrap">
+                      <Badge tone="neutral" size="sm" className="whitespace-nowrap">
+                        {STRATEGY_LABELS[col.conflictStrategy]}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <Badge
+                        tone={col.archivedAt ? 'warning' : 'success'}
+                        size="sm"
+                        className="capitalize whitespace-nowrap"
+                      >
+                        {col.archivedAt ? 'archived' : 'active'}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <Timestamp value={col.updatedAt} mode="relative" />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setInspecting(col)}
+                          className="h-8 min-h-0 rounded-full px-3 text-xs"
+                        >
+                          Schema
+                        </Button>
+                        {canUpdate || canArchive || canRestore || canDelete ? (
+                          <DropdownMenu modal={false}>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Actions for ${col.name}`}
+                                className="size-8 min-h-0 rounded-full p-0"
+                              >
+                                <Icon name="more" size={15} />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="min-w-[10.5rem]">
+                              {canUpdate ? (
+                                <DropdownMenuItem onSelect={() => openEdit(col)}>
+                                  <Icon name="edit" size={14} />
+                                  Edit details
+                                </DropdownMenuItem>
+                              ) : null}
+                              {!col.archivedAt && canArchive ? (
+                                <DropdownMenuItem
+                                  onSelect={() =>
+                                    setPendingAction({ kind: 'archive', collection: col })
+                                  }
+                                >
+                                  <Icon name="archive" size={14} />
+                                  Archive
+                                </DropdownMenuItem>
+                              ) : null}
+                              {col.archivedAt && canRestore ? (
+                                <DropdownMenuItem onSelect={() => void handleRestore(col)}>
+                                  <Icon name="recovery" size={14} />
+                                  Restore
+                                </DropdownMenuItem>
+                              ) : null}
+                              {canDelete ? (
+                                <>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem
+                                    destructive
+                                    onSelect={() =>
+                                      setPendingAction({ kind: 'delete', collection: col })
+                                    }
+                                  >
+                                    <Icon name="delete" size={14} />
+                                    Delete
+                                  </DropdownMenuItem>
+                                </>
+                              ) : null}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </div>
       )}
 
+      {/* Inspect Schema Dialog */}
       <Dialog open={inspecting !== null} onOpenChange={(open) => !open && setInspecting(null)}>
         <DialogContent
           title={inspecting ? `${inspecting.name} schema` : 'Schema'}
-          description="Read-only JSON metadata definition (rendered safely as plain text)."
+          {...(inspecting
+            ? {
+                description: `Version v${inspecting.schemaVersion} · Conflict strategy: ${STRATEGY_LABELS[inspecting.conflictStrategy]}`,
+              }
+            : {})}
         >
-          {inspecting ? <JsonPreview value={inspecting.schemaDefinition} /> : null}
+          {inspecting ? (
+            <div className="space-y-3">
+              <JsonPreview value={inspecting.schemaDefinition} className="max-h-80 overflow-auto" />
+            </div>
+          ) : null}
         </DialogContent>
       </Dialog>
-    </PageLayout>
+
+      {/* Edit Collection Dialog */}
+      <Dialog
+        open={editing !== null}
+        onOpenChange={(open) => {
+          if (!open && !busy) {
+            setEditing(null);
+            resetCreateForm();
+          }
+        }}
+      >
+        <DialogContent
+          title={editing ? `Edit ${editing.name}` : 'Edit collection'}
+          description="Update collection metadata and conflict resolution strategy."
+        >
+          <form className="space-y-4" onSubmit={(e) => void handleSaveEdit(e)}>
+            <FormField>
+              <div className="flex items-center justify-between gap-2">
+                <FieldLabel htmlFor="col-edit-name" required>
+                  Name
+                </FieldLabel>
+                <CharCounter current={name.length} max={COLLECTION_NAME_MAX} />
+              </div>
+              <Input
+                id="col-edit-name"
+                value={name}
+                onChange={(e) => setName(e.target.value.slice(0, COLLECTION_NAME_MAX))}
+                maxLength={COLLECTION_NAME_MAX}
+              />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="col-edit-slug">Slug</FieldLabel>
+              <Input
+                id="col-edit-slug"
+                value={editing?.slug ?? ''}
+                readOnly
+                className="font-mono"
+              />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="col-edit-strategy">Conflict strategy</FieldLabel>
+              <Select
+                id="col-edit-strategy"
+                value={strategy}
+                onValueChange={(v) => setStrategy(v as CollectionDto['conflictStrategy'])}
+                options={STRATEGY_OPTIONS}
+              />
+            </FormField>
+            <FormField>
+              <div className="flex items-center justify-between gap-2">
+                <FieldLabel htmlFor="col-edit-desc">Description</FieldLabel>
+                <CharCounter current={description.length} max={COLLECTION_DESC_MAX} />
+              </div>
+              <Textarea
+                id="col-edit-desc"
+                value={description}
+                onChange={(e) => setDescription(e.target.value.slice(0, COLLECTION_DESC_MAX))}
+                maxLength={COLLECTION_DESC_MAX}
+              />
+            </FormField>
+            {error ? <FieldError>{error}</FieldError> : null}
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setEditing(null)}
+                disabled={busy}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" loading={busy}>
+                Save changes
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Archive / Delete Confirmation Dialog */}
+      <AlertDialog
+        open={pendingAction !== null}
+        onOpenChange={(open) => {
+          if (!open && !busy) setPendingAction(null);
+        }}
+      >
+        {pendingAction ? (
+          <AlertDialogContent
+            title={
+              pendingAction.kind === 'archive'
+                ? `Archive "${pendingAction.collection.name}"?`
+                : `Delete "${pendingAction.collection.name}"?`
+            }
+            description={
+              pendingAction.kind === 'archive'
+                ? 'Members keep read access to this collection until an owner or admin restores it.'
+                : 'This permanently deletes the collection and its schema metadata. This cannot be undone.'
+            }
+            confirmLabel={
+              pendingAction.kind === 'archive' ? 'Archive collection' : 'Delete collection'
+            }
+            destructive={pendingAction.kind === 'delete'}
+            loading={busy}
+            preventCloseOnConfirm
+            onConfirm={() => void handleConfirmPendingAction()}
+          />
+        ) : null}
+      </AlertDialog>
+    </ProjectDetailsShell>
   );
 }

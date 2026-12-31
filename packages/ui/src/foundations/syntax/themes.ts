@@ -2,12 +2,12 @@ import type { ThemeRegistrationRaw } from 'shiki/core';
 
 /**
  * Coordinated SyncLab Graphite syntax themes matching `packages/ui/src/styles/code.css`.
- * Verified against #0d0d10 (dark) and #f8f8fa (light) backgrounds (CODE-002, CODE-013).
+ * Verified against #171717 (dark) and #f8f8fa (light) backgrounds (CODE-002, CODE-013).
  */
 export const SYNCLAB_GRAPHITE_DARK: ThemeRegistrationRaw = {
   name: 'synclab-graphite-dark',
   type: 'dark',
-  bg: '#0d0d10',
+  bg: '#171717',
   fg: '#d4d4d8',
   settings: [
     {

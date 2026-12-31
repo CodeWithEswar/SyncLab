@@ -20,6 +20,9 @@ test-results/
 !.env.example
 !.env.*.example
 
+# Local TLS certificates
+apps/api/certs/
+
 # Local databases & runtime data
 *.db
 *.db-shm

@@ -19,10 +19,11 @@
     "test": "turbo run test",
     "test:coverage": "turbo run test:coverage",
     "check:boundaries": "node scripts/check-boundaries.mjs",
+    "check:exports": "node scripts/check-exports.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "check:security": "node scripts/check-security.mjs",
     "check:perf": "node scripts/check-performance.mjs",
-    "check:gates": "node scripts/check-boundaries.mjs && node scripts/check-docs.mjs && node scripts/check-security.mjs && node scripts/check-performance.mjs",
+    "check:gates": "node scripts/check-boundaries.mjs && node scripts/check-exports.mjs && node scripts/check-docs.mjs && node scripts/check-security.mjs && node scripts/check-performance.mjs",
     "release:manifest": "node scripts/generate-release-manifest.mjs",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:boundaries && pnpm test && pnpm build"
   },

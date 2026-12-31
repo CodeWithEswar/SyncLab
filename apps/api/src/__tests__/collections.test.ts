@@ -228,4 +228,29 @@ describe('@synclab/api Phase 06 collections data foundation (in-memory repos)', 
     expect(res.statusCode).toBe(503);
     expect(res.json().error.code).toBe('DATABASE_UNAVAILABLE');
   });
+
+  it('reports collections ready via user-JWT Supabase PostgREST while keeping postgres honest when DATABASE_URL is unset', async () => {
+    const supabaseConfig = loadApiConfig({
+      NODE_ENV: 'test',
+      HOST: '127.0.0.1',
+      PORT: '4000',
+      LOG_LEVEL: 'silent',
+      CORS_ORIGINS: 'http://localhost:5173',
+      SUPABASE_URL: 'https://example.supabase.co',
+      SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test_key',
+    });
+
+    app = await buildApp(supabaseConfig, {
+      tokenVerifier: createVerifier(),
+      governanceRepository: new InMemoryGovernanceRepository(),
+      profileRepository: null,
+    });
+
+    const readyRes = await app.inject({ method: 'GET', url: '/ready' });
+    expect(readyRes.statusCode).toBe(200);
+    const checks = readyRes.json().checks as Record<string, { status: string; detail: string }>;
+    expect(checks['collections']?.status).toBe('ready');
+    expect(checks['collections']?.detail).toContain('Supabase PostgREST');
+    expect(checks['postgres']?.status).toBe('not_configured');
+  });
 });

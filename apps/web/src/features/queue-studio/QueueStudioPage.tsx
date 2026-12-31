@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useParams } from 'react-router';
 import {
   Alert,
   Badge,
@@ -34,6 +35,8 @@ import {
 } from '@synclab/core';
 import { generateOperationId } from '@synclab/protocol';
 import { ContentPanel, PageHeader, PageLayout } from '../../layouts/page-layout/PageLayout';
+import { ProjectDetailsShell } from '../projects/ProjectDetailsShell';
+import { useProjectQuery, useWorkspaceQuery } from '../workspaces/useWorkspaceQueries';
 
 const SANDBOX_CONTEXT: MutationContext = {
   accountId: '00000000-0000-4000-8000-0000000000a0',
@@ -112,6 +115,18 @@ function QueueCapacityIndicator({ capacity }: { readonly capacity: QueueCapacity
 }
 
 export default function QueueStudioPage() {
+  const { workspaceSlug, projectSlug } = useParams<{
+    workspaceSlug?: string;
+    projectSlug?: string;
+  }>();
+  const isProjectScoped = Boolean(workspaceSlug && projectSlug);
+  const workspaceQuery = useWorkspaceQuery(isProjectScoped ? workspaceSlug : undefined);
+  const projectQuery = useProjectQuery(
+    isProjectScoped ? workspaceQuery.data?.id : undefined,
+    isProjectScoped ? projectSlug : undefined,
+  );
+  const workspace = workspaceQuery.data;
+  const project = projectQuery.data;
   const { notify } = useToast();
 
   const { clockRef, mutStore, mutEngine, qStore, qEngine } = useMemo(() => {
@@ -312,20 +327,8 @@ export default function QueueStudioPage() {
     });
   };
 
-  return (
-    <PageLayout variant="wide">
-      <PageHeader
-        title="Queue Management Studio"
-        description="Inspect durable outbox/inbox state machines, deterministic topological batches, monotonic fencing leases, backpressure, and dead-letter recovery."
-        status={
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="warning">In-memory sandbox</Badge>
-            <Badge tone="outline">Outbox: {snapshot.totalOutbox}</Badge>
-            <Badge tone="outline">Inbox: {inboxEntries.length}</Badge>
-          </div>
-        }
-      />
-
+  const studioBody = (
+    <>
       <Alert
         tone="warning"
         title="Isolated browser sandbox — no network synchronization active"
@@ -783,6 +786,31 @@ export default function QueueStudioPage() {
           ) : null}
         </DialogContent>
       </Dialog>
+    </>
+  );
+
+  if (isProjectScoped && workspace && project) {
+    return (
+      <ProjectDetailsShell workspace={workspace} project={project} active="queues">
+        {studioBody}
+      </ProjectDetailsShell>
+    );
+  }
+
+  return (
+    <PageLayout variant="wide">
+      <PageHeader
+        title="Queue Management Studio"
+        description="Inspect durable outbox/inbox state machines, deterministic topological batches, monotonic fencing leases, backpressure, and dead-letter recovery."
+        status={
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="warning">In-memory sandbox</Badge>
+            <Badge tone="outline">Outbox: {snapshot.totalOutbox}</Badge>
+            <Badge tone="outline">Inbox: {inboxEntries.length}</Badge>
+          </div>
+        }
+      />
+      {studioBody}
     </PageLayout>
   );
 }

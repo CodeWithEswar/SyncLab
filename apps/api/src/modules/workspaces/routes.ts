@@ -1,5 +1,12 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { Permission, ResourceType, WorkspaceRole } from '@synclab/permissions';
+import {
+  evaluateEffectiveMemberPermissions,
+  roleHasPermission,
+  type Permission,
+  type ResourceType,
+  type WorkspaceAvatarConfig,
+  type WorkspaceRole,
+} from '@synclab/permissions';
 import { AppError } from '../../errors.js';
 import {
   getAuthContext,
@@ -14,6 +21,8 @@ import {
 } from './invitation-crypto.js';
 import {
   acceptInvitationSchema,
+  auditEventsQuerySchema,
+  checkWorkspaceSlugSchema,
   createInvitationSchema,
   createProjectSchema,
   createWorkspaceSchema,
@@ -105,6 +114,21 @@ export function registerWorkspaceRoutes(
     return { workspaces };
   });
 
+  app.get('/v1/workspaces/slug-availability', guard, async (request) => {
+    const { token } = requireAuth(request);
+    const repo = requireRepo(deps);
+    const parsed = checkWorkspaceSlugSchema.safeParse(request.query);
+    if (!parsed.success) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Invalid slug availability query.');
+    }
+    const result = await repo.checkWorkspaceSlugAvailability(
+      token,
+      parsed.data.slug,
+      parsed.data.excludeId,
+    );
+    return result;
+  });
+
   app.post('/v1/workspaces', guard, async (request, reply) => {
     const { auth, token } = requireAuth(request);
     const repo = requireRepo(deps);
@@ -118,6 +142,7 @@ export function registerWorkspaceRoutes(
       slug: parsed.data.slug,
       description: parsed.data.description ?? null,
       type: parsed.data.type,
+      avatarConfig: parsed.data.avatarConfig ?? null,
       requestId: request.id,
     });
     return reply.status(201).send({ workspace });
@@ -186,9 +211,14 @@ export function registerWorkspaceRoutes(
           resourceId: workspace.id,
         },
       );
-      const patch: { name?: string; description?: string | null } = {};
+      const patch: {
+        name?: string;
+        description?: string | null;
+        avatarConfig?: WorkspaceAvatarConfig | null;
+      } = {};
       if (parsed.data.name !== undefined) patch.name = parsed.data.name;
       if (parsed.data.description !== undefined) patch.description = parsed.data.description;
+      if (parsed.data.avatarConfig !== undefined) patch.avatarConfig = parsed.data.avatarConfig;
       const updated = await repo.updateWorkspace(
         token,
         workspace.id,
@@ -319,6 +349,53 @@ export function registerWorkspaceRoutes(
       );
       const members = await repo.listMembers(token, workspace.id);
       return { members };
+    },
+  );
+
+  app.get<{ Params: { workspaceId: string; memberId: string } }>(
+    '/v1/workspaces/:workspaceId/members/:memberId/permissions',
+    guard,
+    async (request) => {
+      const { auth, token } = requireAuth(request);
+      const repo = requireRepo(deps);
+      const { workspace, membership } = await resolveWorkspaceAndMember(
+        repo,
+        token,
+        request.params.workspaceId,
+        auth.userId,
+      );
+      assertWorkspaceAction(
+        request.id,
+        auth.userId,
+        workspace,
+        membership,
+        'member:read',
+        'member',
+      );
+      const target = await repo.getMembership(token, workspace.id, request.params.memberId);
+      if (!target || target.status !== 'active') {
+        throw new AppError(404, 'MEMBER_NOT_FOUND', 'Member not found.');
+      }
+      const permissions = evaluateEffectiveMemberPermissions({
+        memberId: target.userId,
+        role: target.role,
+        membershipStatus: target.status,
+        workspaceId: workspace.id,
+        workspaceType: workspace.type,
+        workspaceStatus: workspace.status,
+      });
+      return {
+        member: {
+          userId: target.userId,
+          displayName: target.displayName,
+          avatarUrl: target.avatarUrl,
+          role: target.role,
+          status: target.status,
+        },
+        workspaceType: workspace.type,
+        workspaceStatus: workspace.status,
+        permissions,
+      };
     },
   );
 
@@ -625,7 +702,28 @@ export function registerWorkspaceRoutes(
     },
   );
 
-  app.post('/v1/invitations/accept', guard, async (request) => {
+  // Public read-only safe invitation summary (never consumes token or exposes private workspace data).
+  app.get('/v1/invitations/summary', async (request, reply) => {
+    const repo = requireRepo(deps);
+    void reply.header('Cache-Control', 'no-store');
+    void reply.header('Referrer-Policy', 'no-referrer');
+    const parsed = acceptInvitationSchema.safeParse(request.query);
+    if (!parsed.success) {
+      throw new AppError(400, 'INVITATION_INVALID', 'Invalid invitation token.');
+    }
+    if (!repo.getInvitationSummary) {
+      throw new AppError(503, 'DATABASE_UNAVAILABLE', 'Invitation lookup is unavailable.');
+    }
+    const tokenHash = hashInvitationToken(parsed.data.token);
+    const summary = await repo.getInvitationSummary(tokenHash);
+    if (!summary) {
+      throw new AppError(404, 'INVITATION_INVALID', 'Invitation not found.');
+    }
+    return { invitation: summary };
+  });
+
+  app.post('/v1/invitations/accept', guard, async (request, reply) => {
+    void reply.header('Cache-Control', 'no-store');
     const { auth, token } = requireAuth(request);
     const repo = requireRepo(deps);
     if (!auth.email) {
@@ -639,6 +737,31 @@ export function registerWorkspaceRoutes(
     if (!parsed.success) throw new AppError(400, 'INVITATION_INVALID', 'Invalid invitation token.');
     const tokenHash = hashInvitationToken(parsed.data.token);
     return repo.acceptInvitation(token, {
+      tokenHash,
+      verifiedEmail: auth.email,
+      actorId: auth.userId,
+      requestId: request.id,
+    });
+  });
+
+  app.post('/v1/invitations/decline', guard, async (request, reply) => {
+    void reply.header('Cache-Control', 'no-store');
+    const { auth, token } = requireAuth(request);
+    const repo = requireRepo(deps);
+    if (!auth.email) {
+      throw new AppError(
+        403,
+        'INVITATION_IDENTITY_MISMATCH',
+        'A verified account email is required to decline invitations.',
+      );
+    }
+    const parsed = acceptInvitationSchema.safeParse(request.body);
+    if (!parsed.success) throw new AppError(400, 'INVITATION_INVALID', 'Invalid invitation token.');
+    if (!repo.declineInvitation) {
+      throw new AppError(503, 'DATABASE_UNAVAILABLE', 'Invitation decline is unavailable.');
+    }
+    const tokenHash = hashInvitationToken(parsed.data.token);
+    return repo.declineInvitation(token, {
       tokenHash,
       verifiedEmail: auth.email,
       actorId: auth.userId,
@@ -706,6 +829,39 @@ export function registerWorkspaceRoutes(
     },
   );
 
+  app.get<{ Params: { workspaceId: string } }>(
+    '/v1/workspaces/:workspaceId/projects/slug-availability',
+    guard,
+    async (request) => {
+      const { auth, token } = requireAuth(request);
+      const repo = requireRepo(deps);
+      const parsed = checkWorkspaceSlugSchema.safeParse(request.query);
+      if (!parsed.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'Invalid slug availability query.');
+      }
+      const { workspace, membership } = await resolveWorkspaceAndMember(
+        repo,
+        token,
+        request.params.workspaceId,
+        auth.userId,
+      );
+      assertWorkspaceAction(
+        request.id,
+        auth.userId,
+        workspace,
+        membership,
+        'project:read',
+        'project',
+      );
+      return repo.checkProjectSlugAvailability(
+        token,
+        workspace.id,
+        parsed.data.slug,
+        parsed.data.excludeId,
+      );
+    },
+  );
+
   app.get<{ Params: { workspaceId: string; projectId: string } }>(
     '/v1/workspaces/:workspaceId/projects/:projectId',
     guard,
@@ -733,6 +889,43 @@ export function registerWorkspaceRoutes(
       );
       if (!project) throw new AppError(404, 'PROJECT_NOT_FOUND', 'Project not found.');
       return { project };
+    },
+  );
+
+  app.get<{ Params: { workspaceId: string; projectId: string } }>(
+    '/v1/workspaces/:workspaceId/projects/:projectId/summary',
+    guard,
+    async (request) => {
+      const { auth, token } = requireAuth(request);
+      const repo = requireRepo(deps);
+      const { workspace, membership } = await resolveWorkspaceAndMember(
+        repo,
+        token,
+        request.params.workspaceId,
+        auth.userId,
+      );
+      assertWorkspaceAction(
+        request.id,
+        auth.userId,
+        workspace,
+        membership,
+        'project:read',
+        'project',
+      );
+      const project = await repo.getProjectByIdOrSlug(
+        token,
+        workspace.id,
+        request.params.projectId,
+      );
+      if (!project) throw new AppError(404, 'PROJECT_NOT_FOUND', 'Project not found.');
+      if (!repo.getProjectSummary) {
+        throw new AppError(503, 'DATABASE_UNAVAILABLE', 'Project summary is unavailable.');
+      }
+      const includeAudit = roleHasPermission(membership.role, 'audit:read');
+      const summary = await repo.getProjectSummary(token, workspace.id, project.id, {
+        includeAudit,
+      });
+      return { summary };
     },
   );
 
@@ -909,6 +1102,10 @@ export function registerWorkspaceRoutes(
     async (request) => {
       const { auth, token } = requireAuth(request);
       const repo = requireRepo(deps);
+      const parsed = auditEventsQuerySchema.safeParse(request.query);
+      if (!parsed.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'Invalid audit query parameters.');
+      }
       const { workspace, membership } = await resolveWorkspaceAndMember(
         repo,
         token,
@@ -916,8 +1113,20 @@ export function registerWorkspaceRoutes(
         auth.userId,
       );
       assertWorkspaceAction(request.id, auth.userId, workspace, membership, 'audit:read', 'audit');
-      const events = await repo.listAuditEvents(token, workspace.id);
-      return { events };
+      const opts = {
+        limit: parsed.data.limit,
+        ...(parsed.data.cursor !== undefined ? { cursor: parsed.data.cursor } : {}),
+        ...(parsed.data.outcome !== undefined ? { outcome: parsed.data.outcome } : {}),
+        ...(parsed.data.category !== undefined ? { category: parsed.data.category } : {}),
+        ...(parsed.data.resourceType !== undefined
+          ? { resourceType: parsed.data.resourceType }
+          : {}),
+      };
+      if (repo.listAuditEventsPage) {
+        return repo.listAuditEventsPage(token, workspace.id, opts);
+      }
+      const events = await repo.listAuditEvents(token, workspace.id, opts);
+      return { events, nextCursor: null, hasMore: false };
     },
   );
 }

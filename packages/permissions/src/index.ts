@@ -9,7 +9,7 @@ export type AssignableRole = Exclude<WorkspaceRole, 'owner'>;
 export type WorkspaceType = 'personal' | 'team';
 export type WorkspaceStatus = 'active' | 'archived' | 'pending_deletion';
 export type MembershipStatus = 'active' | 'removed';
-export type InvitationStatus = 'pending' | 'accepted' | 'revoked' | 'expired';
+export type InvitationStatus = 'pending' | 'accepted' | 'declined' | 'revoked' | 'expired';
 export type ProjectStatus = 'active' | 'archived';
 
 export type AccessMode = 'authenticated' | 'guest';
@@ -1021,7 +1021,8 @@ export function evaluateAuthorization(request: AuthorizationRequest): Authorizat
   if (
     request.action === 'member:invite' ||
     request.action === 'member:update' ||
-    request.action === 'member:remove'
+    request.action === 'member:remove' ||
+    request.action === 'invitation:resend'
   ) {
     if (request.targetRole === 'owner' || request.currentTargetRole === 'owner') {
       return { allowed: false, reason: 'CANNOT_MANAGE_OWNER_ROLE' };
@@ -1119,7 +1120,89 @@ export function sanitizeReturnPath(raw: string | null | undefined, fallback = '/
   if (/^\/[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return fallback;
 
   const pathOnly = trimmed.split('?')[0]?.split('#')[0] ?? '/';
-  if (pathOnly.startsWith('/auth/')) return fallback;
+  // Normalize dot segments and encoded separators before checking the callback boundary.
+  try {
+    const decoded = decodeURIComponent(pathOnly);
+    if (
+      /[/]{2}|[\\\\]|%[0-9a-f]{2}/i.test(decoded) ||
+      decoded.split('/').some((segment) => segment === '.' || segment === '..') ||
+      Array.from(decoded).some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127) ||
+      /^\/auth(?:\/|$)/i.test(decoded)
+    )
+      return fallback;
+  } catch {
+    return fallback;
+  }
 
   return trimmed;
 }
+
+export {
+  AUDIT_EVENT_CATEGORIES,
+  AUDIT_EVENT_REGISTRY,
+  getAuditActionsForCategory,
+  getAuditEventDefinition,
+  sanitizeAuditMetadata,
+  type AuditEventCategory,
+  type AuditEventDefinition,
+  type AuditEventIconKey,
+  type AuditEventOutcome,
+  type AuditEventScope,
+  type SafeAuditMetadata,
+} from './audit-events.js';
+
+export {
+  DEFAULT_WORKSPACE_AVATAR_CONFIG,
+  WORKSPACE_AVATAR_GEOMETRY_IDS,
+  WORKSPACE_AVATAR_PALETTE_IDS,
+  WORKSPACE_AVATAR_VARIATION_MAX,
+  isDefaultWorkspaceAvatarConfig,
+  parseWorkspaceAvatarConfig,
+  type WorkspaceAvatarConfig,
+  type WorkspaceAvatarGeometryId,
+  type WorkspaceAvatarPaletteId,
+} from './workspace-avatar.js';
+
+export {
+  PERMISSION_CATEGORIES,
+  PERMISSION_REGISTRY,
+  buildCanonicalPermissionMatrix,
+  evaluateEffectiveMemberPermissions,
+  evaluateRoleMatrixCell,
+  type EffectiveMemberPermissionItem,
+  type EvaluatedPermissionCell,
+  type PermissionCategoryId,
+  type PermissionCellState,
+  type PermissionEnforcementLayer,
+  type PermissionRegistryCategory,
+  type PermissionRegistryEntry,
+} from './permission-registry.js';
+
+export {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  NOTIFICATION_BULK_ACTIONS,
+  NOTIFICATION_CATEGORIES,
+  NOTIFICATION_CATEGORY_META,
+  NOTIFICATION_EVENT_REGISTRY,
+  NOTIFICATION_GROUP_BY,
+  NOTIFICATION_SEVERITIES,
+  NOTIFICATION_SORTS,
+  NOTIFICATION_VIEWS,
+  getNotificationEventDefinition,
+  isMandatorySecurityNotification,
+  resolveNotificationRoute,
+  sanitizeNotificationMetadata,
+  sanitizeNotificationPreferences,
+  type NotificationBulkAction,
+  type NotificationCategory,
+  type NotificationCategoryMeta,
+  type NotificationDestinationInput,
+  type NotificationEventDefinition,
+  type NotificationGroupBy,
+  type NotificationPreferencesMap,
+  type NotificationRecipientPolicy,
+  type NotificationSeverity,
+  type NotificationSort,
+  type NotificationView,
+  type SafeNotificationMetadata,
+} from './notifications.js';

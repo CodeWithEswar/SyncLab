@@ -8,11 +8,14 @@ SyncLab is a production-oriented, offline-first synchronization engine, distribu
 
 **Tagline:** Break the network. Trust the data.
 
-## Mandatory Skill Consultation
+## Mandatory Skill & Design Consultation
 
-Before implementing, modifying, refactoring, debugging, reviewing, or auditing any code, configuration, schema, or documentation in this repository, **you MUST activate and follow the `synclab-engineering` skill**:
+Before implementing, modifying, refactoring, debugging, reviewing, or auditing any code, configuration, schema, or documentation in this repository, **you MUST activate and follow the `synclab-engineering` skill**, and **for any UI/frontend change you MUST also activate `synclab-design-system` and read root [`DESIGN.md`](./DESIGN.md) first** (Expo-inspired visual authority — `DESIGN-001`–`DESIGN-020` and `UI-001`–`UI-030`):
 
-- Main skill: [`.agents/skills/synclab-engineering/SKILL.md`](./.agents/skills/synclab-engineering/SKILL.md)
+- Authoritative visual spec: [`DESIGN.md`](./DESIGN.md) (Expo-inspired: Inter `400`/`700` + JetBrains Mono, `#ffffff` canvas with hero-only `#eef2f7` ice-blue wash, `#1c2024` single primary ink, `36px` buttons/inputs, `24px` cards/modals, `12px` dropdowns/sidebar rows, `9999px` badges/avatars, documented dark-mode extension)
+- Design governance rule: [`.agents/rules/synclab-design-governance.md`](./.agents/rules/synclab-design-governance.md)
+- Design system skill: [`.agents/skills/synclab-design-system/SKILL.md`](./.agents/skills/synclab-design-system/SKILL.md)
+- Main engineering skill: [`.agents/skills/synclab-engineering/SKILL.md`](./.agents/skills/synclab-engineering/SKILL.md)
 - Load only the `references/`, `checklists/`, and `templates/` relevant to the active task (progressive disclosure).
 - For common procedures, invoke the matching workflow skill under `.agents/skills/synclab-*/` (also invocable as `/<skill-name>`):
   - `synclab-implement-phase`
@@ -39,6 +42,8 @@ Before implementing, modifying, refactoring, debugging, reviewing, or auditing a
 8. **Respect approved technology standards.** Use the approved stack documented in `.agents/skills/synclab-engineering/references/architecture.md` unless an ADR authorizes a change. Do not install future-phase dependencies early or add competing libraries without justification.
 9. **Respect phase scope.** Implement only what belongs to the current phase. Do not automatically start the next phase after finishing the current one.
 10. **Design distributed correctness honestly.** Design for at-least-once delivery with transactional idempotency; never claim exactly-once network delivery or strong consistency unless implemented and verified.
+11. **Synchronize documentation on every application change.** Every change to application behavior, routes, navigation, UI workflows, configuration, APIs, security boundaries, or guarantees must include a documentation impact review and update any affected docs in the same task (reusing existing MDX components; no unrelated rewrites or unapproved custom SVGs). For purely cosmetic changes, explicitly record that no docs content updates were required.
+12. **Mandatory notification impact review (`NOTIF-001`–`NOTIF-012`).** Every new or modified authoritative domain event must be reviewed for notification impact through `packages/permissions/src/notifications.ts`. Notifications must originate from trusted backend events (`NOTIF-002`), verify recipient authorization before delivery (`NOTIF-003`), stay separate from immutable audit logs (`NOTIF-004`), be idempotent via `(recipient_user_id, dedup_key)` (`NOTIF-005`), use allowlisted internal route builders (`NOTIF-006`), reuse existing workspace/project/user avatars (`NOTIF-007`), never generate dummy notifications (`NOTIF-008`) or expose sensitive metadata (`NOTIF-009`), update affected docs (`NOTIF-010`), never open pending notification dialogs when unread count is zero (`NOTIF-011`), and register future categories centrally (`NOTIF-012`).
 
 ## Audit Severity Classification
 

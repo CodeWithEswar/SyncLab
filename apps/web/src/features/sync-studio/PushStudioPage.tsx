@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { useParams } from 'react-router';
 import {
   Alert,
   Badge,
@@ -33,6 +34,8 @@ import {
 } from '@synclab/core';
 import { generateOperationId } from '@synclab/protocol';
 import { ContentPanel, PageHeader, PageLayout } from '../../layouts/page-layout/PageLayout';
+import { ProjectDetailsShell } from '../projects/ProjectDetailsShell';
+import { useProjectQuery, useWorkspaceQuery } from '../workspaces/useWorkspaceQueries';
 
 const SANDBOX_CONTEXT: MutationContext = {
   accountId: '00000000-0000-4000-8000-0000000000a0',
@@ -63,6 +66,18 @@ interface LabServerReceipt {
 }
 
 export default function PushStudioPage() {
+  const { workspaceSlug, projectSlug } = useParams<{
+    workspaceSlug?: string;
+    projectSlug?: string;
+  }>();
+  const isProjectScoped = Boolean(workspaceSlug && projectSlug);
+  const workspaceQuery = useWorkspaceQuery(isProjectScoped ? workspaceSlug : undefined);
+  const projectQuery = useProjectQuery(
+    isProjectScoped ? workspaceQuery.data?.id : undefined,
+    isProjectScoped ? projectSlug : undefined,
+  );
+  const workspace = workspaceQuery.data;
+  const project = projectQuery.data;
   const { notify } = useToast();
   const networkModeRef = useRef<LabNetworkMode>('normal');
   const serverRef = useRef<{
@@ -332,25 +347,12 @@ export default function PushStudioPage() {
   const srvReceipts = [...serverRef.current.receipts.values()];
   const srvChangeLog = [...serverRef.current.changeLog];
 
-  return (
-    <PageLayout variant="wide">
-      <PageHeader
-        title="Synchronization Studio"
-        description="Unified bidirectional push/pull execution, redacted request history, authoritative receipts, change-log ordering, checkpoints, and lost-response laboratory."
-        status={
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="warning">Isolated sync sandbox</Badge>
-            <Badge tone="outline">Pending: {queueSnapshot.countsByStatus.pending}</Badge>
-            <Badge tone="outline">Cursor: #{pullCursor}</Badge>
-            <Badge tone="outline">Unknown: {queueSnapshot.outcomeUnknownCount}</Badge>
-          </div>
-        }
-      />
-
+  const studioBody = (
+    <>
       <Alert
         tone="warning"
-        title="Interactive laboratory mode — live PostgreSQL push pending external DB connection"
-        description="Runs the real @synclab/core PushSyncEngine, ack validator, and reconciliation logic against an isolated in-memory receipt ledger. Real Fastify POST /v1/sync/push and PostgreSQL transaction processing are implemented in apps/api and @synclab/postgres-adapter (PUSH-025: push does not imply replica convergence; Phase 12 pull is not implemented)."
+        title="Interactive laboratory mode — live PostgreSQL sync requires DATABASE_URL"
+        description="Runs the real @synclab/core PushSyncEngine, ack validator, and reconciliation logic against an isolated in-memory receipt ledger. Fastify push, pull, snapshot bootstrap, and checkpoint routes are implemented in apps/api and @synclab/postgres-adapter and activate when DATABASE_URL is configured (PUSH-025: push alone does not imply replica convergence)."
       />
 
       <ContentPanel>
@@ -735,6 +737,32 @@ export default function PushStudioPage() {
           </ContentPanel>
         </TabsContent>
       </Tabs>
+    </>
+  );
+
+  if (isProjectScoped && workspace && project) {
+    return (
+      <ProjectDetailsShell workspace={workspace} project={project} active="sync">
+        {studioBody}
+      </ProjectDetailsShell>
+    );
+  }
+
+  return (
+    <PageLayout variant="wide">
+      <PageHeader
+        title="Synchronization Studio"
+        description="Unified bidirectional push/pull execution, redacted request history, authoritative receipts, change-log ordering, checkpoints, and lost-response laboratory."
+        status={
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="warning">Isolated sync sandbox</Badge>
+            <Badge tone="outline">Pending: {queueSnapshot.countsByStatus.pending}</Badge>
+            <Badge tone="outline">Cursor: #{pullCursor}</Badge>
+            <Badge tone="outline">Unknown: {queueSnapshot.outcomeUnknownCount}</Badge>
+          </div>
+        }
+      />
+      {studioBody}
     </PageLayout>
   );
 }

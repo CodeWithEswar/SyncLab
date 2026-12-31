@@ -1,13 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router';
 import {
+  AVATAR_PALETTES,
   Alert,
+  Avatar,
   Badge,
   Button,
   FieldDescription,
   FieldError,
   FieldLabel,
   FormField,
+  Icon,
   Input,
   KeyValueList,
   PanelBody,
@@ -16,6 +19,8 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  cn,
+  getAvatarGradientStyle,
   useToast,
 } from '@synclab/ui';
 import type { ShellOutletContext } from '../../layouts/application-shell/ApplicationShell';
@@ -26,6 +31,12 @@ import {
   PageSection,
 } from '../../layouts/page-layout/PageLayout';
 import { useAuth } from '../auth/providers/AuthProvider';
+import {
+  resolveUserAvatar,
+  useAvatarPreferences,
+  validateAndReadAvatarFile,
+} from './useAvatarPreferences';
+import { useCurrentDeviceInfo } from './device-info';
 
 /**
  * Account management page exposing ONLY real, verified identity and session
@@ -36,6 +47,14 @@ export default function AccountPage() {
   const { notify } = useToast();
   const { config } = useOutletContext<ShellOutletContext>();
   const { status, accessMode, identity, getAccessToken, signOut } = useAuth();
+  const {
+    prefs: avatarPrefs,
+    update: updateAvatarPrefs,
+    reset: resetAvatarPrefs,
+  } = useAvatarPreferences(identity?.userId);
+  const currentDevice = useCurrentDeviceInfo();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
 
   const [displayName, setDisplayName] = useState(identity?.displayName ?? '');
   const [saving, setSaving] = useState(false);
@@ -43,6 +62,34 @@ export default function AccountPage() {
   const [profileCreatedAt, setProfileCreatedAt] = useState<string | null>(
     identity?.createdAt ?? null,
   );
+  const [profileAvatarUrl, setProfileAvatarUrl] = useState<string | null>(
+    identity?.avatarUrl ?? null,
+  );
+
+  const resolvedAvatar = resolveUserAvatar({
+    userId: identity?.userId,
+    displayName: displayName || identity?.displayName || 'SyncLab User',
+    providerAvatarUrl: profileAvatarUrl ?? identity?.avatarUrl,
+    prefs: avatarPrefs,
+  });
+
+  const handleAvatarFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setAvatarError(null);
+    const result = await validateAndReadAvatarFile(file);
+    if (!result.ok) {
+      setAvatarError(result.error);
+      return;
+    }
+    updateAvatarPrefs({ mode: 'custom', customDataUrl: result.dataUrl });
+    notify({
+      title: 'Avatar updated',
+      description: 'Saved locally in this browser.',
+      variant: 'success',
+    });
+  };
 
   useEffect(() => {
     if (accessMode !== 'authenticated') return undefined;
@@ -58,9 +105,10 @@ export default function AccountPage() {
         });
         if (!response.ok || controller.signal.aborted) return;
         const data = (await response.json()) as {
-          profile?: { displayName?: string; createdAt?: string };
+          profile?: { displayName?: string; avatarUrl?: string | null; createdAt?: string };
         };
         if (data.profile?.displayName) setDisplayName(data.profile.displayName);
+        if (data.profile?.avatarUrl) setProfileAvatarUrl(data.profile.avatarUrl);
         if (data.profile?.createdAt) setProfileCreatedAt(data.profile.createdAt);
       } catch {
         // Leave fallback identity values when API is offline.
@@ -150,7 +198,168 @@ export default function AccountPage() {
           <TabsTrigger value="privacy">Privacy</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="profile">
+        <TabsContent value="profile" className="space-y-4">
+          <PageSection>
+            <ContentPanel>
+              <PanelHeader>
+                <span className="text-xs font-medium text-[var(--foreground)]">
+                  Profile picture
+                </span>
+              </PanelHeader>
+              <PanelBody className="space-y-5">
+                <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+                  <Avatar
+                    name={displayName || identity?.displayName || 'SyncLab User'}
+                    size="xl"
+                    src={resolvedAvatar.src}
+                    seed={resolvedAvatar.seed}
+                    palette={resolvedAvatar.palette}
+                    variant={resolvedAvatar.variant}
+                  />
+                  <div className="min-w-0 space-y-1.5">
+                    <h3 className="truncate text-base font-bold tracking-[-0.02em] text-[var(--foreground)]">
+                      {displayName || identity?.displayName || 'SyncLab User'}
+                    </h3>
+                    <p className="text-xs text-[var(--foreground-muted)]">
+                      {avatarPrefs.mode === 'custom' && avatarPrefs.customDataUrl
+                        ? 'Custom image (saved locally in this browser)'
+                        : avatarPrefs.mode === 'generated'
+                          ? 'System-generated 3D gradient avatar'
+                          : resolvedAvatar.src
+                            ? `Provider profile image (${identity?.provider ?? 'oauth'})`
+                            : 'System-generated 3D gradient avatar (fallback)'}
+                    </p>
+                    <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">
+                      Visible across your header, account menu, and profile settings.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={avatarPrefs.mode === 'provider' ? 'primary' : 'outline'}
+                    onClick={() => updateAvatarPrefs({ mode: 'provider' })}
+                  >
+                    Use provider picture
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={avatarPrefs.mode === 'generated' ? 'primary' : 'outline'}
+                    onClick={() => updateAvatarPrefs({ mode: 'generated' })}
+                  >
+                    Use generated avatar
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={avatarPrefs.mode === 'custom' ? 'primary' : 'outline'}
+                    leadingIcon={<Icon name="edit" size={14} />}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    Upload custom image
+                  </Button>
+                  {avatarPrefs.customDataUrl ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => updateAvatarPrefs({ mode: 'provider', customDataUrl: null })}
+                    >
+                      Remove image
+                    </Button>
+                  ) : null}
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    aria-label="Upload custom avatar image"
+                    className="sr-only"
+                    onChange={(e) => void handleAvatarFileChange(e)}
+                  />
+                </div>
+
+                {avatarError ? <FieldError>{avatarError}</FieldError> : null}
+
+                <div className="space-y-3 border-t border-[var(--border)] pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[var(--foreground)]">
+                      Gradient palette
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="compact"
+                        variant="outline"
+                        leadingIcon={<Icon name="refresh" size={13} />}
+                        onClick={() =>
+                          updateAvatarPrefs({
+                            mode: 'generated',
+                            variation: (avatarPrefs.variation + 1) % 1000,
+                          })
+                        }
+                      >
+                        Generate variation
+                      </Button>
+                      <Button
+                        type="button"
+                        size="compact"
+                        variant="ghost"
+                        onClick={() => {
+                          resetAvatarPrefs();
+                          setAvatarError(null);
+                        }}
+                      >
+                        Reset
+                      </Button>
+                    </div>
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="Avatar gradient palettes"
+                    className="grid grid-cols-5 gap-2 sm:grid-cols-10"
+                  >
+                    {AVATAR_PALETTES.map((item) => {
+                      const isSelected = avatarPrefs.palette === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-label={item.label}
+                          aria-pressed={isSelected}
+                          title={item.label}
+                          onClick={() => updateAvatarPrefs({ mode: 'generated', palette: item.id })}
+                          style={getAvatarGradientStyle(resolvedAvatar.seed, item.id)}
+                          className={cn(
+                            'relative grid size-9 cursor-pointer place-items-center justify-self-center rounded-full border transition-transform duration-[var(--duration-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] motion-safe:hover:scale-105',
+                            isSelected
+                              ? 'border-[var(--interactive-outline)] ring-2 ring-[var(--interactive-outline)] ring-offset-2 ring-offset-[var(--background)]'
+                              : 'border-white/20',
+                          )}
+                        >
+                          {isSelected ? (
+                            <Icon
+                              name="check"
+                              size={14}
+                              strokeWidth={2.5}
+                              className="text-white drop-shadow-[0_1px_2px_rgb(0_0_0_/_0.6)]"
+                            />
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">
+                    Avatar customization persists locally per account in this browser. Cloud avatar
+                    storage is not enabled yet.
+                  </p>
+                </div>
+              </PanelBody>
+            </ContentPanel>
+          </PageSection>
+
           <PageSection>
             <ContentPanel>
               <PanelHeader>
@@ -197,7 +406,40 @@ export default function AccountPage() {
           </PageSection>
         </TabsContent>
 
-        <TabsContent value="security">
+        <TabsContent value="security" className="space-y-4">
+          <PageSection>
+            <ContentPanel>
+              <PanelHeader>
+                <span className="text-xs font-medium text-[var(--foreground)]">Current Device</span>
+              </PanelHeader>
+              <PanelBody className="space-y-4">
+                <KeyValueList
+                  items={[
+                    {
+                      label: 'Device type',
+                      value: (
+                        <Badge tone="neutral" className="font-medium">
+                          {currentDevice.categoryLabel}
+                        </Badge>
+                      ),
+                    },
+                    {
+                      label: 'Model',
+                      value: currentDevice.model ?? 'Not exposed by browser',
+                      mono: Boolean(currentDevice.model),
+                    },
+                    { label: 'Operating system', value: currentDevice.os, mono: true },
+                    { label: 'Browser', value: currentDevice.browser, mono: true },
+                  ]}
+                />
+                <p className="text-xs leading-relaxed text-[var(--foreground-subtle)]">
+                  Detected locally from browser User-Agent Client Hints. Desktop browsers and Safari
+                  intentionally withhold exact hardware model names for privacy.
+                </p>
+              </PanelBody>
+            </ContentPanel>
+          </PageSection>
+
           <PageSection>
             <ContentPanel>
               <PanelHeader>
@@ -210,7 +452,7 @@ export default function AccountPage() {
                   items={[
                     { label: 'Session Status', value: <Badge tone="success">{status}</Badge> },
                     { label: 'Sign-In Provider', value: identity?.provider ?? '—', mono: true },
-                    { label: 'MFA Enrollment', value: 'Deferred (not enforced in Phase 04)' },
+                    { label: 'MFA Enrollment', value: 'Not currently enforced' },
                   ]}
                 />
                 <Alert
@@ -252,8 +494,8 @@ export default function AccountPage() {
                   automatically into an authenticated workspace.
                 </p>
                 <p>
-                  Self-service account deletion is deferred until multi-tenant workspace ownership
-                  and retention rules are introduced in Phase 05+.
+                  Self-service account deletion is not yet enabled; transfer ownership or remove
+                  team workspace memberships before deleting an account.
                 </p>
               </PanelBody>
             </ContentPanel>

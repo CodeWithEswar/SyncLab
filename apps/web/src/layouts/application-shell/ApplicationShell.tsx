@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useIsFetching, useQuery } from '@tanstack/react-query';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import {
   Avatar,
@@ -17,8 +17,12 @@ import {
   Icon,
   IconButton,
   Kbd,
-  LoadingState,
+  OfflineState,
+  RefreshIndicator,
+  useDelayedLoading,
+  RouteSkeleton,
   Separator,
+  type RouteSkeletonVariant,
   Sidebar,
   SidebarContent,
   SidebarFooter,
@@ -33,6 +37,7 @@ import {
   SidebarTrigger,
   SyncLabLogo,
   SyncLabMark,
+  ThemeSwitcher,
   Tooltip,
   useSidebar,
   useTheme,
@@ -52,7 +57,15 @@ import { CommandPalette } from '../../components/command-palette/CommandPalette'
 import { KeyboardShortcutsDialog } from '../../components/help/KeyboardShortcutsDialog';
 import { ApplicationStatusBar } from '../../components/status-bar/ApplicationStatusBar';
 import type { WebConfig } from '../../env';
+import {
+  resolveUserAvatar,
+  useAvatarPreferences,
+} from '../../features/account/useAvatarPreferences';
 import { useAuth } from '../../features/auth/providers/AuthProvider';
+import { CreateWorkspaceDialog } from '../../features/workspaces/CreateWorkspaceDialog';
+import { NotificationInboxPopover } from '../../features/notifications/NotificationInboxPopover';
+import { useNotificationRealtimeSync } from '../../features/notifications/useNotifications';
+import { SyncedWorkspaceAvatar } from '../../features/workspaces/SyncedWorkspaceAvatar';
 import { apiRequest, type WorkspaceSummaryDto } from '../../features/workspaces/workspace-api';
 import { useApiHealth, type ApiHealthResult } from '../../hooks/useApiHealth';
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts';
@@ -63,16 +76,55 @@ export interface ShellOutletContext {
   readonly apiHealth: ApiHealthResult;
   readonly openCommandPalette: () => void;
   readonly openShortcutsDialog: () => void;
+  readonly openCreateWorkspaceDialog: () => void;
+}
+
+function resolveRouteSkeletonVariant(pathname: string): RouteSkeletonVariant {
+  if (pathname.includes('/datasets')) return 'datasets';
+  if (pathname.includes('/devices')) return 'devices';
+  if (pathname.includes('/operations') || pathname.includes('/queues')) return 'operations';
+  if (
+    pathname.includes('/playground') ||
+    pathname.includes('/network') ||
+    pathname.includes('/chaos')
+  ) {
+    return 'playground';
+  }
+  if (pathname.includes('/conflicts') || pathname.includes('/crdt')) return 'conflicts';
+  if (pathname.includes('/benchmarks') || pathname.includes('/performance')) return 'benchmarks';
+  if (pathname.includes('/settings') || pathname.includes('/account')) return 'settings';
+  if (pathname.includes('/docs')) return 'docs';
+  if (pathname.startsWith('/w/')) return 'detail';
+  return 'overview';
+}
+
+function useBrowserOnline(): boolean {
+  const [online, setOnline] = useState(
+    () => typeof navigator === 'undefined' || navigator.onLine !== false,
+  );
+  useEffect(() => {
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+  return online;
 }
 
 function SidebarInner({
   config,
   isDev,
   onOpenShortcuts,
+  onOpenCreateWorkspace,
 }: {
   readonly config: WebConfig;
   readonly isDev: boolean;
   readonly onOpenShortcuts: () => void;
+  readonly onOpenCreateWorkspace: () => void;
 }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -131,7 +183,7 @@ function SidebarInner({
 
   return (
     <>
-      <SidebarHeader className="h-[3.25rem] justify-center">
+      <SidebarHeader className="hidden h-[3.25rem] justify-center md:flex">
         <div
           className={
             isCollapsedDesktop
@@ -155,18 +207,37 @@ function SidebarInner({
         <div className="shrink-0 border-b border-[var(--border)] px-3 py-2.5">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                aria-label="Switch workspace"
-                className="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--surface-hover)]"
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={`${accessMode === 'authenticated' ? (activeWorkspace?.name ?? 'Select workspace') : LOCAL_WORKSPACE.name} — Choose workspace`}
+                className="h-auto min-h-[3.25rem] w-full justify-between rounded-[var(--radius-xl)] border-[var(--border-strong)] bg-[var(--card)] px-2.5 py-2 text-left [&>span]:w-full"
               >
-                <span className="min-w-0">
-                  <span className="block truncate font-medium text-[var(--foreground)]">
+                <SyncedWorkspaceAvatar
+                  workspaceId={
+                    accessMode === 'authenticated' && activeWorkspace
+                      ? activeWorkspace.id
+                      : LOCAL_WORKSPACE.id
+                  }
+                  name={
+                    accessMode === 'authenticated'
+                      ? (activeWorkspace?.name ?? 'Select workspace')
+                      : LOCAL_WORKSPACE.name
+                  }
+                  avatarConfig={
+                    accessMode === 'authenticated' && activeWorkspace
+                      ? activeWorkspace.avatarConfig
+                      : undefined
+                  }
+                  size="default"
+                />
+                <span className="min-w-0 flex-1 space-y-0.5">
+                  <span className="block truncate leading-tight font-medium text-[var(--foreground)]">
                     {accessMode === 'authenticated'
                       ? (activeWorkspace?.name ?? 'Select workspace')
                       : LOCAL_WORKSPACE.name}
                   </span>
-                  <span className="block truncate font-mono text-[0.6875rem] text-[var(--foreground-subtle)]">
+                  <span className="block truncate font-mono text-[0.6875rem] leading-tight text-[var(--foreground-subtle)]">
                     {accessMode === 'authenticated'
                       ? activeWorkspace
                         ? `${activeWorkspace.type} · ${activeWorkspace.role}`
@@ -177,21 +248,36 @@ function SidebarInner({
                   </span>
                 </span>
                 <Icon name="chevronDown" size={13} className="text-[var(--foreground-muted)]" />
-              </button>
+              </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-60">
+            <DropdownMenuContent
+              align="start"
+              className="w-[max(15rem,var(--radix-dropdown-menu-trigger-width))] max-w-[calc(100vw-2rem)] rounded-[var(--radius-xxl)] p-2"
+            >
               {accessMode === 'authenticated' ? (
                 <>
                   {(workspacesQuery.data ?? []).length > 0 ? (
                     (workspacesQuery.data ?? []).map((ws) => (
                       <DropdownMenuItem
                         key={ws.id}
+                        className="gap-2.5 rounded-[var(--radius-xl)] px-2.5 py-2"
                         onSelect={() => handleNavigate(`/w/${encodeURIComponent(ws.slug)}`)}
                       >
+                        <SyncedWorkspaceAvatar
+                          workspaceId={ws.id}
+                          name={ws.name}
+                          avatarConfig={ws.avatarConfig}
+                          size="xs"
+                        />
                         <span className="min-w-0 flex-1 truncate">{ws.name}</span>
-                        <span className="font-mono text-[0.625rem] text-[var(--foreground-subtle)]">
-                          {ws.role}
-                        </span>
+                        {activeWorkspace?.id === ws.id ? (
+                          <Icon
+                            name="check"
+                            size={14}
+                            className="text-[var(--interactive-foreground)]"
+                          />
+                        ) : null}
+                        <Badge size="compact">{ws.role}</Badge>
                       </DropdownMenuItem>
                     ))
                   ) : (
@@ -204,29 +290,81 @@ function SidebarInner({
                     </div>
                   )}
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => handleNavigate('/workspaces')}>
+                  <DropdownMenuItem
+                    className="rounded-[var(--radius-xl)] px-3"
+                    onSelect={() => handleNavigate('/workspaces')}
+                  >
                     <Icon name="database" size={14} /> All workspaces
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => handleNavigate('/workspaces/new')}>
+                  <DropdownMenuItem
+                    className="rounded-[var(--radius-xl)] px-3"
+                    onSelect={() => {
+                      setMobileOpen(false);
+                      onOpenCreateWorkspace();
+                    }}
+                  >
                     <Icon name="add" size={14} /> New workspace
                   </DropdownMenuItem>
                 </>
               ) : (
                 <>
-                  <div className="px-2.5 py-2">
-                    <p className="text-xs font-medium text-[var(--foreground)]">
-                      {LOCAL_WORKSPACE.name}
-                    </p>
-                    <p className="mt-1 text-[0.6875rem] leading-relaxed text-[var(--foreground-muted)]">
-                      {accessMode === 'guest'
-                        ? 'Guest sessions are isolated locally from private workspaces.'
-                        : 'Sign in with Google to access multi-tenant cloud workspaces.'}
-                    </p>
+                  <div className="relative overflow-hidden rounded-[var(--radius-xl)] bg-[var(--sidebar)] p-3">
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0"
+                      style={{
+                        backgroundImage:
+                          'radial-gradient(circle, color-mix(in srgb, var(--foreground) 18%, transparent) 1px, transparent 1px)',
+                        backgroundSize: '10px 10px',
+                        maskImage:
+                          'linear-gradient(270deg, rgb(0 0 0 / 0.9) 0%, rgb(0 0 0 / 0.45) 38%, transparent 78%)',
+                        WebkitMaskImage:
+                          'linear-gradient(270deg, rgb(0 0 0 / 0.9) 0%, rgb(0 0 0 / 0.45) 38%, transparent 78%)',
+                      }}
+                    />
+                    <div className="relative z-10">
+                      <div className="flex items-center gap-2.5">
+                        <span className="grid size-7 shrink-0 place-items-center rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] text-[var(--foreground-muted)]">
+                          <Icon name="database" size={14} />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="truncate text-xs font-semibold text-[var(--foreground)]">
+                              {LOCAL_WORKSPACE.name}
+                            </p>
+                            <Badge
+                              tone="neutral"
+                              size="compact"
+                              className="shrink-0 bg-[var(--surface)]"
+                            >
+                              {accessMode === 'guest' ? 'Guest' : 'Local'}
+                            </Badge>
+                          </div>
+                        </div>
+                      </div>
+                      <p className="mt-2 text-[0.6875rem] leading-relaxed text-[var(--foreground-muted)]">
+                        {accessMode === 'guest'
+                          ? 'Guest sessions are isolated locally from private workspaces.'
+                          : 'Sign in with Google to access multi-tenant cloud workspaces.'}
+                      </p>
+                    </div>
                   </div>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => handleNavigate('/auth/sign-in')}>
-                    <Icon name="shield" size={14} /> Sign in with Google
-                  </DropdownMenuItem>
+                  <div className="mt-2">
+                    <DropdownMenuItem
+                      onSelect={() => handleNavigate('/auth/sign-in')}
+                      className="group min-h-10 justify-between rounded-[2.25rem] bg-[var(--primary)] px-4 py-2 text-xs font-semibold text-[var(--primary-foreground)] transition-colors data-[highlighted]:bg-[var(--primary-hover)] data-[highlighted]:text-[var(--primary-foreground)]"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Icon name="signIn" size={14} />
+                        <span>Sign in with Google</span>
+                      </span>
+                      <Icon
+                        name="arrowRight"
+                        size={13}
+                        className="opacity-80 motion-safe:transition-transform motion-safe:duration-[var(--duration-fast)] group-hover:translate-x-0.5 group-data-[highlighted]:translate-x-0.5"
+                      />
+                    </DropdownMenuItem>
+                  </div>
                 </>
               )}
             </DropdownMenuContent>
@@ -279,7 +417,7 @@ function SidebarInner({
                     <button
                       type="button"
                       aria-expanded={isGroupOpen}
-                      className="flex w-full items-center justify-between rounded-[var(--radius-xs)] px-2.5 py-1 font-mono text-[0.6875rem] font-medium tracking-[0.06em] text-[var(--foreground-subtle)] uppercase transition-colors hover:text-[var(--foreground-muted)]"
+                      className="flex w-full items-center justify-between rounded-[var(--radius-lg)] px-3 py-2 text-xs font-semibold tracking-tight text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
                     >
                       <span>{group.label}</span>
                       <Icon name={isGroupOpen ? 'chevronDown' : 'arrowRight'} size={11} />
@@ -327,7 +465,7 @@ function SidebarInner({
               <CollapsibleTrigger asChild>
                 <button
                   type="button"
-                  className="flex w-full items-center justify-between rounded-[var(--radius-xs)] px-2.5 py-1 font-mono text-[0.6875rem] font-medium tracking-[0.06em] text-[var(--foreground-subtle)] uppercase hover:text-[var(--foreground-muted)]"
+                  className="flex w-full items-center justify-between rounded-[var(--radius-lg)] px-3 py-2 text-xs font-semibold tracking-tight text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
                 >
                   <span>Planned Modules ({plannedRoutes.length})</span>
                   <Icon name={roadmapOpen ? 'chevronUp' : 'chevronDown'} size={12} />
@@ -343,9 +481,7 @@ function SidebarInner({
                       <Icon name={route.icon} size={13} />
                       <span className="truncate">{route.label}</span>
                     </span>
-                    <span className="shrink-0 font-mono text-[0.625rem]">
-                      {route.plannedPhase ?? 'Planned'}
-                    </span>
+                    <Badge size="compact">{route.plannedPhase ?? 'Planned'}</Badge>
                   </div>
                 ))}
               </CollapsibleContent>
@@ -354,25 +490,38 @@ function SidebarInner({
         ) : null}
       </SidebarContent>
 
+      {mobileOpen ? (
+        <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] px-4 py-3 text-sm font-medium md:hidden">
+          Appearance <ThemeSwitcher />
+        </div>
+      ) : null}
       <SidebarFooter className={isCollapsedDesktop ? 'justify-center px-0' : ''}>
         {!isCollapsedDesktop ? (
-          <div className="flex w-full items-center justify-between gap-2 px-0.5">
-            <Badge tone="neutral">0.1.0-alpha.1</Badge>
-            <button
-              type="button"
-              onClick={onOpenShortcuts}
-              className="text-xs text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+          <div className="flex w-full min-w-0 items-center justify-between gap-1.5">
+            <Badge tone="neutral" size="compact" className="shrink-0 whitespace-nowrap">
+              0.1.0-alpha.1
+            </Badge>
+            <Button
+              variant="ghost"
+              size="compact"
+              className="shrink-0 rounded-[2.25rem] px-2 whitespace-nowrap"
+              onClick={() => {
+                setMobileOpen(false);
+                onOpenShortcuts();
+              }}
+              leadingIcon={<Icon name="command" size={14} />}
             >
               Shortcuts
-            </button>
+            </Button>
           </div>
         ) : (
           <Tooltip side="right" content="Keyboard shortcuts">
             <IconButton
               aria-label="Keyboard shortcuts"
+              className="rounded-[2.25rem]"
               icon={<Icon name="command" size={14} />}
               onClick={onOpenShortcuts}
-              className="h-6 w-6"
+              size="sm"
             />
           </Tooltip>
         )}
@@ -392,6 +541,18 @@ export function ApplicationShell({ config }: { readonly config: WebConfig }) {
   const { mode, resolvedTheme, setMode } = useTheme();
   const { notify } = useToast();
   const { accessMode, identity, isConfigured, signOut } = useAuth();
+  useNotificationRealtimeSync(config);
+  const { prefs: avatarPrefs } = useAvatarPreferences(identity?.userId);
+  const resolvedAvatar = useMemo(
+    () =>
+      resolveUserAvatar({
+        userId: identity?.userId,
+        displayName: identity?.displayName ?? 'SyncLab User',
+        providerAvatarUrl: identity?.avatarUrl,
+        prefs: avatarPrefs,
+      }),
+    [avatarPrefs, identity?.avatarUrl, identity?.displayName, identity?.userId],
+  );
 
   const sidebarCollapsed = usePreferencesStore((state) => state.sidebarCollapsed);
   const sidebarWidth = usePreferencesStore((state) => state.sidebarWidth);
@@ -405,8 +566,13 @@ export function ApplicationShell({ config }: { readonly config: WebConfig }) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [createWorkspaceOpen, setCreateWorkspaceOpen] = useState(false);
 
   const apiHealth = useApiHealth(config.VITE_API_BASE_URL);
+  const revalidating = useIsFetching({ predicate: (query) => query.state.dataUpdatedAt > 0 });
+  const showRefresh = useDelayedLoading(revalidating > 0);
+  const browserOnline = useBrowserOnline();
+  const skeletonVariant = resolveRouteSkeletonVariant(location.pathname);
   const activeRoute = findRouteByPath(location.pathname, isDev);
   const breadcrumbs = useMemo(
     () => getRouteBreadcrumbs(location.pathname, isDev),
@@ -432,6 +598,7 @@ export function ApplicationShell({ config }: { readonly config: WebConfig }) {
   const openCommandPalette = useCallback(() => setCommandOpen(true), []);
   const toggleCommandPalette = useCallback(() => setCommandOpen((prev) => !prev), []);
   const openShortcutsDialog = useCallback(() => setShortcutsOpen(true), []);
+  const openCreateWorkspaceDialog = useCallback(() => setCreateWorkspaceOpen(true), []);
 
   useKeyboardShortcuts({
     onToggleCommandPalette: toggleCommandPalette,
@@ -558,8 +725,9 @@ export function ApplicationShell({ config }: { readonly config: WebConfig }) {
       apiHealth,
       openCommandPalette,
       openShortcutsDialog,
+      openCreateWorkspaceDialog,
     }),
-    [apiHealth, config, openCommandPalette, openShortcutsDialog],
+    [apiHealth, config, openCommandPalette, openCreateWorkspaceDialog, openShortcutsDialog],
   );
 
   const modifierKey = isMacPlatform() ? '⌘' : 'Ctrl';
@@ -581,16 +749,33 @@ export function ApplicationShell({ config }: { readonly config: WebConfig }) {
         mobileOpen={mobileNavOpen}
         onMobileOpenChange={setMobileNavOpen}
       >
-        <Sidebar>
-          <SidebarInner config={config} isDev={isDev} onOpenShortcuts={openShortcutsDialog} />
+        <Sidebar
+          mobileTitle={
+            <>
+              <SyncLabLogo size={22} />
+              <span className="sr-only">Navigation</span>
+            </>
+          }
+        >
+          <SidebarInner
+            config={config}
+            isDev={isDev}
+            onOpenShortcuts={openShortcutsDialog}
+            onOpenCreateWorkspace={openCreateWorkspaceDialog}
+          />
         </Sidebar>
 
         <SidebarInset>
-          <header className="sticky top-0 z-[var(--z-header)] flex h-[3.25rem] shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--background)]/95 px-3 backdrop-blur-sm sm:px-4">
-            <div className="flex min-w-0 items-center gap-2">
+          <header className="sticky top-0 z-[var(--z-header)] flex h-[3.25rem] shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--background)] px-2 sm:px-4">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
               <SidebarTrigger />
               <Separator orientation="vertical" className="h-4" />
-              <Breadcrumb items={breadcrumbs} className="truncate" />
+              <Breadcrumb
+                items={breadcrumbs}
+                onNavigate={(href) => void navigate(href)}
+                className="min-w-0 truncate"
+              />
+              <RefreshIndicator active={showRefresh} label="Updating" compactOnMobile />
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
@@ -598,130 +783,261 @@ export function ApplicationShell({ config }: { readonly config: WebConfig }) {
                 variant="outline"
                 size="sm"
                 onClick={openCommandPalette}
-                aria-label="Open command palette"
-                leadingIcon={<Icon name="search" size={13} />}
-                className="hidden sm:inline-flex"
+                aria-label="Search — Open command palette"
+                leadingIcon={<Icon name="search" size={14} />}
+                className="hidden h-9 justify-start rounded-[2.25rem] border-[var(--border)] bg-[var(--sidebar)] px-3 text-[var(--foreground-muted)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] sm:inline-flex lg:w-48 [&>span]:w-full"
               >
                 <span>Search</span>
-                <Kbd className="ml-1 h-4 px-1 text-[0.625rem]">{modifierKey}K</Kbd>
+                <Kbd className="ml-auto h-5 rounded-full border-[var(--border)] px-1.5 text-[0.625rem]">
+                  {modifierKey}K
+                </Kbd>
               </Button>
               <IconButton
                 aria-label="Open command palette"
                 icon={<Icon name="search" size={15} />}
                 onClick={openCommandPalette}
-                className="sm:hidden"
+                className="h-9 w-9 rounded-[2.25rem] border border-[var(--border)] bg-[var(--sidebar)] text-[var(--foreground-muted)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] sm:hidden"
               />
 
+              <div className="hidden lg:flex">
+                <ThemeSwitcher />
+              </div>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <IconButton
+                    className="h-9 w-9 rounded-[2.25rem] border border-[var(--border)] bg-[var(--sidebar)] text-[var(--foreground-muted)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] lg:hidden"
                     aria-label="Change theme"
                     icon={<Icon name={resolvedTheme === 'light' ? 'sun' : 'moon'} size={15} />}
                   />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onSelect={() => setMode('dark')}>
-                    <Icon name="moon" size={14} />
-                    <span className="flex-1">Dark</span>
-                    {mode === 'dark' ? <Icon name="check" size={13} /> : null}
+                <DropdownMenuContent
+                  align="end"
+                  className="w-40 min-w-36 rounded-[var(--radius-xxl)] p-2"
+                >
+                  <DropdownMenuItem
+                    onSelect={() => setMode('system')}
+                    className="gap-2.5 rounded-[var(--radius-xl)] px-3 py-2"
+                  >
+                    <Icon name="themeAuto" size={16} />
+                    <span className="flex-1">Auto</span>
+                    {mode === 'system' ? <Icon name="check" size={15} /> : null}
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => setMode('light')}>
-                    <Icon name="sun" size={14} />
+                  <DropdownMenuItem
+                    onSelect={() => setMode('light')}
+                    className="gap-2.5 rounded-[var(--radius-xl)] px-3 py-2"
+                  >
+                    <Icon name="sun" size={16} />
                     <span className="flex-1">Light</span>
-                    {mode === 'light' ? <Icon name="check" size={13} /> : null}
+                    {mode === 'light' ? <Icon name="check" size={15} /> : null}
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => setMode('system')}>
-                    <Icon name="system" size={14} />
-                    <span className="flex-1">System</span>
-                    {mode === 'system' ? <Icon name="check" size={13} /> : null}
+                  <DropdownMenuItem
+                    onSelect={() => setMode('dark')}
+                    className="gap-2.5 rounded-[var(--radius-xl)] px-3 py-2"
+                  >
+                    <Icon name="moon" size={16} />
+                    <span className="flex-1">Dark</span>
+                    {mode === 'dark' ? <Icon name="check" size={15} /> : null}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+
+              <NotificationInboxPopover config={config} />
 
               <IconButton
                 aria-label="Help and shortcuts"
                 icon={<Icon name="info" size={15} />}
                 onClick={() => void navigate('/help')}
+                className="h-9 w-9 rounded-[2.25rem] border border-[var(--border)] bg-[var(--sidebar)] text-[var(--foreground-muted)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
               />
 
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label="Account menu"
-                    className="inline-flex h-[var(--control-sm)] items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-hover)]"
+                  <Button
+                    variant={
+                      accessMode === 'authenticated' || accessMode === 'guest'
+                        ? 'outline'
+                        : 'primary'
+                    }
+                    size="sm"
+                    aria-label={`${identity?.displayName ?? (accessMode === 'guest' ? 'Guest' : 'Sign in')} — Account menu`}
+                    className={
+                      accessMode === 'authenticated' && identity
+                        ? 'size-9 min-h-0 shrink-0 justify-center rounded-full border-[var(--border)] bg-[var(--sidebar)] p-0 hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] sm:h-9 sm:w-auto sm:py-0 sm:pr-3 sm:pl-1 [&>span]:gap-0 sm:[&>span]:gap-2'
+                        : accessMode === 'guest'
+                          ? 'h-9 rounded-[2.25rem] border-[var(--border)] bg-[var(--sidebar)] px-3 hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)]'
+                          : 'h-9 rounded-[2.25rem] px-3.5'
+                    }
                   >
                     {accessMode === 'authenticated' && identity ? (
                       <>
-                        <Avatar name={identity.displayName} size="sm" />
+                        <Avatar
+                          name={identity.displayName}
+                          size="sm"
+                          src={resolvedAvatar.src}
+                          seed={resolvedAvatar.seed}
+                          palette={resolvedAvatar.palette}
+                          variant={resolvedAvatar.variant}
+                        />
                         <span className="hidden max-w-[7rem] truncate sm:inline">
                           {identity.displayName}
                         </span>
                       </>
                     ) : accessMode === 'guest' ? (
                       <>
-                        <Badge tone="warning">Guest</Badge>
+                        <span
+                          aria-hidden="true"
+                          className="size-1.5 shrink-0 rounded-full bg-[var(--warning)]"
+                        />
+                        <span className="text-xs font-medium text-[var(--warning-foreground)]">
+                          Guest
+                        </span>
                       </>
                     ) : (
                       <span>Sign in</span>
                     )}
-                  </button>
+                  </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuContent
+                  align="end"
+                  className="w-64 max-w-[calc(100vw-2rem)] rounded-[var(--radius-xxl)] p-2"
+                >
                   {accessMode === 'authenticated' && identity ? (
                     <>
-                      <div className="px-2.5 py-2">
-                        <p className="truncate text-xs font-medium text-[var(--foreground)]">
-                          {identity.displayName}
-                        </p>
-                        <p className="font-mono text-[0.6875rem] text-[var(--foreground-muted)]">
-                          {identity.provider}
-                        </p>
+                      <div className="flex items-center gap-2.5 rounded-[var(--radius-xl)] bg-[var(--sidebar)] p-3">
+                        <Avatar
+                          name={identity.displayName}
+                          size="lg"
+                          src={resolvedAvatar.src}
+                          seed={resolvedAvatar.seed}
+                          palette={resolvedAvatar.palette}
+                          variant={resolvedAvatar.variant}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-semibold text-[var(--foreground)]">
+                            {identity.displayName}
+                          </p>
+                          <p className="truncate font-mono text-[0.6875rem] text-[var(--foreground-muted)]">
+                            {identity.provider}
+                          </p>
+                        </div>
                       </div>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem onSelect={() => void navigate('/account')}>
-                        <Icon name="shield" size={14} /> Account & security
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => void navigate('/settings')}>
-                        <Icon name="settings" size={14} /> Preferences
-                      </DropdownMenuItem>
+                      <div className="mt-1.5 space-y-0.5">
+                        <DropdownMenuItem
+                          onSelect={() => void navigate('/account')}
+                          className="rounded-[var(--radius-xl)] px-3"
+                        >
+                          <Icon name="shield" size={14} /> Account & security
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onSelect={() => void navigate('/settings')}
+                          className="rounded-[var(--radius-xl)] px-3"
+                        >
+                          <Icon name="settings" size={14} /> Preferences
+                        </DropdownMenuItem>
+                      </div>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
                         destructive
+                        className="rounded-[var(--radius-xl)] px-3"
                         onSelect={() => {
                           void signOut().then(
                             () => void navigate('/auth/sign-in', { replace: true }),
                           );
                         }}
                       >
-                        <Icon name="arrowLeft" size={14} /> Sign out
+                        <Icon name="signOut" size={14} /> Sign out
                       </DropdownMenuItem>
                     </>
                   ) : accessMode === 'guest' ? (
                     <>
-                      <div className="px-2.5 py-2">
-                        <p className="text-xs font-medium text-[var(--foreground)]">Guest mode</p>
-                        <p className="mt-0.5 text-[0.6875rem] text-[var(--foreground-muted)]">
-                          Isolated locally from private workspaces.
-                        </p>
+                      <div className="relative overflow-hidden rounded-[var(--radius-xl)] bg-[var(--sidebar)] p-3">
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0"
+                          style={{
+                            backgroundImage:
+                              'radial-gradient(circle, color-mix(in srgb, var(--foreground) 18%, transparent) 1px, transparent 1px)',
+                            backgroundSize: '10px 10px',
+                            maskImage:
+                              'linear-gradient(270deg, rgb(0 0 0 / 0.9) 0%, rgb(0 0 0 / 0.45) 38%, transparent 78%)',
+                            WebkitMaskImage:
+                              'linear-gradient(270deg, rgb(0 0 0 / 0.9) 0%, rgb(0 0 0 / 0.45) 38%, transparent 78%)',
+                          }}
+                        />
+                        <div className="relative z-10">
+                          <div className="flex items-center gap-2.5">
+                            <span className="grid size-7 shrink-0 place-items-center rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] text-[var(--foreground-muted)]">
+                              <Icon name="user" size={14} />
+                            </span>
+                            <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                              <p className="truncate text-xs font-semibold text-[var(--foreground)]">
+                                Guest mode
+                              </p>
+                              <Badge
+                                tone="warning"
+                                size="compact"
+                                className="shrink-0 bg-[var(--surface)]"
+                              >
+                                Local
+                              </Badge>
+                            </div>
+                          </div>
+                          <p className="mt-2 text-[0.6875rem] leading-relaxed text-[var(--foreground-muted)]">
+                            Isolated locally from private workspaces.
+                          </p>
+                        </div>
                       </div>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem onSelect={() => void navigate('/auth/sign-in')}>
-                        <Icon name="shield" size={14} /> Sign in
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => void navigate('/settings')}>
-                        <Icon name="settings" size={14} /> Preferences
-                      </DropdownMenuItem>
+                      <div className="mt-2">
+                        <DropdownMenuItem
+                          onSelect={() => void navigate('/auth/sign-in')}
+                          className="group min-h-10 justify-between rounded-[2.25rem] bg-[var(--primary)] px-4 py-2 text-xs font-semibold text-[var(--primary-foreground)] transition-colors data-[highlighted]:bg-[var(--primary-hover)] data-[highlighted]:text-[var(--primary-foreground)]"
+                        >
+                          <span className="inline-flex items-center gap-2">
+                            <Icon name="signIn" size={14} />
+                            <span>Sign in</span>
+                          </span>
+                          <Icon
+                            name="arrowRight"
+                            size={13}
+                            className="opacity-80 motion-safe:transition-transform motion-safe:duration-[var(--duration-fast)] group-hover:translate-x-0.5 group-data-[highlighted]:translate-x-0.5"
+                          />
+                        </DropdownMenuItem>
+                      </div>
+                      <div className="mt-1">
+                        <DropdownMenuItem
+                          onSelect={() => void navigate('/settings')}
+                          className="rounded-[var(--radius-xl)] px-3"
+                        >
+                          <Icon name="settings" size={14} /> Preferences
+                        </DropdownMenuItem>
+                      </div>
                     </>
                   ) : (
                     <>
-                      <DropdownMenuItem onSelect={() => void navigate('/auth/sign-in')}>
-                        <Icon name="shield" size={14} />
-                        {isConfigured ? 'Sign in with Google' : 'Sign in / Guest mode'}
+                      <DropdownMenuItem
+                        onSelect={() => void navigate('/auth/sign-in')}
+                        className="group min-h-10 justify-between rounded-[2.25rem] bg-[var(--primary)] px-4 py-2 text-xs font-semibold text-[var(--primary-foreground)] transition-colors data-[highlighted]:bg-[var(--primary-hover)] data-[highlighted]:text-[var(--primary-foreground)]"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Icon name="signIn" size={14} />
+                          <span>
+                            {isConfigured ? 'Sign in with Google' : 'Sign in / Guest mode'}
+                          </span>
+                        </span>
+                        <Icon
+                          name="arrowRight"
+                          size={13}
+                          className="opacity-80 motion-safe:transition-transform motion-safe:duration-[var(--duration-fast)] group-hover:translate-x-0.5 group-data-[highlighted]:translate-x-0.5"
+                        />
                       </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => void navigate('/settings')}>
-                        <Icon name="settings" size={14} /> Preferences
-                      </DropdownMenuItem>
+                      <div className="mt-1">
+                        <DropdownMenuItem
+                          onSelect={() => void navigate('/settings')}
+                          className="rounded-[var(--radius-lg)] hover:rounded-[2.25rem] px-3"
+                        >
+                          <Icon name="settings" size={14} /> Preferences
+                        </DropdownMenuItem>
+                      </div>
                     </>
                   )}
                 </DropdownMenuContent>
@@ -733,13 +1049,14 @@ export function ApplicationShell({ config }: { readonly config: WebConfig }) {
             id="main-content"
             className="scrollbar-premium scrollbar-stable min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain focus:outline-none"
           >
-            <Suspense
-              fallback={
-                <div className="p-6">
-                  <LoadingState label="Loading route…" />
-                </div>
-              }
-            >
+            {!browserOnline ? (
+              <OfflineState
+                variant="banner"
+                reconnecting={apiHealth.state === 'checking'}
+                onReconnect={apiHealth.check}
+              />
+            ) : null}
+            <Suspense fallback={<RouteSkeleton variant={skeletonVariant} />}>
               <Outlet context={outletContext} />
             </Suspense>
           </main>
@@ -755,6 +1072,11 @@ export function ApplicationShell({ config }: { readonly config: WebConfig }) {
 
       <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} commands={commands} />
       <KeyboardShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <CreateWorkspaceDialog
+        open={createWorkspaceOpen}
+        onOpenChange={setCreateWorkspaceOpen}
+        config={config}
+      />
     </>
   );
 }

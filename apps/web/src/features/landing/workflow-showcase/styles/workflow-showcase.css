@@ -1,0 +1,94 @@
+/*
+ * SyncLab Animated Engineering Workflow Showcase Styles
+ * - Every structural plane/cube renders at opacity: 1 from frame 0% so hovering or
+ *   pausing on mount can NEVER leave an illustration invisible.
+ * - Gentle continuous compositor transforms sync to `data-playing="true|false"`.
+ * - Strict reduced-motion support showing crisp static compositions.
+ */
+
+.wf-surface {
+  background-color: var(--surface-dark, var(--surface));
+  color: #fafafa;
+}
+
+/* Synchronized pause/resume for every animated element inside an illustration */
+.wf-stage-svg[data-playing='false'] * {
+  animation-play-state: paused !important;
+}
+
+.wf-anim-pulse {
+  animation: wf-update 2.4s ease-in-out infinite;
+}
+.wf-anim-verify path {
+  stroke-dasharray: 36;
+  animation: wf-verified 3.5s ease-in-out infinite;
+}
+.wf-anim-queue {
+  animation: wf-partition 5s ease-in-out infinite;
+}
+.wf-anim-align-left {
+  animation: wf-left 4s ease-in-out infinite;
+}
+.wf-anim-align-right {
+  animation: wf-right 4s ease-in-out infinite;
+}
+@keyframes wf-left {
+  0%,
+  100% {
+    transform: translateX(-10px);
+  }
+  50% {
+    transform: translateX(8px);
+  }
+}
+@keyframes wf-right {
+  0%,
+  100% {
+    transform: translateX(10px);
+  }
+  50% {
+    transform: translateX(-8px);
+  }
+}
+@keyframes wf-partition {
+  0%,
+  100% {
+    transform: translateX(10px);
+  }
+  48%,
+  68% {
+    transform: translateX(-32px);
+  }
+}
+@keyframes wf-update {
+  0%,
+  100% {
+    opacity: 0.32;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes wf-verified {
+  0%,
+  10% {
+    stroke-dashoffset: 36;
+  }
+  38%,
+  86% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -36;
+  }
+}
+/* Reduced motion: clean static compositions */
+.wf-stage-svg[data-reduced-motion='true'] * {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wf-stage-svg * {
+    animation: none !important;
+  }
+}

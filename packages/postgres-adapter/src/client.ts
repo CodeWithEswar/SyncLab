@@ -43,7 +43,14 @@ export class PostgresClientManager implements DbExecutor, TransactionConnector {
       idleTimeoutMillis: config.idleTimeoutMs,
       connectionTimeoutMillis: config.connectionTimeoutMs,
       statement_timeout: config.statementTimeoutMs,
-      ...(config.ssl ? { ssl: { rejectUnauthorized: !config.allowSelfSignedForLocalTest } } : {}),
+      ...(config.ssl
+        ? {
+            ssl: {
+              rejectUnauthorized: !config.allowSelfSignedForLocalTest,
+              ...(config.sslCa ? { ca: config.sslCa } : {}),
+            },
+          }
+        : {}),
     };
 
     this.pool = new Pool(poolConfig);

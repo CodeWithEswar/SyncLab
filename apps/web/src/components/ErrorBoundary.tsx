@@ -1,5 +1,4 @@
-import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { Button, Icon, Panel, PanelBody, PanelHeader } from '@synclab/ui';
+import { Component, type ReactNode } from 'react';
 
 export interface ErrorBoundaryProps {
   readonly children: ReactNode;
@@ -11,8 +10,9 @@ interface ErrorBoundaryState {
 }
 
 /**
- * Application-level error boundary rendered with SyncLab Graphite primitives.
- * Does not expose internal stack traces to end users.
+ * Root emergency error boundary with ZERO dependency on @synclab/ui so it
+ * continues to render cleanly even if shared UI modules fail to load (STATE-014).
+ * Never exposes stack traces or internal module paths.
  */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   public override state: ErrorBoundaryState = {
@@ -20,17 +20,13 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     message: '',
   };
 
-  public static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+  public static getDerivedStateFromError(): ErrorBoundaryState {
+    const safe =
+      'An unexpected application error interrupted rendering. Try again or reload the page.';
     return {
       hasError: true,
-      message: error.message || 'An unexpected rendering error occurred.',
+      message: safe,
     };
-  }
-
-  public override componentDidCatch(error: Error, info: ErrorInfo): void {
-    // Structured client telemetry will replace this hook in a later phase.
-    void error;
-    void info;
   }
 
   private readonly handleReset = (): void => {
@@ -47,34 +43,132 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         <main
           role="alert"
           aria-live="assertive"
-          className="flex min-h-screen items-center justify-center bg-[var(--background)] p-6"
+          style={{
+            minHeight: '100vh',
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px',
+            boxSizing: 'border-box',
+            backgroundColor: 'var(--background, #111113)',
+            color: 'var(--foreground, #fafafa)',
+            fontFamily:
+              "var(--font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif)",
+          }}
         >
-          <Panel className="w-full max-w-lg">
-            <PanelHeader>
-              <span className="inline-flex items-center gap-2 text-xs font-medium tracking-[0.06em] text-[var(--danger-foreground)] uppercase">
-                <Icon name="error" size={14} />
-                Application Error
-              </span>
-            </PanelHeader>
-            <PanelBody className="space-y-4 p-6">
-              <div>
-                <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--foreground)]">
-                  Something went wrong
-                </h1>
-                <p className="mt-2 text-sm leading-relaxed text-[var(--foreground-muted)]">
-                  {this.state.message}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="primary" size="sm" onClick={this.handleReset}>
-                  Try again
-                </Button>
-                <Button variant="outline" size="sm" onClick={this.handleReload}>
-                  Reload page
-                </Button>
-              </div>
-            </PanelBody>
-          </Panel>
+          <div style={{ width: '100%', maxWidth: '440px', textAlign: 'center' }}>
+            <svg
+              width="72"
+              height="72"
+              viewBox="0 0 64 64"
+              fill="none"
+              aria-hidden="true"
+              style={{ margin: '0 auto 16px', display: 'block' }}
+            >
+              <rect
+                x="8"
+                y="18"
+                width="22"
+                height="22"
+                rx="4"
+                stroke="currentColor"
+                strokeOpacity="0.35"
+                strokeWidth="1.5"
+              />
+              <rect
+                x="34"
+                y="24"
+                width="22"
+                height="22"
+                rx="4"
+                stroke="#ef4444"
+                strokeOpacity="0.8"
+                strokeWidth="1.5"
+              />
+              <line
+                x1="28"
+                y1="30"
+                x2="36"
+                y2="34"
+                stroke="#ef4444"
+                strokeWidth="1.5"
+                strokeDasharray="3 3"
+              />
+            </svg>
+            <p
+              style={{
+                margin: '0 0 10px',
+                fontSize: '11px',
+                fontWeight: 600,
+                letterSpacing: '0.08em',
+                textTransform: 'uppercase',
+                color: 'var(--danger-foreground, #ff9999)',
+                fontFamily: 'var(--font-mono, ui-monospace, monospace)',
+              }}
+            >
+              APPLICATION_ERROR
+            </p>
+            <h1
+              style={{
+                margin: 0,
+                fontSize: '24px',
+                fontWeight: 600,
+                letterSpacing: '-0.025em',
+                lineHeight: 1.2,
+              }}
+            >
+              Something went wrong
+            </h1>
+            <p
+              style={{
+                margin: '10px 0 24px',
+                fontSize: '14px',
+                lineHeight: 1.55,
+                color: 'var(--foreground-muted, #a1a1aa)',
+              }}
+            >
+              {this.state.message}
+            </p>
+            <div
+              style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', justifyContent: 'center' }}
+            >
+              <button
+                type="button"
+                onClick={this.handleReset}
+                style={{
+                  height: '36px',
+                  padding: '0 16px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: 'var(--primary, #fafafa)',
+                  color: 'var(--primary-foreground, #171717)',
+                  fontSize: '14px',
+                  fontWeight: 500,
+                  cursor: 'pointer',
+                }}
+              >
+                Try again
+              </button>
+              <button
+                type="button"
+                onClick={this.handleReload}
+                style={{
+                  height: '36px',
+                  padding: '0 16px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border-strong, #3f3f46)',
+                  backgroundColor: 'transparent',
+                  color: 'var(--foreground, #fafafa)',
+                  fontSize: '14px',
+                  fontWeight: 500,
+                  cursor: 'pointer',
+                }}
+              >
+                Reload page
+              </button>
+            </div>
+          </div>
         </main>
       );
     }
@@ -82,3 +176,5 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     return this.props.children;
   }
 }
+
+export const RootErrorBoundary = ErrorBoundary;

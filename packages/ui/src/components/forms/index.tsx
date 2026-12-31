@@ -15,13 +15,13 @@ import { Icon } from '../../icons/index.js';
 import { cn } from '../../utils/cn.js';
 
 const controlBaseClass = [
-  'w-full min-w-0 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--background)]',
-  'px-3 text-sm text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)]',
+  'w-full min-w-0 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--background)]',
+  'px-4 text-sm text-[var(--foreground)] placeholder:text-[var(--text-subtle)]',
   'transition-colors duration-[var(--duration-fast)]',
-  'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[var(--focus-ring)]',
+  'focus-visible:border-[var(--interactive-outline)] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[var(--focus-ring)]',
   'disabled:cursor-not-allowed disabled:opacity-50',
-  'read-only:bg-[var(--surface)] read-only:text-[var(--foreground-secondary)]',
-  'aria-[invalid=true]:border-[var(--danger)]',
+  '[&[readonly]]:bg-[var(--muted)] [&[readonly]]:text-[var(--foreground-secondary)] enabled:hover:border-[var(--text-mute)] aria-busy:cursor-wait',
+  'aria-invalid:border-[var(--danger-foreground)] aria-invalid:focus-visible:outline-[var(--danger-foreground)]',
 ].join(' ');
 
 export interface FormFieldProps {
@@ -123,7 +123,11 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
       ref={ref}
       rows={rows}
       aria-invalid={invalid || props['aria-invalid']}
-      className={cn(controlBaseClass, 'min-h-[5.5rem] resize-y py-2.5 leading-relaxed', className)}
+      className={cn(
+        controlBaseClass,
+        'min-h-[5.5rem] resize-y rounded-[var(--radius-panel)] px-3.5 py-2.5 leading-relaxed',
+        className,
+      )}
       {...props}
     />
   ),
@@ -164,7 +168,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(
             type="button"
             onClick={onClear}
             aria-label="Clear search"
-            className="absolute top-1/2 right-2 -translate-y-1/2 rounded-[var(--radius-xs)] p-1 text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+            className="absolute top-1/2 right-2 grid size-6 place-items-center -translate-y-1/2 rounded-full p-1 text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
           >
             <Icon name="close" size={13} />
           </button>
@@ -194,16 +198,17 @@ export function Checkbox({ invalid, className, ...props }: CheckboxProps) {
     <CheckboxPrimitive.Root
       aria-invalid={invalid || undefined}
       className={cn(
-        'inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--background)] text-[var(--primary-foreground)]',
+        'relative after:absolute after:-inset-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[var(--radius-xs)] border border-[var(--control-border)] bg-[var(--background)] text-[var(--primary-foreground)]',
         'transition-colors duration-[var(--duration-fast)]',
-        'data-[state=checked]:border-[var(--primary)] data-[state=checked]:bg-[var(--primary)]',
+        'data-[state=checked]:border-[var(--interactive-outline)] data-[state=checked]:bg-[var(--interactive-outline)] data-[state=checked]:text-white',
         'disabled:cursor-not-allowed disabled:opacity-50',
+        'data-[state=indeterminate]:border-[var(--interactive-outline)] data-[state=indeterminate]:bg-[var(--interactive-outline)] data-[state=indeterminate]:text-white',
         invalid && 'border-[var(--danger)]',
         className,
       )}
       {...props}
     >
-      <CheckboxPrimitive.Indicator className="flex items-center justify-center">
+      <CheckboxPrimitive.Indicator className="flex items-center justify-center data-[state=indeterminate]:[&>svg]:hidden data-[state=indeterminate]:after:h-0.5 data-[state=indeterminate]:after:w-2 data-[state=indeterminate]:after:bg-current">
         <Icon name="check" size={12} strokeWidth={2.5} />
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
@@ -236,13 +241,13 @@ export function RadioGroupItem({ className, ...props }: RadioGroupItemProps) {
   return (
     <RadioGroupPrimitive.Item
       className={cn(
-        'inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--background)]',
-        'data-[state=checked]:border-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-50',
+        'relative after:absolute after:-inset-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[var(--control-border)] bg-[var(--background)]',
+        'data-[state=checked]:border-[var(--interactive-outline)] disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
       {...props}
     >
-      <RadioGroupPrimitive.Indicator className="h-2 w-2 rounded-full bg-[var(--primary)]" />
+      <RadioGroupPrimitive.Indicator className="h-2 w-2 rounded-full bg-[var(--interactive-outline)]" />
     </RadioGroupPrimitive.Item>
   );
 }
@@ -264,14 +269,14 @@ export function Switch({ className, ...props }: SwitchProps) {
   return (
     <SwitchPrimitive.Root
       className={cn(
-        'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-0.5',
+        'relative inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-full border border-[var(--control-border)] bg-[var(--surface-elevated)] p-0.5',
         'transition-colors duration-[var(--duration-fast)] data-[state=checked]:border-[var(--primary)] data-[state=checked]:bg-[var(--primary)]',
         'disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
       {...props}
     >
-      <SwitchPrimitive.Thumb className="pointer-events-none block h-3.5 w-3.5 rounded-full bg-[var(--foreground)] transition-transform duration-[var(--duration-fast)] data-[state=checked]:translate-x-4 data-[state=checked]:bg-[var(--primary-foreground)]" />
+      <SwitchPrimitive.Thumb className="pointer-events-none block size-4 rounded-full bg-[var(--foreground)] transition-transform duration-[var(--duration-fast)] data-[state=checked]:translate-x-[18px] data-[state=checked]:bg-[var(--primary-foreground)]" />
     </SwitchPrimitive.Root>
   );
 }
@@ -301,6 +306,8 @@ export interface SelectProps {
 export function Select({
   id,
   options,
+  'aria-label': ariaLabel,
+  'aria-describedby': describedBy,
   placeholder = 'Select an option',
   invalid,
   className,
@@ -313,10 +320,12 @@ export function Select({
     <SelectPrimitive.Root {...props}>
       <SelectPrimitive.Trigger
         id={triggerId}
+        aria-label={ariaLabel}
+        aria-describedby={describedBy}
         aria-invalid={invalid || undefined}
         className={cn(
           controlBaseClass,
-          'flex h-[var(--control-default)] items-center justify-between gap-2 text-left',
+          'flex h-[var(--control-default)] items-center justify-between gap-2 text-left [&>span]:truncate',
           className,
         )}
       >
@@ -328,16 +337,17 @@ export function Select({
       <SelectPrimitive.Portal>
         <SelectPrimitive.Content
           position="popper"
+          collisionPadding={12}
           sideOffset={6}
-          className="z-[var(--z-popover)] max-h-64 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] shadow-[var(--shadow-popover)]"
+          className="z-[var(--z-popover)] max-h-[min(20rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] max-w-[calc(100dvw-1.5rem)] overflow-hidden rounded-[var(--radius-menu)] border border-[var(--border)] bg-[var(--popover)] shadow-[var(--shadow-popover)]"
         >
-          <SelectPrimitive.Viewport className="p-1">
+          <SelectPrimitive.Viewport className="space-y-0.5 overscroll-contain p-1.5">
             {options.map((option) => (
               <SelectPrimitive.Item
                 key={option.value}
                 value={option.value}
                 disabled={option.disabled ?? false}
-                className="relative flex cursor-pointer items-center justify-between gap-3 rounded-[var(--radius-xs)] px-2.5 py-2 text-sm text-[var(--foreground-secondary)] outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-40 data-[highlighted]:bg-[var(--surface-hover)] data-[highlighted]:text-[var(--foreground)]"
+                className="relative flex min-h-8 [overflow-wrap:anywhere] cursor-pointer items-center justify-between gap-2.5 rounded-[var(--radius-icon-button)] px-2.5 py-1.5 text-sm text-[var(--foreground-secondary)] transition-colors duration-[var(--duration-fast)] outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-40 data-[state=checked]:text-[var(--foreground)] data-[highlighted]:bg-[var(--surface-hover)] data-[highlighted]:text-[var(--foreground)]"
               >
                 <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
                 <SelectPrimitive.ItemIndicator>
@@ -378,7 +388,7 @@ export function Slider({
       max={max}
       step={step}
       className={cn(
-        'relative flex h-5 w-full touch-none items-center select-none data-[disabled]:opacity-50',
+        'relative flex h-6 w-full touch-none items-center select-none data-[disabled]:opacity-50',
         className,
       )}
       {...props}
@@ -388,7 +398,7 @@ export function Slider({
       </SliderPrimitive.Track>
       <SliderPrimitive.Thumb
         aria-label={ariaLabel}
-        className="block h-4 w-4 rounded-full border border-[var(--border-strong)] bg-[var(--primary)] shadow-[var(--shadow-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+        className="relative after:absolute after:-inset-1 block h-4 w-4 rounded-full border border-[var(--control-border)] bg-[var(--primary)] shadow-[var(--shadow-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
       />
     </SliderPrimitive.Root>
   );

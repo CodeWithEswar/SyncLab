@@ -1,0 +1,213 @@
+/*
+ * SyncLab Docs — Scoped MDX Prose Typography System (Phase 00.01)
+ *
+ * Strictly scoped to `.docs-prose` so global application controls and
+ * interactive studio components remain completely unaffected.
+ */
+
+.docs-prose {
+  min-width: 0;
+  max-width: 100%;
+  font-family: var(--font-sans);
+  font-size: 0.96875rem; /* ~15.5px */
+  line-height: 1.72;
+  color: var(--foreground-secondary);
+  overflow-wrap: break-word;
+}
+
+:where(.docs-prose > * + *) {
+  margin-top: 1.1rem;
+}
+
+.docs-prose h1,
+.docs-prose h2,
+.docs-prose h3,
+.docs-prose h4,
+.docs-prose h5,
+.docs-prose h6 {
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  scroll-margin-top: 1.75rem;
+  text-wrap: balance;
+}
+
+.docs-prose h1 {
+  font-size: clamp(2rem, 4vw, 2.5rem);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+}
+
+.docs-prose h2 {
+  margin-top: 2.25rem;
+  padding-top: 0.25rem;
+  font-size: clamp(1.375rem, 2.6vw, 1.7rem);
+  font-weight: 700;
+  line-height: 1.24;
+  letter-spacing: -0.02em;
+}
+
+.docs-prose h3 {
+  margin-top: 1.75rem;
+  font-size: clamp(1.125rem, 2vw, 1.3125rem);
+  font-weight: 600;
+  line-height: 1.32;
+  letter-spacing: -0.015em;
+}
+
+.docs-prose h4 {
+  margin-top: 1.4rem;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.38;
+}
+
+.docs-prose h5 {
+  margin-top: 1.25rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.docs-prose h6 {
+  margin-top: 1.1rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--foreground-muted);
+}
+
+.docs-prose p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.docs-prose > p + p {
+  margin-top: 0.95rem;
+}
+
+.docs-prose strong {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.docs-prose em {
+  font-style: italic;
+}
+
+.docs-prose del {
+  color: var(--foreground-muted);
+  text-decoration: line-through;
+}
+
+.docs-prose hr {
+  margin: 2rem 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.docs-prose blockquote {
+  margin: 1.25rem 0;
+  border-left: 2px solid var(--border-strong);
+  padding: 0.25rem 0 0.25rem 1rem;
+  color: var(--foreground-muted);
+}
+
+.docs-prose blockquote strong {
+  color: var(--foreground);
+}
+
+.docs-prose ul:not(.list-none),
+.docs-prose ol:not(.list-none) {
+  margin: 0.85rem 0;
+  padding-left: 1.4rem;
+}
+
+.docs-prose ul:not(.list-none) {
+  list-style-type: disc;
+}
+
+.docs-prose ol:not(.list-none) {
+  list-style-type: decimal;
+}
+
+.docs-prose ul:not(.list-none) > li,
+.docs-prose ol:not(.list-none) > li {
+  margin-top: 0.35rem;
+  padding-left: 0.2rem;
+}
+
+.docs-prose ul:not(.list-none) > li::marker,
+.docs-prose ol:not(.list-none) > li::marker {
+  color: var(--foreground-muted);
+}
+
+.docs-prose li > ul,
+.docs-prose li > ol {
+  margin-top: 0.35rem;
+  margin-bottom: 0.35rem;
+}
+
+.docs-prose li > input[type='checkbox'] {
+  margin-right: 0.5rem;
+  vertical-align: middle;
+  accent-color: var(--interactive-outline);
+}
+
+.docs-prose details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background-color: var(--card);
+  padding: 0.75rem 1rem;
+}
+
+.docs-prose details > summary {
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.docs-prose details > summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-compact);
+}
+
+.docs-prose details[open] > summary {
+  margin-bottom: 0.65rem;
+}
+
+.docs-prose video {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background-color: var(--surface-dark);
+}
+
+.docs-prose .docs-footnotes {
+  margin-top: 2.5rem;
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+  font-size: 0.8125rem;
+  color: var(--foreground-muted);
+}
+
+.docs-prose .docs-footnotes ol {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.docs-prose sup a {
+  font-family: var(--font-mono);
+  font-size: 0.7em;
+  color: var(--interactive-foreground);
+  text-decoration: none;
+}
+
+.docs-prose sup a:hover {
+  text-decoration: underline;
+}

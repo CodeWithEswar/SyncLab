@@ -1,10 +1,28 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  // Serve the live public barrel during development. Production uses package exports.
+  resolve: {
+    alias:
+      command === 'serve'
+        ? [
+            {
+              find: /^@synclab\/ui$/,
+              replacement: fileURLToPath(
+                new URL('../../packages/ui/src/index.ts', import.meta.url),
+              ),
+            },
+          ]
+        : [],
+  },
   plugins: [tailwindcss(), react()],
   envPrefix: 'VITE_',
+  optimizeDeps: {
+    exclude: ['@synclab/ui'],
+  },
   server: {
     host: '127.0.0.1',
     port: 5173,
@@ -42,4 +60,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

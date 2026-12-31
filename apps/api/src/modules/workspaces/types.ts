@@ -3,10 +3,30 @@ import type {
   InvitationStatus,
   MembershipStatus,
   ProjectStatus,
+  WorkspaceAvatarConfig,
   WorkspaceRole,
   WorkspaceStatus,
   WorkspaceType,
 } from '@synclab/permissions';
+
+export interface InvitationSummaryRecord {
+  readonly status: InvitationStatus;
+  readonly role: AssignableRole;
+  readonly expiresAt: string;
+  readonly emailMasked: string;
+  readonly workspace: {
+    readonly id: string;
+    readonly name: string;
+    readonly slug: string;
+    readonly type: WorkspaceType;
+    readonly status: WorkspaceStatus;
+    readonly avatarConfig: WorkspaceAvatarConfig | null;
+  };
+  readonly inviter: {
+    readonly displayName: string;
+    readonly avatarUrl: string | null;
+  };
+}
 
 export interface WorkspaceRecord {
   readonly id: string;
@@ -15,16 +35,24 @@ export interface WorkspaceRecord {
   readonly description: string | null;
   readonly type: WorkspaceType;
   readonly status: WorkspaceStatus;
+  readonly avatarConfig: WorkspaceAvatarConfig | null;
   readonly createdBy: string;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly archivedAt: string | null;
 }
 
+export interface MemberPreviewRecord {
+  readonly userId: string;
+  readonly displayName: string;
+  readonly avatarUrl: string | null;
+}
+
 export interface WorkspaceSummary extends WorkspaceRecord {
   readonly role: WorkspaceRole;
   readonly projectCount: number;
   readonly memberCount: number;
+  readonly memberPreviews?: readonly MemberPreviewRecord[];
 }
 
 export interface MemberRecord {
@@ -77,8 +105,72 @@ export interface WorkspaceAuditEventRecord {
   readonly createdAt: string;
 }
 
+export interface WorkspaceSlugAvailability {
+  readonly slug: string;
+  readonly available: boolean;
+  readonly scope: 'global' | 'visible';
+}
+
+export interface ProjectSyncSummary {
+  readonly totalOperations: number | null;
+  readonly pendingOperations: number | null;
+  readonly appliedOperations: number | null;
+  readonly conflictedOperations: number | null;
+  readonly rejectedOperations: number | null;
+  readonly checkpoints: number | null;
+  readonly lastSuccessfulSyncAt: string | null;
+  readonly openConflicts: number | null;
+  readonly totalConflicts: number | null;
+}
+
+export interface ProjectResourcesSummary {
+  readonly collections: number | null;
+  readonly records: number | null;
+  readonly devices: number | null;
+  readonly activeDevices: number | null;
+  readonly scenarios: number | null;
+  readonly simulationRuns: number | null;
+  readonly failedSimulationRuns: number | null;
+  readonly consistencyRuns: number | null;
+  readonly crdtStates: number | null;
+  readonly topologyLayouts: number | null;
+  readonly networkPolicies: number | null;
+  readonly benchmarks: number | null;
+}
+
+export interface ProjectSummaryRecord {
+  readonly projectId: string;
+  readonly workspaceId: string;
+  readonly generatedAt: string;
+  readonly resources: ProjectResourcesSummary;
+  readonly sync: ProjectSyncSummary;
+  readonly auditPermission: boolean;
+  readonly recentActivityStatus: 'ok' | 'restricted' | 'unavailable';
+  readonly recentActivity: WorkspaceAuditEventRecord[];
+}
+
+export interface AuditEventQueryOptions {
+  readonly limit?: number | undefined;
+  readonly cursor?: string | undefined;
+  readonly outcome?: 'success' | 'denied' | 'failure' | undefined;
+  readonly category?: 'workspace' | 'project' | 'membership' | 'invitation' | undefined;
+  readonly resourceType?: string | undefined;
+  readonly projectId?: string | undefined;
+}
+
+export interface AuditEventPage {
+  readonly events: WorkspaceAuditEventRecord[];
+  readonly nextCursor: string | null;
+  readonly hasMore: boolean;
+}
+
 export interface GovernanceRepository {
   listWorkspacesForUser: (accessToken: string, userId: string) => Promise<WorkspaceSummary[]>;
+  checkWorkspaceSlugAvailability: (
+    accessToken: string,
+    slug: string,
+    excludeWorkspaceId?: string,
+  ) => Promise<WorkspaceSlugAvailability>;
   getWorkspaceByIdOrSlug: (
     accessToken: string,
     idOrSlug: string,
@@ -96,13 +188,18 @@ export interface GovernanceRepository {
       readonly slug: string;
       readonly description: string | null;
       readonly type: WorkspaceType;
+      readonly avatarConfig?: WorkspaceAvatarConfig | null | undefined;
       readonly requestId: string;
     },
   ) => Promise<WorkspaceSummary>;
   updateWorkspace: (
     accessToken: string,
     workspaceId: string,
-    patch: { readonly name?: string; readonly description?: string | null },
+    patch: {
+      readonly name?: string;
+      readonly description?: string | null;
+      readonly avatarConfig?: WorkspaceAvatarConfig | null;
+    },
     actorId: string,
     requestId: string,
   ) => Promise<WorkspaceRecord>;
@@ -187,9 +284,25 @@ export interface GovernanceRepository {
       readonly actorId: string;
       readonly requestId: string;
     },
-  ) => Promise<{ readonly workspaceId: string }>;
+  ) => Promise<{ readonly workspaceId: string; readonly workspaceSlug?: string | undefined }>;
+  getInvitationSummary?: (tokenHash: string) => Promise<InvitationSummaryRecord | null>;
+  declineInvitation?: (
+    accessToken: string,
+    input: {
+      readonly tokenHash: string;
+      readonly verifiedEmail: string;
+      readonly actorId: string;
+      readonly requestId: string;
+    },
+  ) => Promise<{ readonly ok: true; readonly workspaceName: string }>;
 
   listProjects: (accessToken: string, workspaceId: string) => Promise<ProjectRecord[]>;
+  checkProjectSlugAvailability: (
+    accessToken: string,
+    workspaceId: string,
+    slug: string,
+    excludeProjectId?: string,
+  ) => Promise<{ readonly slug: string; readonly available: boolean }>;
   getProjectByIdOrSlug: (
     accessToken: string,
     workspaceId: string,
@@ -229,9 +342,21 @@ export interface GovernanceRepository {
     actorId: string,
     requestId: string,
   ) => Promise<void>;
+  getProjectSummary?: (
+    accessToken: string,
+    workspaceId: string,
+    projectId: string,
+    options: { readonly includeAudit: boolean },
+  ) => Promise<ProjectSummaryRecord>;
 
   listAuditEvents: (
     accessToken: string,
     workspaceId: string,
+    options?: AuditEventQueryOptions,
   ) => Promise<WorkspaceAuditEventRecord[]>;
+  listAuditEventsPage?: (
+    accessToken: string,
+    workspaceId: string,
+    options?: AuditEventQueryOptions,
+  ) => Promise<AuditEventPage>;
 }

@@ -1,7 +1,14 @@
 import { useMemo } from 'react';
 import { stripAnsi } from '../../foundations/syntax/sanitize.js';
+import { useCopyToClipboard } from '../../hooks/useCopyToClipboard.js';
 import { Icon } from '../../icons/index.js';
 import { cn } from '../../utils/cn.js';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../overlays/index.js';
 import { Badge } from '../primitives/Badge.js';
 import { CopyCodeButton } from './CopyCodeButton.js';
 
@@ -44,26 +51,40 @@ export function TerminalBlock({
     [stderr],
   );
   const combinedOutput = [safeOutput, safeStderr].filter((v): v is string => Boolean(v)).join('\n');
+  const { copy } = useCopyToClipboard();
 
   return (
     <div
+      data-ui-code="dark"
       className={cn(
-        'min-w-0 overflow-hidden rounded-[var(--radius-lg)] border border-[var(--code-border)] bg-[var(--code-background)]',
+        'min-w-0 overflow-hidden rounded-[var(--radius-code-block)] border border-[var(--code-border)] bg-[var(--code-background)]',
         className,
       )}
     >
-      <div className="flex h-10 min-w-0 items-center justify-between gap-2 border-b border-[var(--code-border)] bg-[var(--code-header)] px-3">
+      <div className="flex h-11 min-w-0 flex-nowrap items-center justify-between gap-2 border-b border-[var(--code-border)] bg-[var(--code-header)] px-4">
         <div className="flex min-w-0 items-center gap-2">
-          <Icon name="terminal" size={14} className="text-[var(--foreground-muted)]" />
+          <Icon name="terminal" size={14} className="shrink-0 text-[var(--foreground-muted)]" />
           <span className="truncate font-mono text-xs font-medium text-[var(--foreground)]">
             {title}
           </span>
-          {illustrative ? <Badge tone="neutral">Illustrative</Badge> : null}
+          {illustrative ? (
+            <Badge tone="neutral" size="sm" className="shrink-0 whitespace-nowrap">
+              Illustrative
+            </Badge>
+          ) : null}
           {exitCode !== undefined ? (
-            <Badge tone={exitCode === 0 ? 'success' : 'danger'}>exit {exitCode}</Badge>
+            <Badge
+              tone={exitCode === 0 ? 'success' : 'danger'}
+              size="sm"
+              className="shrink-0 whitespace-nowrap"
+            >
+              exit {exitCode}
+            </Badge>
           ) : null}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+
+        {/* Desktop inline actions */}
+        <div className="hidden shrink-0 items-center gap-1.5 lg:flex">
           <CopyCodeButton
             value={safeCommand}
             label="Copy cmd"
@@ -80,6 +101,33 @@ export function TerminalBlock({
               compact
             />
           ) : null}
+        </div>
+
+        {/* Tablet & mobile overflow menu */}
+        <div className="shrink-0 lg:hidden">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label="Terminal actions"
+                className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <Icon name="more" size={16} />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-[10rem]">
+              <DropdownMenuItem onSelect={() => void copy(safeCommand)}>
+                <Icon name="copy" size={14} className="text-[var(--foreground-muted)]" />
+                <span>Copy command</span>
+              </DropdownMenuItem>
+              {combinedOutput ? (
+                <DropdownMenuItem onSelect={() => void copy(combinedOutput)}>
+                  <Icon name="copy" size={14} className="text-[var(--foreground-muted)]" />
+                  <span>Copy output</span>
+                </DropdownMenuItem>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
@@ -104,14 +152,14 @@ export function TerminalBlock({
         ) : null}
 
         {safeStderr ? (
-          <pre className="mt-2 rounded-[var(--radius-xs)] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2.5 py-2 whitespace-pre text-xs leading-relaxed text-[var(--danger-foreground)]">
+          <pre className="mt-2 rounded-[var(--radius-navigation)] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 whitespace-pre text-xs leading-relaxed text-[var(--danger-foreground)]">
             <code>{safeStderr}</code>
           </pre>
         ) : null}
       </div>
 
       {durationMs !== undefined ? (
-        <div className="flex h-7 items-center justify-between border-t border-[var(--code-border)] bg-[var(--code-footer)] px-3 font-mono text-[0.6875rem] text-[var(--code-line-number)]">
+        <div className="flex h-8 items-center justify-between border-t border-[var(--code-border)] bg-[var(--code-footer)] px-4 font-mono text-[0.6875rem] text-[var(--code-line-number)]">
           <span>UTF-8</span>
           <span className="tabular-nums">{durationMs.toFixed(1)} ms</span>
         </div>

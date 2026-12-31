@@ -1,18 +1,27 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  AssignableRole,
-  ProjectStatus,
-  WorkspaceStatus,
-  WorkspaceType,
+import {
+  getAuditActionsForCategory,
+  isDefaultWorkspaceAvatarConfig,
+  sanitizeAuditMetadata,
+  type AssignableRole,
+  type ProjectStatus,
+  type WorkspaceAvatarConfig,
+  type WorkspaceStatus,
+  type WorkspaceType,
 } from '@synclab/permissions';
 import { AppError } from '../../errors.js';
 import type {
+  AuditEventPage,
+  AuditEventQueryOptions,
   GovernanceRepository,
   InvitationRecord,
+  InvitationSummaryRecord,
   MemberRecord,
   ProjectRecord,
+  ProjectSummaryRecord,
   WorkspaceAuditEventRecord,
   WorkspaceRecord,
+  WorkspaceSlugAvailability,
   WorkspaceSummary,
 } from './types.js';
 
@@ -66,15 +75,35 @@ export class InMemoryGovernanceRepository implements GovernanceRepository {
     for (const ws of this.workspaces.values()) {
       const m = this.members.get(ws.id)?.get(userId);
       if (!m || m.status !== 'active') continue;
-      const memberCount = [...(this.members.get(ws.id)?.values() ?? [])].filter(
+      const activeMembers = [...(this.members.get(ws.id)?.values() ?? [])].filter(
         (item) => item.status === 'active',
-      ).length;
+      );
+      const memberCount = activeMembers.length;
+      const memberPreviews = activeMembers.slice(0, 4).map((item) => ({
+        userId: item.userId,
+        displayName: item.displayName,
+        avatarUrl: item.avatarUrl,
+      }));
       const projectCount = [...this.projects.values()].filter(
         (p) => p.workspaceId === ws.id,
       ).length;
-      result.push({ ...ws, role: m.role, memberCount, projectCount });
+      result.push({ ...ws, role: m.role, memberCount, memberPreviews, projectCount });
     }
     return result;
+  }
+
+  public async checkWorkspaceSlugAvailability(
+    _t: string,
+    slug: string,
+    excludeWorkspaceId?: string,
+  ): Promise<WorkspaceSlugAvailability> {
+    const normalized = slug.trim().toLowerCase();
+    for (const ws of this.workspaces.values()) {
+      if (ws.slug === normalized && ws.id !== excludeWorkspaceId) {
+        return { slug: normalized, available: false, scope: 'global' };
+      }
+    }
+    return { slug: normalized, available: true, scope: 'global' };
   }
 
   public async getWorkspaceByIdOrSlug(
@@ -105,6 +134,7 @@ export class InMemoryGovernanceRepository implements GovernanceRepository {
       readonly slug: string;
       readonly description: string | null;
       readonly type: WorkspaceType;
+      readonly avatarConfig?: WorkspaceAvatarConfig | null | undefined;
       readonly requestId: string;
     },
   ): Promise<WorkspaceSummary> {
@@ -128,6 +158,9 @@ export class InMemoryGovernanceRepository implements GovernanceRepository {
 
     const now = new Date().toISOString();
     const id = randomUUID();
+    const normalizedAvatar = isDefaultWorkspaceAvatarConfig(input.avatarConfig)
+      ? null
+      : (input.avatarConfig ?? null);
     const ws: WorkspaceRecord = {
       id,
       name: input.name,
@@ -135,6 +168,7 @@ export class InMemoryGovernanceRepository implements GovernanceRepository {
       description: input.description,
       type: input.type,
       status: 'active',
+      avatarConfig: normalizedAvatar,
       createdBy: input.actorId,
       createdAt: now,
       updatedAt: now,
@@ -168,28 +202,64 @@ export class InMemoryGovernanceRepository implements GovernanceRepository {
   public async updateWorkspace(
     _t: string,
     workspaceId: string,
-    patch: { readonly name?: string; readonly description?: string | null },
+    patch: {
+      readonly name?: string;
+      readonly description?: string | null;
+      readonly avatarConfig?: WorkspaceAvatarConfig | null;
+    },
     actorId: string,
     requestId: string,
   ): Promise<WorkspaceRecord> {
     const existing = this.workspaces.get(workspaceId);
     if (!existing) throw new AppError(404, 'WORKSPACE_NOT_FOUND', 'Workspace not found.');
+    const nextAvatar =
+      patch.avatarConfig !== undefined
+        ? isDefaultWorkspaceAvatarConfig(patch.avatarConfig)
+          ? null
+          : patch.avatarConfig
+        : existing.avatarConfig;
+    const detailsChanged =
+      (patch.name !== undefined && patch.name !== existing.name) ||
+      (patch.description !== undefined && patch.description !== existing.description);
+    const avatarChanged =
+      JSON.stringify(nextAvatar ?? null) !== JSON.stringify(existing.avatarConfig ?? null);
+
     const next: WorkspaceRecord = {
       ...existing,
       name: patch.name ?? existing.name,
       description: patch.description !== undefined ? patch.description : existing.description,
+      avatarConfig: nextAvatar,
       updatedAt: new Date().toISOString(),
     };
     this.workspaces.set(workspaceId, next);
-    this.pushAudit(
-      workspaceId,
-      actorId,
-      'workspace.updated',
-      'workspace',
-      workspaceId,
-      'success',
-      requestId,
-    );
+
+    if (detailsChanged) {
+      this.pushAudit(
+        workspaceId,
+        actorId,
+        'workspace.updated',
+        'workspace',
+        workspaceId,
+        'success',
+        requestId,
+        { name: next.name, slug: next.slug },
+      );
+    } else if (avatarChanged) {
+      const meta: Record<string, unknown> = { name: next.name, slug: next.slug };
+      if (nextAvatar?.geometry) meta['geometry'] = nextAvatar.geometry;
+      if (nextAvatar?.palette) meta['palette'] = nextAvatar.palette;
+      if (nextAvatar?.variation !== undefined) meta['variation'] = nextAvatar.variation;
+      this.pushAudit(
+        workspaceId,
+        actorId,
+        'workspace.avatar_updated',
+        'workspace',
+        workspaceId,
+        'success',
+        requestId,
+        meta,
+      );
+    }
     return next;
   }
 
@@ -463,6 +533,81 @@ export class InMemoryGovernanceRepository implements GovernanceRepository {
     return pub;
   }
 
+  public async getInvitationSummary(tokenHash: string): Promise<InvitationSummaryRecord | null> {
+    const inv = [...this.invitations.values()].find((item) => item.tokenHash === tokenHash);
+    if (!inv) return null;
+    const ws = this.workspaces.get(inv.workspaceId);
+    if (!ws) return null;
+    const [local = '', domain = ''] = inv.emailNormalized.split('@');
+    const masked =
+      local.length <= 1
+        ? `${local.slice(0, 1)}***@${domain}`
+        : `${local.slice(0, 1)}***${local.slice(-1)}@${domain}`;
+    const effectiveStatus =
+      inv.status === 'pending' && Date.parse(inv.expiresAt) <= Date.now() ? 'expired' : inv.status;
+    return {
+      status: effectiveStatus,
+      role: inv.role,
+      expiresAt: inv.expiresAt,
+      emailMasked: masked,
+      workspace: {
+        id: ws.id,
+        name: ws.name,
+        slug: ws.slug,
+        type: ws.type,
+        status: ws.status,
+        avatarConfig: ws.avatarConfig,
+      },
+      inviter: {
+        displayName: this.displayNames.get(inv.invitedBy) ?? 'SyncLab Member',
+        avatarUrl: null,
+      },
+    };
+  }
+
+  public async declineInvitation(
+    _t: string,
+    input: {
+      readonly tokenHash: string;
+      readonly verifiedEmail: string;
+      readonly actorId: string;
+      readonly requestId: string;
+    },
+  ): Promise<{ readonly ok: true; readonly workspaceName: string }> {
+    const inv = [...this.invitations.values()].find((item) => item.tokenHash === input.tokenHash);
+    if (!inv) throw new AppError(404, 'INVITATION_INVALID', 'Invitation is invalid.');
+    if (inv.status === 'revoked') {
+      throw new AppError(409, 'INVITATION_REVOKED', 'Invitation has been revoked.');
+    }
+    if (inv.status !== 'pending') {
+      throw new AppError(409, 'INVITATION_INVALID', 'Invitation is no longer active.');
+    }
+    if (Date.parse(inv.expiresAt) <= Date.now()) {
+      this.invitations.set(inv.id, { ...inv, status: 'expired' });
+      throw new AppError(410, 'INVITATION_EXPIRED', 'Invitation has expired.');
+    }
+    if (input.verifiedEmail.trim().toLowerCase() !== inv.emailNormalized) {
+      throw new AppError(
+        403,
+        'INVITATION_IDENTITY_MISMATCH',
+        'Signed-in account email does not match this invitation.',
+      );
+    }
+    const ws = this.workspaces.get(inv.workspaceId);
+    this.invitations.set(inv.id, { ...inv, status: 'declined' });
+    this.pushAudit(
+      inv.workspaceId,
+      input.actorId,
+      'invitation.declined',
+      'invitation',
+      inv.id,
+      'success',
+      input.requestId,
+      { role: inv.role },
+    );
+    return { ok: true, workspaceName: ws?.name ?? 'Workspace' };
+  }
+
   public async acceptInvitation(
     _t: string,
     input: {
@@ -471,7 +616,7 @@ export class InMemoryGovernanceRepository implements GovernanceRepository {
       readonly actorId: string;
       readonly requestId: string;
     },
-  ): Promise<{ readonly workspaceId: string }> {
+  ): Promise<{ readonly workspaceId: string; readonly workspaceSlug?: string | undefined }> {
     const inv = [...this.invitations.values()].find((item) => item.tokenHash === input.tokenHash);
     if (!inv) throw new AppError(404, 'INVITATION_INVALID', 'Invitation is invalid.');
     if (inv.status === 'revoked') {
@@ -525,11 +670,26 @@ export class InMemoryGovernanceRepository implements GovernanceRepository {
       'success',
       input.requestId,
     );
-    return { workspaceId: inv.workspaceId };
+    return { workspaceId: inv.workspaceId, workspaceSlug: ws.slug };
   }
 
   public async listProjects(_t: string, workspaceId: string): Promise<ProjectRecord[]> {
     return [...this.projects.values()].filter((p) => p.workspaceId === workspaceId);
+  }
+
+  public async checkProjectSlugAvailability(
+    _t: string,
+    workspaceId: string,
+    slug: string,
+    excludeProjectId?: string,
+  ): Promise<{ readonly slug: string; readonly available: boolean }> {
+    const normalized = slug.trim().toLowerCase();
+    for (const p of this.projects.values()) {
+      if (p.workspaceId === workspaceId && p.slug === normalized && p.id !== excludeProjectId) {
+        return { slug: normalized, available: false };
+      }
+    }
+    return { slug: normalized, available: true };
   }
 
   public async getProjectByIdOrSlug(
@@ -677,10 +837,127 @@ export class InMemoryGovernanceRepository implements GovernanceRepository {
     );
   }
 
+  public async getProjectSummary(
+    _t: string,
+    workspaceId: string,
+    projectId: string,
+    options: { readonly includeAudit: boolean },
+  ): Promise<ProjectSummaryRecord> {
+    const project = this.projects.get(projectId);
+    if (!project || project.workspaceId !== workspaceId) {
+      throw new AppError(404, 'PROJECT_NOT_FOUND', 'Project not found.');
+    }
+    const recentActivity = options.includeAudit
+      ? (
+          await this.listAuditEventsPage(_t, workspaceId, {
+            projectId,
+            limit: 6,
+          })
+        ).events
+      : [];
+    return {
+      projectId,
+      workspaceId,
+      generatedAt: new Date().toISOString(),
+      resources: {
+        collections: 0,
+        records: 0,
+        devices: 0,
+        activeDevices: 0,
+        scenarios: 0,
+        simulationRuns: 0,
+        failedSimulationRuns: 0,
+        consistencyRuns: 0,
+        crdtStates: 0,
+        topologyLayouts: 0,
+        networkPolicies: 0,
+        benchmarks: 0,
+      },
+      sync: {
+        totalOperations: 0,
+        pendingOperations: 0,
+        appliedOperations: 0,
+        conflictedOperations: 0,
+        rejectedOperations: 0,
+        checkpoints: 0,
+        lastSuccessfulSyncAt: null,
+        openConflicts: 0,
+        totalConflicts: 0,
+      },
+      auditPermission: options.includeAudit,
+      recentActivityStatus: options.includeAudit ? 'ok' : 'restricted',
+      recentActivity,
+    };
+  }
+
   public async listAuditEvents(
     _t: string,
     workspaceId: string,
+    options?: AuditEventQueryOptions,
   ): Promise<WorkspaceAuditEventRecord[]> {
-    return this.auditEvents.filter((event) => event.workspaceId === workspaceId);
+    const page = await this.listAuditEventsPage(_t, workspaceId, {
+      ...options,
+      limit: options?.limit ?? 100,
+    });
+    return page.events;
+  }
+
+  public async listAuditEventsPage(
+    _t: string,
+    workspaceId: string,
+    options: AuditEventQueryOptions = {},
+  ): Promise<AuditEventPage> {
+    const limit = Math.max(1, Math.min(100, options.limit ?? 20));
+    const categoryActions = options.category
+      ? new Set(getAuditActionsForCategory(options.category))
+      : null;
+
+    let cursorTs: number | null = null;
+    let cursorId: string | null = null;
+    if (options.cursor) {
+      const sep = options.cursor.indexOf('|');
+      if (sep <= 0) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid audit cursor.');
+      cursorTs = Date.parse(options.cursor.slice(0, sep));
+      cursorId = options.cursor.slice(sep + 1);
+      if (Number.isNaN(cursorTs) || !cursorId) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'Invalid audit cursor.');
+      }
+    }
+
+    const filtered = this.auditEvents
+      .filter((event) => {
+        if (event.workspaceId !== workspaceId) return false;
+        if (options.outcome && event.outcome !== options.outcome) return false;
+        if (options.resourceType && event.resourceType !== options.resourceType) return false;
+        if (
+          options.projectId &&
+          event.resourceId !== options.projectId &&
+          event.metadata['projectId'] !== options.projectId
+        ) {
+          return false;
+        }
+        if (categoryActions && !categoryActions.has(event.action)) return false;
+        if (cursorTs !== null && cursorId !== null) {
+          const ts = Date.parse(event.createdAt);
+          if (ts > cursorTs || (ts === cursorTs && event.id >= cursorId)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const diff = Date.parse(b.createdAt) - Date.parse(a.createdAt);
+        return diff !== 0 ? diff : b.id.localeCompare(a.id);
+      });
+
+    const hasMore = filtered.length > limit;
+    const slice = filtered.slice(0, limit).map((event) => ({
+      ...event,
+      metadata: { ...sanitizeAuditMetadata(event.metadata) },
+    }));
+    const last = slice[slice.length - 1];
+    return {
+      events: slice,
+      hasMore,
+      nextCursor: hasMore && last ? `${last.createdAt}|${last.id}` : null,
+    };
   }
 }

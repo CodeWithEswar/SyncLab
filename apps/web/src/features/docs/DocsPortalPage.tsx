@@ -1,487 +1,729 @@
-import { useMemo, useState } from 'react';
-import { observeLamport, tickLamport } from '@synclab/algorithms';
-import { REACT_HOOK_REGISTRY, REACT_SDK_VERSION } from '@synclab/react';
-import {
-  SDK_ERROR_CODES,
-  SDK_ERROR_METADATA,
-  SDK_METHOD_REGISTRY,
-  SDK_VERSION,
-} from '@synclab/sdk';
-import {
-  Alert,
-  Badge,
-  Button,
-  FieldLabel,
-  FormField,
-  Input,
-  PanelBody,
-  PanelHeader,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '@synclab/ui';
-import { ContentPanel, PageHeader, PageLayout } from '../../layouts/page-layout/PageLayout';
+import { Link } from 'react-router';
+import { SDK_VERSION } from '@synclab/sdk';
+import { CodeBlock, Icon, InlineCode, type SyncLabIconName } from '@synclab/ui';
+import { DOCS_CHANGELOG_URL, DOCS_GITHUB_REPO, getDocsNeighbors } from './docs-registry';
+import { DocsPagination } from './DocsPagination';
+import { IntroductionArchitecture } from './IntroductionArchitecture';
+import { IntroductionScenario } from './IntroductionScenario';
+import { DocsCallout } from './mdx/DocsCallout';
+import { DocsContent } from './mdx/DocsContent';
+import { DocsLinkCard } from './mdx/DocsLinkCard';
+import { docsMdxComponents } from './mdx/mdx-components';
 
-type ReplicaId = 'Device A' | 'Device B' | 'Device C';
+const {
+  table: MdxTable,
+  thead: MdxTHead,
+  tbody: MdxTBody,
+  tr: MdxTR,
+  th: MdxTH,
+  td: MdxTD,
+} = docsMdxComponents;
 
-interface LamportEventEntry {
-  readonly id: number;
-  readonly summary: string;
-  readonly formula: string;
+const PROBLEM_ROWS = [
+  {
+    problem: 'Offline connectivity',
+    approach: 'Local state persistence and durable pending operations',
+    to: '/docs/concepts/local-persistence',
+  },
+  {
+    problem: 'Duplicate requests',
+    approach: 'Idempotent operation processing within receipt retention window',
+    to: '/docs/algorithms/idempotency',
+  },
+  {
+    problem: 'Interrupted synchronization',
+    approach: 'Bounded retry backoff and recovery workflows',
+    to: '/docs/concepts/network-failures',
+  },
+  {
+    problem: 'Concurrent changes',
+    approach: 'Explicit three-way diffing and configured conflict policies',
+    to: '/docs/concepts/conflict-resolution',
+  },
+  {
+    problem: 'Inconsistent replicas',
+    approach: 'Canonical state hashing and Merkle divergence checks',
+    to: '/docs/algorithms/convergence',
+  },
+  {
+    problem: 'Uncertain operation outcomes',
+    approach: 'Operation identity tracking and receipt lookup',
+    to: '/docs/reference/error-codes',
+  },
+  {
+    problem: 'Network instability',
+    approach: 'Seeded failure simulation for loss, delay, and reordering',
+    to: '/playground',
+  },
+] as const;
+
+const LIFECYCLE_STEPS = [
+  {
+    title: 'Step 1 — Local operations',
+    body: 'A device creates or modifies a record against local storage. Where supported, the corresponding outgoing operation is committed atomically in the same transaction.',
+  },
+  {
+    title: 'Step 2 — Pending synchronization',
+    body: 'Unacknowledged mutations stay queued in the local outbox. Local commit success never implies authoritative server acknowledgement.',
+  },
+  {
+    title: 'Step 3 — Network communication',
+    body: 'When connectivity is available, the client exchanges batches with the synchronization service using typed transport adapters.',
+  },
+  {
+    title: 'Step 4 — Operation processing',
+    body: 'The server validates authorization, schemas, and request fingerprints. Duplicate operation IDs reuse recorded receipts inside the retention window.',
+  },
+  {
+    title: 'Step 5 — Reconciliation',
+    body: 'Clients pull authoritative change-log entries into a staging inbox, deduplicate by cursor, and apply conflict policies cleanly.',
+  },
+  {
+    title: 'Step 6 — Verification',
+    body: 'Developers inspect operation outcomes, compare replica manifests, and check whether replicas converge under the chosen protocol rules.',
+  },
+] as const;
+
+const CAPABILITIES = [
+  {
+    title: 'Offline-first synchronization',
+    body: 'Applications continue reading and mutating local state while disconnected, queuing outgoing operations durably.',
+  },
+  {
+    title: 'Network failure simulation',
+    body: 'Reproduce packet loss, latency, duplication, reordering, and interrupted acknowledgements using seeded deterministic streams.',
+  },
+  {
+    title: 'Conflict resolution',
+    body: 'Inspect overlapping field edits with structural three-way diffing, explicit policies, and operation-level merging where supported.',
+  },
+  {
+    title: 'Recovery and reconciliation',
+    body: 'Inspect dead-letter queues, retry budgets, stale claim recovery, and startup reconciliation after interrupted sync runs.',
+  },
+  {
+    title: 'Replica convergence',
+    body: 'Compare canonical collection digests and Merkle tree manifests to locate divergent partitions without transferring unchanged data.',
+  },
+  {
+    title: 'Developer integration',
+    body: 'Build against typed workspace packages: @synclab/sdk, @synclab/react, @synclab/algorithms, and the local CLI registry.',
+  },
+  {
+    title: 'Distributed systems education',
+    body: 'Run real BigInt Lamport clocks, Vector clocks, and PN-Counter CRDT merge playgrounds inside the Algorithm Academy.',
+  },
+] as const;
+
+const PLATFORM_GROUPS = [
+  {
+    label: 'Build',
+    links: [
+      { label: 'TypeScript SDK', to: '/sdk' },
+      { label: 'React integration', to: '/react' },
+      { label: 'Local persistence', to: '/storage' },
+      { label: 'Dataset studio', to: '/datasets' },
+    ],
+  },
+  {
+    label: 'Simulate',
+    links: [
+      { label: 'Network Playground', to: '/playground' },
+      { label: 'Virtual devices', to: '/devices' },
+      { label: 'Network conditions', to: '/network' },
+      { label: 'Chaos experiments', to: '/chaos' },
+    ],
+  },
+  {
+    label: 'Synchronize',
+    links: [
+      { label: 'Operation queues', to: '/queues' },
+      { label: 'Push sync studio', to: '/sync' },
+      { label: 'Conflict studio', to: '/conflicts' },
+      { label: 'CRDT studio', to: '/crdt' },
+    ],
+  },
+  {
+    label: 'Recover',
+    links: [
+      { label: 'Recovery studio', to: '/recovery' },
+      { label: 'Operation inspector', to: '/operations' },
+      { label: 'Mutation engine', to: '/mutations' },
+      { label: 'Protocol studio', to: '/protocol' },
+    ],
+  },
+  {
+    label: 'Verify',
+    links: [
+      { label: 'Convergence studio', to: '/convergence' },
+      { label: 'Observability', to: '/observability' },
+      { label: 'Benchmarks', to: '/benchmarks' },
+      { label: 'Time Machine', to: '/time-machine' },
+    ],
+  },
+] as const;
+
+const AUDIENCES = [
+  {
+    role: 'Application developers',
+    detail:
+      'Building interfaces that stay usable offline and synchronize independent local state safely.',
+  },
+  {
+    role: 'Backend engineers',
+    detail:
+      'Designing idempotent operation processing, retries, conflict handling, and durable checkpoints.',
+  },
+  {
+    role: 'Software architects',
+    detail:
+      'Evaluating adapter boundaries, persistence trade-offs, and eventual consistency invariants.',
+  },
+  {
+    role: 'Students and learners',
+    detail:
+      'Exploring logical clocks, vector causality, CRDT semilattices, and recovery interactively.',
+  },
+  {
+    role: 'Technical reviewers',
+    detail:
+      'Assessing SyncLab’s architecture, code quality, security isolation, and honest guarantees.',
+  },
+] as const;
+
+const WORKSPACE_PACKAGES = [
+  { pkg: '@synclab/protocol', role: 'Wire contracts and canonical JSON serialization.' },
+  {
+    pkg: '@synclab/algorithms',
+    role: 'Logical clocks, 3-way diff, CRDTs, hashing, and Merkle trees.',
+  },
+  { pkg: '@synclab/storage-contracts', role: 'Runtime-independent storage and queue interfaces.' },
+  { pkg: '@synclab/sqlite-adapter', role: 'Local SQLite storage adapter implementations.' },
+  { pkg: '@synclab/core', role: 'Core synchronization engine decoupled from frameworks.' },
+  { pkg: '@synclab/sdk', role: 'Public TypeScript client, collection definitions, and errors.' },
+  { pkg: '@synclab/react', role: 'StrictMode-safe React bindings via useSyncExternalStore.' },
+  { pkg: '@synclab/permissions', role: 'Shared RBAC role and workspace slug validators.' },
+] as const;
+
+const VERIFIED_SDK_SNIPPET = `import { z } from 'zod';
+import { createSyncClient, defineCollection } from '@synclab/sdk';
+
+const tasks = defineCollection({
+  name: 'tasks',
+  schema: z.object({ id: z.string(), title: z.string(), completed: z.boolean() }),
+  schemaVersion: 1,
+  conflictPolicy: 'three-way-merge',
+});
+
+// Supply typed storage and transport adapters for your runtime.
+const client = createSyncClient({
+  workspaceId: 'ws_example',
+  projectId: 'proj_example',
+  replicaId: 'device-a',
+  storage: localStorageAdapter,
+  transport: httpTransportAdapter,
+  collections: [tasks],
+});`;
+
+interface ExploreCard {
+  readonly title: string;
+  readonly description: string;
+  readonly to: string;
+  readonly icon: SyncLabIconName;
 }
 
-const GUARANTEES_TABLE = [
+const EXPLORE_DOCS: readonly ExploreCard[] = [
   {
-    topic: 'Network delivery',
-    guarantee: 'At-least-once delivery with durable outbox retries',
-    limitation: 'Never claims exactly-once network delivery (DOC-011).',
+    title: 'Quickstart',
+    description: 'Run your first synchronization workflow with @synclab/sdk.',
+    to: '/docs/getting-started/quickstart',
+    icon: 'rocket',
   },
   {
-    topic: 'Authoritative effects',
-    guarantee: 'Idempotent by immutable operationId + SHA-256 fingerprint',
-    limitation: 'Guaranteed within documented receipt retention window (DOC-012).',
+    title: 'Core concepts',
+    description: 'Understand offline state, sync queues, and conflict resolution.',
+    to: '/docs/concepts/synchronization',
+    icon: 'syncArrows',
   },
   {
-    topic: 'Local commit vs cloud',
-    guarantee: 'Atomic record + outbox commit in local SQLite transaction',
-    limitation: 'Local success never implies authoritative server acknowledgement (DOC-009).',
+    title: 'TypeScript SDK',
+    description: 'Explore the client API, collections, and typed error contracts.',
+    to: '/docs/sdk/typescript-sdk',
+    icon: 'package',
   },
   {
-    topic: 'CRDTs vs invariants',
-    guarantee: 'G/PN-Counter & G/OR-Set satisfy commutativity, associativity, idempotency',
-    limitation: 'Convergence does not enforce nonnegative stock or ledger balance (DOC-015).',
+    title: 'React hooks',
+    description: 'Connect verified synchronization state cleanly to React components.',
+    to: '/docs/sdk/react-hooks',
+    icon: 'code',
   },
   {
-    topic: 'Notes editing',
-    guarantee: 'Conservative field-level three-way conflict detection',
-    limitation: 'Not a real-time character-level sequence CRDT (DOC-013).',
+    title: 'Algorithm Academy',
+    description: 'Experiment with Lamport, Vector Clock, and CRDT playgrounds.',
+    to: '/docs/algorithms/lamport-clocks',
+    icon: 'workflow',
   },
   {
-    topic: 'Mobile adapters',
-    guarantee: 'Architecture blueprint documented for Credo & Focus',
-    limitation: 'Expo / native Android SQLite adapters not yet implemented.',
+    title: 'Guarantees & limits',
+    description: 'Review what SyncLab guarantees today and its explicit boundaries.',
+    to: '/docs/reliability/guarantees-and-limits',
+    icon: 'shield',
   },
-] as const;
-
-const GLOSSARY_TERMS = [
-  { term: 'Replica', def: 'Independent device installation owning local state, clock, and queue.' },
-  { term: 'Outbox', def: 'Durable local queue storing pending outgoing mutations atomically.' },
-  { term: 'Inbox', def: 'Staging store deduplicating incoming authoritative changes by sequence.' },
-  { term: 'Checkpoint', def: 'Last durably applied authoritative change-log cursor.' },
-  { term: 'Tombstone', def: 'Explicit deletion record preventing stale resurrection during sync.' },
-  { term: 'Idempotency', def: 'Repeated delivery of the same operationId yields one effect.' },
-  {
-    term: 'Lamport Clock',
-    def: 'Scalar logical clock consistent with causality; cannot detect concurrency alone.',
-  },
-  {
-    term: 'Vector Clock',
-    def: 'Per-replica counter map detecting happens-before vs concurrent events.',
-  },
-  { term: 'HLC', def: 'Hybrid Logical Clock blending physical time with logical tie-breakers.' },
-  { term: 'CRDT', def: 'Conflict-free Replicated Data Type with semilattice merge convergence.' },
-  {
-    term: 'Merkle Tree',
-    def: 'Domain-separated hash tree locating replica divergence efficiently.',
-  },
-  {
-    term: 'Generation Fencing',
-    def: 'Rejecting stale responses or abandoned worker leases after scope change.',
-  },
-] as const;
-
-const REPLICAS: readonly ReplicaId[] = ['Device A', 'Device B', 'Device C'];
+];
 
 export default function DocsPortalPage() {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [clocks, setClocks] = useState<Record<ReplicaId, bigint>>({
-    'Device A': 0n,
-    'Device B': 0n,
-    'Device C': 0n,
-  });
-  const [sender, setSender] = useState<ReplicaId>('Device A');
-  const [receiver, setReceiver] = useState<ReplicaId>('Device B');
-  const [history, setHistory] = useState<readonly LamportEventEntry[]>([]);
-
-  const handleLocalEvent = (device: ReplicaId) => {
-    const res = tickLamport(clocks[device]);
-    setClocks((prev) => ({ ...prev, [device]: res.next }));
-    setHistory((prev) =>
-      [
-        { id: prev.length + 1, summary: `${device} local event`, formula: res.formula },
-        ...prev,
-      ].slice(0, 12),
-    );
-  };
-
-  const handleSendMessage = () => {
-    if (sender === receiver) return;
-    const sendRes = tickLamport(clocks[sender]);
-    const recvRes = observeLamport(clocks[receiver], sendRes.next);
-    setClocks((prev) => ({ ...prev, [sender]: sendRes.next, [receiver]: recvRes.next }));
-    setHistory((prev) =>
-      [
-        {
-          id: prev.length + 1,
-          summary: `${sender} (${sendRes.next.toString()}) -> ${receiver} (${recvRes.next.toString()})`,
-          formula: recvRes.formula,
-        },
-        ...prev,
-      ].slice(0, 12),
-    );
-  };
-
-  const resetClocks = () => {
-    setClocks({ 'Device A': 0n, 'Device B': 0n, 'Device C': 0n });
-    setHistory([]);
-  };
-
-  const q = searchQuery.trim().toLowerCase();
-
-  const filteredMethods = useMemo(
-    () =>
-      SDK_METHOD_REGISTRY.filter(
-        (m) =>
-          !q ||
-          m.name.toLowerCase().includes(q) ||
-          m.signature.toLowerCase().includes(q) ||
-          m.description.toLowerCase().includes(q),
-      ),
-    [q],
-  );
-
-  const filteredHooks = useMemo(
-    () =>
-      REACT_HOOK_REGISTRY.filter(
-        (h) =>
-          !q ||
-          h.name.toLowerCase().includes(q) ||
-          h.signature.toLowerCase().includes(q) ||
-          h.description.toLowerCase().includes(q),
-      ),
-    [q],
-  );
-
-  const filteredGlossary = useMemo(
-    () =>
-      GLOSSARY_TERMS.filter(
-        (g) => !q || g.term.toLowerCase().includes(q) || g.def.toLowerCase().includes(q),
-      ),
-    [q],
-  );
-
-  const filteredErrors = useMemo(
-    () =>
-      SDK_ERROR_CODES.filter((code) => {
-        if (!q) return true;
-        return (
-          code.toLowerCase().includes(q) ||
-          SDK_ERROR_METADATA[code].recommendedAction.toLowerCase().includes(q)
-        );
-      }),
-    [q],
-  );
+  const { next } = getDocsNeighbors('/docs');
 
   return (
-    <PageLayout>
-      <PageHeader
-        title="SyncLab Docs & Algorithm Academy"
-        description="Understand the system. Build with confidence. Live source-derived API/hook/error references, real Lamport clock playground, guarantees, and glossary."
-        status={
-          <div className="flex flex-wrap gap-2">
-            <Badge tone="neutral">@synclab/sdk {SDK_VERSION}</Badge>
-            <Badge tone="neutral">@synclab/react {REACT_SDK_VERSION}</Badge>
+    <article className="docs-article min-w-0 max-w-full space-y-10">
+      <header className="space-y-3 border-b border-[var(--border)] pb-5">
+        <nav
+          aria-label="Breadcrumb"
+          className="flex flex-nowrap items-center gap-1.5 overflow-x-auto text-xs whitespace-nowrap text-[var(--foreground-muted)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          <span className="shrink-0">Docs</span>
+          <span aria-hidden="true" className="shrink-0">
+            /
+          </span>
+          <span className="shrink-0">Getting started</span>
+          <span aria-hidden="true" className="shrink-0">
+            /
+          </span>
+          <span className="shrink-0 font-medium text-[var(--foreground)]">Introduction</span>
+        </nav>
+
+        <h1 className="text-[clamp(2rem,4vw,2.5rem)] leading-[1.12] font-bold tracking-[-0.03em] text-[var(--foreground)]">
+          Introduction
+        </h1>
+        <p className="max-w-2xl text-[0.9375rem] leading-relaxed text-[var(--foreground-muted)] sm:text-[1.0625rem]">
+          Build, test, and understand resilient offline-first applications with SyncLab.
+        </p>
+
+        <div className="flex flex-nowrap items-center justify-between gap-2 overflow-x-auto pt-1 text-[0.8125rem] text-[var(--foreground-muted)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="flex shrink-0 items-center gap-1">
+            <Link
+              to="/docs/getting-started/quickstart"
+              className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-[var(--radius-button)] px-2.5 font-semibold whitespace-nowrap text-[var(--interactive-foreground)] transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <Icon name="rocket" size={14} />
+              <span>Quickstart</span>
+            </Link>
+            <a
+              href={DOCS_GITHUB_REPO}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-[var(--radius-button)] px-2.5 font-medium whitespace-nowrap transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <Icon name="github" size={14} />
+              <span>GitHub</span>
+            </a>
+            <a
+              href={DOCS_CHANGELOG_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-[var(--radius-button)] px-2.5 font-medium whitespace-nowrap transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <Icon name="clock" size={14} />
+              <span>Changelog</span>
+            </a>
           </div>
-        }
-      />
+        </div>
+      </header>
 
-      <Alert
-        tone="info"
-        title="Source-derived documentation portal"
-        description="All API methods, React hooks, error codes, and Lamport clock transitions below read directly from live workspace packages (@synclab/sdk, @synclab/react, @synclab/algorithms) to prevent documentation drift. Standalone Next.js/Fumadocs hosting is deferred pending online install & deployment approval."
-      />
+      <DocsContent className="space-y-10">
+        <section className="space-y-3">
+          <h2
+            id="what-is-synclab"
+            className="text-[clamp(1.375rem,2.5vw,1.625rem)] leading-tight font-bold tracking-[-0.02em] text-[var(--foreground)]"
+          >
+            What is SyncLab?
+          </h2>
+          <p className="text-[var(--foreground-secondary)]">
+            SyncLab is a developer-focused synchronization engine and interactive failure simulation
+            platform designed to help you build, test, and understand offline-first and distributed
+            applications.
+          </p>
+          <p className="text-[var(--foreground-secondary)]">
+            Rather than assuming networks are always available, SyncLab makes unreliable
+            connectivity, duplicate requests, delayed operations, and synchronization conflicts
+            explicit parts of the engineering workflow — connecting reusable TypeScript packages
+            with simulation studios and educational distributed systems experiments.
+          </p>
+        </section>
 
-      <div className="max-w-md">
-        <FormField>
-          <FieldLabel htmlFor="docs-search">
-            Search docs, APIs, hooks, errors &amp; glossary
-          </FieldLabel>
-          <Input
-            id="docs-search"
-            type="search"
-            placeholder="e.g. createSyncClient, OUTCOME_UNKNOWN, Lamport…"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-        </FormField>
-      </div>
+        <section className="space-y-4">
+          <h2
+            id="why-synclab"
+            className="text-[clamp(1.375rem,2.5vw,1.625rem)] leading-tight font-bold tracking-[-0.02em] text-[var(--foreground)]"
+          >
+            Why SyncLab?
+          </h2>
+          <p className="text-[var(--foreground-secondary)]">
+            Real applications run in environments where connectivity drops mid-request, messages
+            arrive more than once, and independent devices edit overlapping state:
+          </p>
+          <ul className="list-disc space-y-1.5 pl-5 text-[var(--foreground-secondary)]">
+            <li>Network connectivity can disappear unexpectedly during writes.</li>
+            <li>Requests may be delayed, reordered, or delivered more than once.</li>
+            <li>A server may commit an operation before the client receives confirmation.</li>
+            <li>Independent replicas can temporarily disagree while disconnected.</li>
+            <li>Recovery requires idempotent replay and reconciliation — not just reconnecting.</li>
+          </ul>
 
-      <Tabs defaultValue="academy" className="space-y-4">
-        <TabsList aria-label="Documentation Portal sections">
-          <TabsTrigger value="academy">Algorithm Academy</TabsTrigger>
-          <TabsTrigger value="api">SDK &amp; React Reference</TabsTrigger>
-          <TabsTrigger value="guarantees">Guarantees &amp; Limits</TabsTrigger>
-          <TabsTrigger value="glossary">Glossary</TabsTrigger>
-        </TabsList>
+          <blockquote className="rounded-r-[var(--radius-navigation)] border-l-2 border-[var(--interactive-outline)] bg-[var(--sidebar)] px-4 py-3 text-[0.9375rem] leading-relaxed font-medium text-[var(--foreground)]">
+            Reliable synchronization is not just about transferring data. It is about preserving
+            correctness when communication becomes unreliable.
+          </blockquote>
 
-        <TabsContent value="academy" className="space-y-4">
-          <ContentPanel>
-            <PanelHeader>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-[var(--foreground)]">
-                    Lamport Logical Clock Playground (Real @synclab/algorithms)
-                  </h2>
-                  <p className="text-xs text-[var(--foreground-muted)]">
-                    Executes real tickLamport() and observeLamport() with BigInt counters. Remember:
-                    L(A) &lt; L(B) does NOT prove A caused B.
-                  </p>
-                </div>
-                <Button variant="ghost" size="compact" onClick={resetClocks}>
-                  Reset experiment
-                </Button>
-              </div>
-            </PanelHeader>
-            <PanelBody className="space-y-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                {REPLICAS.map((dev) => (
-                  <div
-                    key={dev}
-                    className="space-y-2 rounded-md border border-[var(--border)] bg-[var(--surface)] p-4"
-                  >
-                    <div className="text-xs font-medium text-[var(--foreground)]">{dev}</div>
-                    <div className="font-mono text-2xl font-semibold text-[var(--foreground)]">
-                      {clocks[dev].toString()}
-                    </div>
-                    <Button
-                      variant="secondary"
-                      size="compact"
-                      onClick={() => handleLocalEvent(dev)}
+          <MdxTable aria-label="Engineering problems and SyncLab approaches">
+            <MdxTHead>
+              <MdxTR>
+                <MdxTH>Engineering problem</MdxTH>
+                <MdxTH>SyncLab approach</MdxTH>
+              </MdxTR>
+            </MdxTHead>
+            <MdxTBody>
+              {PROBLEM_ROWS.map((row) => (
+                <MdxTR key={row.problem}>
+                  <MdxTD className="text-xs font-medium whitespace-nowrap">
+                    <Link
+                      to={row.to}
+                      className="text-[var(--foreground)] underline decoration-[var(--border-strong)] underline-offset-4 transition-colors hover:decoration-[var(--interactive-outline)]"
                     >
-                      Local event ({dev})
-                    </Button>
-                  </div>
-                ))}
-              </div>
+                      {row.problem}
+                    </Link>
+                  </MdxTD>
+                  <MdxTD className="text-xs text-[var(--foreground-muted)]">{row.approach}</MdxTD>
+                </MdxTR>
+              ))}
+            </MdxTBody>
+          </MdxTable>
+        </section>
 
-              <div className="flex flex-wrap items-end gap-3">
-                <FormField>
-                  <FieldLabel htmlFor="lamport-sender">Sender</FieldLabel>
-                  <select
-                    id="lamport-sender"
-                    className="h-9 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--foreground)]"
-                    value={sender}
-                    onChange={(e) => setSender(e.target.value as ReplicaId)}
-                  >
-                    {REPLICAS.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
-                </FormField>
-                <FormField>
-                  <FieldLabel htmlFor="lamport-receiver">Receiver</FieldLabel>
-                  <select
-                    id="lamport-receiver"
-                    className="h-9 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--foreground)]"
-                    value={receiver}
-                    onChange={(e) => setReceiver(e.target.value as ReplicaId)}
-                  >
-                    {REPLICAS.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
-                </FormField>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={sender === receiver}
-                  onClick={handleSendMessage}
-                >
-                  Send message
-                </Button>
+        <section className="space-y-4">
+          <h2
+            id="how-it-works"
+            className="text-[clamp(1.375rem,2.5vw,1.625rem)] leading-tight font-bold tracking-[-0.02em] text-[var(--foreground)]"
+          >
+            How SyncLab works
+          </h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {LIFECYCLE_STEPS.map((item) => (
+              <div
+                key={item.title}
+                className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--card)] p-4"
+              >
+                <h3 className="text-sm font-semibold text-[var(--foreground)]">{item.title}</h3>
+                <p className="mt-1.5 text-[0.8125rem] leading-relaxed text-[var(--foreground-muted)]">
+                  {item.body}
+                </p>
               </div>
+            ))}
+          </div>
+          <IntroductionArchitecture />
+        </section>
 
-              <div className="space-y-1.5">
-                <div className="text-xs font-medium text-[var(--foreground-muted)]">
-                  Event history
-                </div>
-                {history.length === 0 ? (
-                  <p className="text-xs text-[var(--foreground-subtle)]">No events recorded.</p>
-                ) : (
-                  <ul className="space-y-1 font-mono text-xs">
-                    {history.map((e) => (
-                      <li
-                        key={e.id}
-                        className="rounded border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5"
+        <section className="space-y-4">
+          <h2
+            id="core-capabilities"
+            className="text-[clamp(1.375rem,2.5vw,1.625rem)] leading-tight font-bold tracking-[-0.02em] text-[var(--foreground)]"
+          >
+            Core capabilities
+          </h2>
+          <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2">
+            {CAPABILITIES.map((cap) => (
+              <div key={cap.title} className="space-y-1 border-t border-[var(--border)] pt-3">
+                <dt className="text-sm font-semibold text-[var(--foreground)]">{cap.title}</dt>
+                <dd className="text-[0.8125rem] leading-relaxed text-[var(--foreground-muted)]">
+                  {cap.body}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+
+        <section className="space-y-4">
+          <h2
+            id="explore-the-platform"
+            className="text-[clamp(1.375rem,2.5vw,1.625rem)] leading-tight font-bold tracking-[-0.02em] text-[var(--foreground)]"
+          >
+            Explore the platform
+          </h2>
+          <p className="text-[var(--foreground-secondary)]">
+            Public documentation runs independently of the engineering workspace. Studio links open
+            directly inside the SyncLab application shell; private multi-tenant workspaces require
+            authentication.
+          </p>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {PLATFORM_GROUPS.map((group) => (
+              <div key={group.label} className="space-y-2">
+                <h3 className="font-mono text-[0.6875rem] font-semibold tracking-[0.06em] text-[var(--foreground-subtle)] uppercase">
+                  {group.label}
+                </h3>
+                <ul className="space-y-1 text-[0.875rem]">
+                  {group.links.map((link) => (
+                    <li key={link.to}>
+                      <Link
+                        to={link.to}
+                        className="text-[var(--foreground-secondary)] underline-offset-4 transition-colors hover:text-[var(--foreground)] hover:underline"
                       >
-                        <span className="text-[var(--foreground)]">{e.summary}</span>{' '}
-                        <span className="text-[var(--foreground-muted)]">({e.formula})</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                        {link.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
               </div>
-            </PanelBody>
-          </ContentPanel>
-        </TabsContent>
+            ))}
+          </div>
+        </section>
 
-        <TabsContent value="api" className="space-y-4">
-          <ContentPanel>
-            <PanelHeader>
-              <h2 className="text-sm font-semibold text-[var(--foreground)]">
-                SDK Methods ({filteredMethods.length})
-              </h2>
-            </PanelHeader>
-            <PanelBody className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Method</TableHead>
-                    <TableHead>Signature</TableHead>
-                    <TableHead>Description</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredMethods.map((m) => (
-                    <TableRow key={m.name}>
-                      <TableCell className="font-mono text-xs">{m.name}</TableCell>
-                      <TableCell className="font-mono text-xs">{m.signature}</TableCell>
-                      <TableCell className="text-xs">{m.description}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </PanelBody>
-          </ContentPanel>
+        <section className="space-y-4">
+          <h2
+            id="who-is-it-for"
+            className="text-[clamp(1.375rem,2.5vw,1.625rem)] leading-tight font-bold tracking-[-0.02em] text-[var(--foreground)]"
+          >
+            Who is SyncLab for?
+          </h2>
+          <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2">
+            {AUDIENCES.map((aud) => (
+              <div key={aud.role} className="space-y-1 border-t border-[var(--border)] pt-3">
+                <dt className="text-sm font-semibold text-[var(--foreground)]">{aud.role}</dt>
+                <dd className="text-[0.8125rem] leading-relaxed text-[var(--foreground-muted)]">
+                  {aud.detail}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
 
-          <ContentPanel>
-            <PanelHeader>
-              <h2 className="text-sm font-semibold text-[var(--foreground)]">
-                React Hooks ({filteredHooks.length})
-              </h2>
-            </PanelHeader>
-            <PanelBody className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Hook</TableHead>
-                    <TableHead>Signature</TableHead>
-                    <TableHead>Description</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredHooks.map((h) => (
-                    <TableRow key={h.name}>
-                      <TableCell className="font-mono text-xs">{h.name}</TableCell>
-                      <TableCell className="font-mono text-xs">{h.signature}</TableCell>
-                      <TableCell className="text-xs">{h.description}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </PanelBody>
-          </ContentPanel>
+        <section className="space-y-4">
+          <h2
+            id="scenario"
+            className="text-[clamp(1.375rem,2.5vw,1.625rem)] leading-tight font-bold tracking-[-0.02em] text-[var(--foreground)]"
+          >
+            A simple synchronization scenario
+          </h2>
+          <p className="text-[var(--foreground-secondary)]">
+            Trace what happens when two independent devices modify the same record while one is
+            offline. Final outcomes depend on the configured resolution strategy — not every
+            conflict resolves automatically or by wall-clock timestamps.
+          </p>
+          <IntroductionScenario />
+          <p className="text-xs text-[var(--foreground-muted)]">
+            Continue reading:{' '}
+            <Link
+              to="/docs/concepts/synchronization"
+              className="font-medium text-[var(--foreground)] underline underline-offset-4"
+            >
+              Offline synchronization
+            </Link>{' '}
+            and{' '}
+            <Link
+              to="/docs/concepts/conflict-resolution"
+              className="font-medium text-[var(--foreground)] underline underline-offset-4"
+            >
+              Conflict resolution
+            </Link>
+            .
+          </p>
+        </section>
 
-          <ContentPanel>
-            <PanelHeader>
-              <h2 className="text-sm font-semibold text-[var(--foreground)]">
-                SDK Error Codes ({filteredErrors.length})
-              </h2>
-            </PanelHeader>
-            <PanelBody className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Code</TableHead>
-                    <TableHead>Recommended Action</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredErrors.map((code) => (
-                    <TableRow key={code}>
-                      <TableCell className="font-mono text-xs">{code}</TableCell>
-                      <TableCell className="text-xs">
-                        {SDK_ERROR_METADATA[code].recommendedAction}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </PanelBody>
-          </ContentPanel>
-        </TabsContent>
+        <section className="space-y-4">
+          <h2
+            id="build-with-synclab"
+            className="text-[clamp(1.375rem,2.5vw,1.625rem)] leading-tight font-bold tracking-[-0.02em] text-[var(--foreground)]"
+          >
+            Build with SyncLab
+          </h2>
+          <p className="text-[var(--foreground-secondary)]">
+            Core protocol logic and algorithms stay framework-independent across workspace packages.
+            Packages are currently consumed via local pnpm workspace links (no public npm release
+            yet).
+          </p>
+          <MdxTable aria-label="SyncLab workspace packages">
+            <MdxTHead>
+              <MdxTR>
+                <MdxTH>Package</MdxTH>
+                <MdxTH>Responsibility</MdxTH>
+              </MdxTR>
+            </MdxTHead>
+            <MdxTBody>
+              {WORKSPACE_PACKAGES.map((item) => (
+                <MdxTR key={item.pkg}>
+                  <MdxTD className="font-mono text-xs font-medium whitespace-nowrap">
+                    {item.pkg}
+                  </MdxTD>
+                  <MdxTD className="text-xs text-[var(--foreground-muted)]">{item.role}</MdxTD>
+                </MdxTR>
+              ))}
+            </MdxTBody>
+          </MdxTable>
+          <CodeBlock
+            code={VERIFIED_SDK_SNIPPET}
+            language="typescript"
+            filename="sync-client.ts"
+            showLineNumbers
+            allowWrapToggle
+            allowExpand
+            collapseAfterLines={14}
+          />
+        </section>
 
-        <TabsContent value="guarantees" className="space-y-4">
-          <ContentPanel>
-            <PanelHeader>
-              <h2 className="text-sm font-semibold text-[var(--foreground)]">
-                Synchronization Guarantees &amp; Explicit Limitations
-              </h2>
-            </PanelHeader>
-            <PanelBody className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Topic</TableHead>
-                    <TableHead>Guarantee</TableHead>
-                    <TableHead>Limitation</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {GUARANTEES_TABLE.map((row) => (
-                    <TableRow key={row.topic}>
-                      <TableCell className="text-xs font-medium">{row.topic}</TableCell>
-                      <TableCell className="text-xs">{row.guarantee}</TableCell>
-                      <TableCell className="text-xs text-[var(--foreground-muted)]">
-                        {row.limitation}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </PanelBody>
-          </ContentPanel>
-        </TabsContent>
+        <section className="space-y-4">
+          <h2
+            id="guarantees-and-limitations"
+            className="text-[clamp(1.375rem,2.5vw,1.625rem)] leading-tight font-bold tracking-[-0.02em] text-[var(--foreground)]"
+          >
+            Guarantees and limitations
+          </h2>
+          <p className="text-[var(--foreground-secondary)]">
+            Distributed synchronization always involves explicit assumptions and trade-offs. SyncLab
+            distinguishes between three separate concepts:
+          </p>
+          <ul className="list-disc space-y-1.5 pl-5 text-[var(--foreground-secondary)]">
+            <li>
+              <strong className="font-semibold text-[var(--foreground)]">
+                Exactly-once network delivery:
+              </strong>{' '}
+              Not achievable over unreliable networks and never claimed by SyncLab.
+            </li>
+            <li>
+              <strong className="font-semibold text-[var(--foreground)]">
+                Idempotent processing:
+              </strong>{' '}
+              Repeated deliveries sharing an immutable operation ID and matching SHA-256 fingerprint
+              yield one authoritative effect inside the receipt retention window.
+            </li>
+            <li>
+              <strong className="font-semibold text-[var(--foreground)]">
+                Effectively-once application effects:
+              </strong>{' '}
+              Holds only under documented transactional, retention, and conflict-policy assumptions.
+            </li>
+          </ul>
+          <DocsCallout type="important" title="Explicit boundaries">
+            <p>
+              Lamport timestamps do not prove causality in both directions, offline replicas are not
+              immediately consistent during partitions, and CRDT convergence does not enforce
+              nonnegative inventory or financial ledger balances.
+            </p>
+          </DocsCallout>
+          <p className="text-xs">
+            <Link
+              to="/docs/reliability/guarantees-and-limits"
+              className="font-medium text-[var(--foreground)] underline underline-offset-4"
+            >
+              Read the full Guarantees &amp; limits matrix →
+            </Link>
+          </p>
+        </section>
 
-        <TabsContent value="glossary" className="space-y-4">
-          <ContentPanel>
-            <PanelHeader>
-              <h2 className="text-sm font-semibold text-[var(--foreground)]">
-                Distributed Systems Glossary ({filteredGlossary.length})
-              </h2>
-            </PanelHeader>
-            <PanelBody className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Term</TableHead>
-                    <TableHead>Definition</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredGlossary.map((g) => (
-                    <TableRow key={g.term}>
-                      <TableCell className="font-mono text-xs font-medium">{g.term}</TableCell>
-                      <TableCell className="text-xs">{g.def}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </PanelBody>
-          </ContentPanel>
-        </TabsContent>
-      </Tabs>
-    </PageLayout>
+        <section className="space-y-3">
+          <h2
+            id="security-and-isolation"
+            className="text-[clamp(1.375rem,2.5vw,1.625rem)] leading-tight font-bold tracking-[-0.02em] text-[var(--foreground)]"
+          >
+            Security and isolation
+          </h2>
+          <p className="text-[var(--foreground-secondary)]">
+            Multi-tenant workspace access is enforced server-side via authenticated sessions,
+            role-based access control, strict input validation, and PostgreSQL Row Level Security
+            (RLS). Frontend route guards improve navigation UX and never substitute for backend
+            authorization.
+          </p>
+          <p className="text-[var(--foreground-secondary)]">
+            Public documentation routes never load private workspace data, SQLite workers, or
+            authenticated Realtime subscriptions. Service-role credentials remain strictly
+            server-side.
+          </p>
+          <p className="text-xs">
+            <Link
+              to="/docs/security/guarantees"
+              className="font-medium text-[var(--foreground)] underline underline-offset-4"
+            >
+              Explore Security &amp; isolation →
+            </Link>
+          </p>
+        </section>
+
+        <section className="space-y-3">
+          <h2
+            id="project-status"
+            className="text-[clamp(1.375rem,2.5vw,1.625rem)] leading-tight font-bold tracking-[-0.02em] text-[var(--foreground)]"
+          >
+            Project status
+          </h2>
+          <DocsCallout type="note" title="Local prerelease">
+            <p>
+              SyncLab (<InlineCode>{SDK_VERSION}</InlineCode>) is currently a local prerelease under
+              active development. APIs and experimental studios may evolve between releases. Consult
+              the{' '}
+              <Link
+                to="/docs/resources/changelog"
+                className="font-medium text-[var(--foreground)] underline underline-offset-4"
+              >
+                changelog
+              </Link>{' '}
+              and documented limitations before integrating SyncLab into critical workloads.
+            </p>
+          </DocsCallout>
+        </section>
+
+        <section className="space-y-4">
+          <h2
+            id="explore-documentation"
+            className="text-[clamp(1.375rem,2.5vw,1.625rem)] leading-tight font-bold tracking-[-0.02em] text-[var(--foreground)]"
+          >
+            Explore the documentation
+          </h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {EXPLORE_DOCS.map((card) => (
+              <DocsLinkCard
+                key={card.to}
+                title={card.title}
+                description={card.description}
+                href={card.to}
+                icon={card.icon}
+              />
+            ))}
+          </div>
+        </section>
+
+        <section className="space-y-3">
+          <h2
+            id="next-steps"
+            className="text-[clamp(1.375rem,2.5vw,1.625rem)] leading-tight font-bold tracking-[-0.02em] text-[var(--foreground)]"
+          >
+            Next steps
+          </h2>
+          <p className="text-[var(--foreground-secondary)]">
+            Start with the{' '}
+            <Link
+              to="/docs/getting-started/quickstart"
+              className="font-medium text-[var(--foreground)] underline underline-offset-4"
+            >
+              Quickstart
+            </Link>{' '}
+            to wire up your first synchronization workflow, explore{' '}
+            <Link
+              to="/docs/concepts/synchronization"
+              className="font-medium text-[var(--foreground)] underline underline-offset-4"
+            >
+              Core concepts
+            </Link>{' '}
+            for the underlying protocol, or jump into the{' '}
+            <Link
+              to="/docs/algorithms/lamport-clocks"
+              className="font-medium text-[var(--foreground)] underline underline-offset-4"
+            >
+              Algorithm Academy
+            </Link>
+            .
+          </p>
+        </section>
+      </DocsContent>
+
+      <DocsPagination prev={null} next={next} />
+    </article>
   );
 }

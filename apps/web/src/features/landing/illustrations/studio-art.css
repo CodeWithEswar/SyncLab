@@ -1,0 +1,208 @@
+.sl-art {
+  --cycle: 4.8s cubic-bezier(0.42, 0, 0.22, 1) infinite;
+}
+
+.sl-write {
+  opacity: 0;
+  animation: sl-write 4.8s linear infinite;
+}
+.sl-commit {
+  stroke-dasharray: 18 82;
+  animation: sl-commit 1.6s ease-out infinite;
+}
+.sl-receipt-back {
+  animation: sl-receipt-back var(--cycle);
+}
+.sl-receipt-mid {
+  animation: sl-receipt-mid var(--cycle);
+}
+.sl-checkmark {
+  animation: sl-check var(--cycle);
+}
+.sl-checkmark path {
+  stroke-dasharray: 32;
+  animation: sl-draw var(--cycle);
+}
+.sl-remove,
+.sl-add {
+  transform-box: fill-box;
+  animation: sl-field var(--cycle);
+}
+.sl-add {
+  animation-delay: 1.35s;
+}
+.sl-revision {
+  animation: sl-revision var(--cycle);
+}
+.sl-block {
+  animation: sl-block var(--cycle);
+}
+.sl-signal {
+  animation: sl-signal var(--cycle);
+}
+.sl-hand {
+  animation: sl-rewind var(--cycle);
+}
+.sl-hour {
+  animation: sl-hour 28.8s linear infinite;
+}
+.sl-art[data-running='false'] * {
+  animation-play-state: paused;
+}
+
+/* A new write arrives every third of a cycle. The rim lights up on commit. */
+@keyframes sl-write {
+  0% {
+    opacity: 0;
+    transform: translateX(-20px) scale(0.86);
+  }
+  5% {
+    opacity: 1;
+  }
+  25% {
+    opacity: 1;
+    transform: translateX(90px);
+  }
+  34%,
+  100% {
+    opacity: 0;
+    transform: translateX(172px) scale(0.48);
+  }
+}
+@keyframes sl-commit {
+  from {
+    stroke-dashoffset: 18;
+    opacity: 0;
+  }
+  28% {
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: -86;
+    opacity: 0;
+  }
+}
+@keyframes sl-receipt-back {
+  0%,
+  12%,
+  100% {
+    transform: translateX(-100px) rotate(-12deg);
+  }
+  43%,
+  76% {
+    transform: translateX(0) rotate(4deg);
+  }
+}
+@keyframes sl-receipt-mid {
+  0%,
+  18%,
+  100% {
+    transform: translateX(-52px) rotate(-5deg);
+  }
+  47%,
+  80% {
+    transform: translateX(0) rotate(4deg);
+  }
+}
+@keyframes sl-check {
+  0%,
+  38%,
+  99%,
+  100% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  51%,
+  82% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes sl-draw {
+  0%,
+  47% {
+    stroke-dashoffset: 32;
+  }
+  64%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes sl-field {
+  0%,
+  55%,
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  23%,
+  28% {
+    transform: scaleX(0.12);
+    opacity: 0.32;
+  }
+}
+@keyframes sl-revision {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  52%,
+  68% {
+    transform: translateX(24px);
+  }
+}
+@keyframes sl-block {
+  0%,
+  12%,
+  100% {
+    transform: translateX(72px) rotate(12deg);
+  }
+  46%,
+  77% {
+    transform: translateX(0) rotate(0);
+  }
+}
+@keyframes sl-signal {
+  0%,
+  20%,
+  90%,
+  100% {
+    opacity: 1;
+  }
+  38%,
+  58% {
+    opacity: 0.16;
+  }
+}
+@keyframes sl-rewind {
+  0%,
+  12% {
+    transform: rotate(71deg);
+  }
+  75%,
+  100% {
+    transform: rotate(-649deg);
+  }
+}
+@keyframes sl-hour {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sl-art *,
+  .sl-checkmark path {
+    animation: none;
+  }
+  .sl-receipt-back {
+    transform: translateX(-100px) rotate(-12deg);
+  }
+  .sl-receipt-mid {
+    transform: translateX(-52px) rotate(-5deg);
+  }
+  .sl-write:first-child {
+    opacity: 1;
+    transform: translateX(40px);
+  }
+}

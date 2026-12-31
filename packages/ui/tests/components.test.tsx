@@ -1,9 +1,13 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ALL_SYNC_STATES,
+  Badge,
+  DataTable,
+  Select,
+  ThemeSwitcher,
   Button,
   CopyableValue,
   Dialog,
@@ -244,6 +248,88 @@ describe('@synclab/ui component suite', () => {
 
     render(<JsonPreview value={circular} />);
     expect(screen.getByText(/\[Circular\]/)).toBeInTheDocument();
+  });
+
+  it('shares fully rounded engineering badges across text and sync states', () => {
+    render(
+      <div>
+        <Badge size="compact" tone="warning" icon="clock">
+          Pending upload
+        </Badge>
+        <Badge>Default medium</Badge>
+        <Badge size="lg">Large</Badge>
+        <Badge pill tone="success">
+          Announcement
+        </Badge>
+        <StatusIndicator state="failed" />
+      </div>,
+    );
+    const badge = screen.getByText('Pending upload');
+    expect(badge).toHaveAttribute('data-tone', 'warning');
+    expect(badge).toHaveClass('rounded-[var(--radius-badge)]');
+    expect(screen.getByText('Default medium')).toHaveClass('rounded-[var(--radius-badge)]');
+    expect(screen.getByText('Large')).toHaveClass('rounded-[var(--radius-badge)]');
+    expect(screen.getByText('Announcement')).toHaveClass('rounded-full');
+    expect(screen.getByText('Failed').closest('[data-ui=badge]')).toHaveAttribute(
+      'data-tone',
+      'danger',
+    );
+  });
+
+  it('keeps a select label and field help on its focusable trigger', () => {
+    render(
+      <div>
+        <p id="desc">A local fixture</p>
+        <Select
+          aria-label="Storage mode"
+          aria-describedby="desc"
+          options={[{ value: 'local', label: 'Local' }]}
+        />
+      </div>,
+    );
+    expect(screen.getByRole('combobox', { name: 'Storage mode' })).toHaveAccessibleDescription(
+      'A local fixture',
+    );
+  });
+
+  it('updates a theme switcher by keyboard and handles changes from other tabs', async () => {
+    const user = userEvent.setup();
+    render(
+      <ThemeProvider defaultMode="dark">
+        <ThemeSwitcher />
+      </ThemeProvider>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Color theme: Dark' });
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    const lightItem = await screen.findByRole('menuitem', { name: 'Light' });
+    await user.click(lightItem);
+    expect(document.documentElement.dataset['theme']).toBe('light');
+    expect(screen.getByRole('button', { name: 'Color theme: Light' })).toBeInTheDocument();
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'synclab-theme', newValue: 'dark' }));
+    });
+    expect(document.documentElement.dataset['theme']).toBe('dark');
+    expect(screen.getByRole('button', { name: 'Color theme: Dark' })).toBeInTheDocument();
+  });
+
+  it('sorts and filters local data across pages', async () => {
+    const user = userEvent.setup();
+    render(
+      <DataTable
+        caption="Replicas"
+        pageSize={1}
+        rows={['beta', 'alpha']}
+        columns={[{ label: 'Name', value: (item) => item }]}
+        getKey={(item) => item}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Name' }));
+    expect(screen.getByText('alpha')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText('beta')).toBeVisible();
+    await user.type(screen.getByRole('searchbox'), 'missing');
+    expect(screen.getByText('No matches')).toBeVisible();
   });
 
   it('passes axe-core checks on representative controls and feedback', async () => {

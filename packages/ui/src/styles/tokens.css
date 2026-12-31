@@ -1,139 +1,265 @@
 /*
- * SyncLab Graphite Design System — Semantic CSS Custom Properties
+ * SyncLab Design System — Semantic CSS Custom Properties (Phase 40-R8)
  *
- * Dark mode is the default theme. Light mode preserves identical semantic token names.
- * Contrast checked against WCAG 2.2 AA (>= 4.5:1 for normal text on primary surfaces).
+ * Dark theme: Neutral black & zinc surfaces with selective functional blue outlines.
+ * Light theme: Expo-inspired white canvas & ice-blue hero wash with blue focus/outline states.
+ * Normal text contrast checked against WCAG 2.2 AA (>= 4.5:1 on primary surfaces).
  */
 
 :root,
-[data-theme='dark'] {
+[data-theme='dark'],
+[data-ui-code='dark'] {
   color-scheme: dark;
 
-  /* Core Graphite surfaces */
+  /* Core zinc & black surface hierarchy */
   --background: #09090b;
-  --sidebar: #111113;
+  --sidebar: #0c0c0e;
+  --canvas-soft: #0c0c0e;
+  --canvas-blue-wash: #172554;
+  --surface-base: #09090b;
   --surface: #18181b;
+  --surface-raised: #18181b;
   --surface-elevated: #27272a;
-  --surface-hover: #202024;
+  --surface-hover: #202023;
   --border: #27272a;
   --border-strong: #3f3f46;
 
-  /* Typography & ink */
+  /* Typography & ink (WCAG AA compliant for normal text) */
   --foreground: #fafafa;
   --foreground-secondary: #d4d4d8;
   --foreground-muted: #a1a1aa;
-  /* Tuned to #8f8f99 (~5.8:1 on #09090b, ~4.9:1 on #18181b) for AA compliance on labels */
-  --foreground-subtle: #8f8f99;
+  --foreground-subtle: #94949e;
+  --text-primary: #fafafa;
+  --text-secondary: #a1a1aa;
+  --text-subtle: #71717a;
+  --text-mute: #71717a;
 
   /* Primary interactive ink */
   --primary: #fafafa;
   --primary-hover: #e4e4e7;
   --primary-foreground: #09090b;
 
+  /* Functional blue interaction & focus system */
+  --ring: #60a5fa;
+  --interactive-outline: #3b82f6;
+  --interactive-foreground: #93c5fd;
+  --selected-background: #172554;
+
   /* Semantic state colors */
-  --success: #22c55e;
+  --success: #4ade80;
+  --success-soft: #052e16;
   --success-foreground: #4ade80;
-  --success-bg: rgb(34 197 94 / 0.1);
-  --success-border: rgb(34 197 94 / 0.28);
+  --success-bg: #052e16;
+  --success-border: #166534;
 
-  --warning: #f59e0b;
+  --warning: #fbbf24;
+  --warning-soft: #29200e;
   --warning-foreground: #fbbf24;
-  --warning-bg: rgb(245 158 11 / 0.1);
-  --warning-border: rgb(245 158 11 / 0.28);
+  --warning-bg: #29200e;
+  --warning-border: #854d0e;
 
-  --danger: #ef4444;
+  --danger: #f87171;
+  --destructive-soft: #2a1215;
   --danger-foreground: #f87171;
-  --danger-bg: rgb(239 68 68 / 0.1);
-  --danger-border: rgb(239 68 68 / 0.3);
+  --danger-bg: #2a1215;
+  --danger-border: #7f1d1d;
 
-  --information: #60a5fa;
+  --info: #93c5fd;
+  --info-soft: #172554;
+  --information: #3b82f6;
   --information-foreground: #93c5fd;
-  --information-bg: rgb(96 165 250 / 0.1);
-  --information-border: rgb(96 165 250 / 0.28);
+  --information-bg: #172554;
+  --information-border: #1e40af;
 
   --neutral: #a1a1aa;
   --neutral-foreground: #d4d4d8;
-  --neutral-bg: rgb(161 161 170 / 0.1);
-  --neutral-border: rgb(161 161 170 / 0.24);
+  --neutral-bg: #18181b;
+  --neutral-border: #3f3f46;
 
   /* Accent for conflict/divergence distinction without neon overload */
   --conflict: #fb923c;
   --conflict-foreground: #fdba74;
-  --conflict-bg: rgb(251 146 60 / 0.1);
-  --conflict-border: rgb(251 146 60 / 0.3);
+  --conflict-bg: #29180b;
+  --conflict-border: #9a3412;
 
   /* Focus ring & elevation */
-  --focus-ring: #f4f4f5;
-  --overlay-scrim: rgb(9 9 11 / 0.72);
-  --shadow-subtle: 0 1px 2px rgb(0 0 0 / 0.4);
-  --shadow-popover: 0 10px 30px rgb(0 0 0 / 0.55);
+  --text-link: #93c5fd;
+  --text-link-secondary: #d4d4d8;
+  --muted: #18181b;
+  --control-border: #3f3f46;
+  --danger-solid: #dc2626;
+  --focus-ring: #60a5fa;
+  --overlay-scrim: rgb(0 0 0 / 0.72);
+  --shadow-subtle: 0 1px 2px rgb(0 0 0 / 0.5);
+  --shadow-card: 0 3px 6px rgb(0 0 0 / 0.36), 0 2px 4px rgb(0 0 0 / 0.28);
+  --shadow-popover: 0 10px 28px rgb(0 0 0 / 0.5);
 }
 
-[data-theme='light'] {
+[data-theme='light'],
+[data-ui-code='light'] {
   color-scheme: light;
 
-  --background: #fafafa;
-  --sidebar: #f4f4f5;
+  /* Official Expo-inspired white canvas & hairline surface hierarchy */
+  --background: #ffffff;
+  --sidebar: #f8f9fa;
+  --canvas-soft: #f8f9fa;
+  --canvas-blue-wash: #eef2f7;
+  --surface-base: #ffffff;
   --surface: #ffffff;
-  --surface-elevated: #e4e4e7;
-  --surface-hover: #f4f4f5;
-  --border: #e4e4e7;
-  --border-strong: #d4d4d8;
+  --surface-raised: #ffffff;
+  --surface-elevated: #f8f9fa;
+  --surface-hover: #f1f3f5;
+  --border: #e5e7eb;
+  --border-strong: #d1d5db;
 
-  --foreground: #09090b;
-  --foreground-secondary: #27272a;
-  --foreground-muted: #52525b;
-  /* ~5.6:1 on #fafafa / #ffffff */
-  --foreground-subtle: #62626c;
+  /* One-ink hierarchy (WCAG AA >= 4.5:1 on white) */
+  --foreground: #1c2024;
+  --foreground-secondary: #1c2024;
+  --foreground-muted: #60646c;
+  --foreground-subtle: #60646c;
+  --text-primary: #1c2024;
+  --text-secondary: #60646c;
+  --text-subtle: #60646c;
+  --text-mute: #8b8d98;
 
-  --primary: #09090b;
-  --primary-hover: #27272a;
-  --primary-foreground: #fafafa;
+  /* Single near-black primary ink; inline links default to ink */
+  --primary: #1c2024;
+  --primary-hover: #2d3238;
+  --primary-foreground: #ffffff;
+  --text-link: #1c2024;
+  --text-link-secondary: #60646c;
 
-  --success: #16a34a;
+  /* Functional blue interaction & focus system (light-mode accessible contrast) */
+  --ring: #2563eb;
+  --interactive-outline: #2563eb;
+  --interactive-foreground: #1d4ed8;
+  --selected-background: #eff6ff;
+
+  /* Hero-only ice-blue atmospheric wash (never used outside hero) */
+  --gradient-sky-light: #eef2f7;
+  --gradient-sky-mid: #d7e3f0;
+
+  /* Polarity-flipped dark card & code surface */
+  --surface-dark: #18181b;
+  --surface-dark-elevated: #27272a;
+
+  --success: #30a46c;
+  --success-soft: #d6f0e0;
   --success-foreground: #166534;
-  --success-bg: rgb(22 163 74 / 0.08);
-  --success-border: rgb(22 163 74 / 0.28);
+  --success-bg: #f0fdf4;
+  --success-border: #bbf7d0;
 
-  --warning: #d97706;
-  --warning-foreground: #92400e;
-  --warning-bg: rgb(217 119 6 / 0.08);
-  --warning-border: rgb(217 119 6 / 0.28);
+  --warning: #f76b15;
+  --warning-soft: #ffe8d6;
+  --warning-foreground: #9a3f07;
+  --warning-bg: #fff7ed;
+  --warning-border: #fed7aa;
 
-  --danger: #dc2626;
-  --danger-foreground: #991b1b;
-  --danger-bg: rgb(220 38 38 / 0.08);
-  --danger-border: rgb(220 38 38 / 0.28);
+  --danger: #e5484d;
+  --destructive-soft: #fce8e8;
+  --danger-foreground: #b91c1c;
+  --danger-bg: #fef2f2;
+  --danger-border: #fecaca;
 
+  --info: #1d4ed8;
+  --info-soft: #eff6ff;
   --information: #2563eb;
-  --information-foreground: #1e40af;
-  --information-bg: rgb(37 99 235 / 0.08);
-  --information-border: rgb(37 99 235 / 0.26);
+  --information-foreground: #1d4ed8;
+  --information-bg: #eff6ff;
+  --information-border: #bfdbfe;
 
-  --neutral: #52525b;
+  --neutral: #60646c;
   --neutral-foreground: #3f3f46;
-  --neutral-bg: rgb(82 82 91 / 0.08);
-  --neutral-border: rgb(82 82 91 / 0.2);
+  --neutral-bg: #f8f9fa;
+  --neutral-border: #e5e7eb;
 
-  --conflict: #ea580c;
-  --conflict-foreground: #9a3412;
-  --conflict-bg: rgb(234 88 12 / 0.08);
-  --conflict-border: rgb(234 88 12 / 0.28);
+  --conflict: #8145b5;
+  --conflict-foreground: #6b21a8;
+  --conflict-bg: #faf5ff;
+  --conflict-border: #e9d5ff;
 
-  --focus-ring: #18181b;
-  --overlay-scrim: rgb(9 9 11 / 0.4);
-  --shadow-subtle: 0 1px 2px rgb(0 0 0 / 0.06);
-  --shadow-popover: 0 12px 32px rgb(0 0 0 / 0.14);
+  --muted: #f8f9fa;
+  --control-border: #80848c;
+  --danger-solid: #dc2626;
+  --focus-ring: #2563eb;
+  --overlay-scrim: rgb(9 9 11 / 0.44);
+  --shadow-subtle: 0 2px 4px rgb(0 0 0 / 0.05);
+  --shadow-card: 0 3px 6px rgb(0 0 0 / 0.08), 0 2px 4px rgb(0 0 0 / 0.07);
+  --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.09);
 }
 
+:root,
+[data-theme],
+[data-ui-code] {
+  --radius: var(--radius-md);
+  --space-unit: 0.25rem;
+  --destructive-foreground: #ffffff;
+  --duration-standard: var(--duration-normal);
+  --duration-overlay: var(--duration-medium);
+  --duration-complex: var(--duration-slow);
+  --card: var(--surface);
+  --card-foreground: var(--foreground);
+  --popover: var(--surface);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--surface-elevated);
+  --secondary-foreground: var(--foreground);
+  --muted-foreground: var(--foreground-muted);
+  --accent: var(--surface-hover);
+  --accent-foreground: var(--foreground);
+  --input: var(--border);
+  --ring: var(--focus-ring);
+  --link: var(--text-link);
+  --selected: var(--surface-elevated);
+  --selected-foreground: var(--foreground);
+  --disabled: var(--muted);
+  --disabled-foreground: var(--foreground-muted);
+  --active: var(--border);
+  --hover: var(--surface-hover);
+  --focus: var(--focus-ring);
+  --overlay: var(--overlay-scrim);
+  --sidebar-foreground: var(--foreground-secondary);
+  --sidebar-accent: var(--surface);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --chart-1: var(--information-foreground);
+  --chart-2: var(--success-foreground);
+  --chart-3: var(--conflict-foreground);
+  --chart-4: var(--warning-foreground);
+  --chart-5: var(--danger-foreground);
+  --illustration-ink: var(--foreground);
+  --illustration-fill: var(--surface-elevated);
+  --illustration-edge: var(--border-strong);
+  --illustration-signal: var(--information-foreground);
+  --destructive: var(--danger-solid);
+  --offline: var(--neutral);
+  --offline-foreground: var(--neutral-foreground);
+  --offline-bg: var(--neutral-bg);
+  --offline-border: var(--neutral-border);
+  --pending: var(--warning);
+  --pending-foreground: var(--warning-foreground);
+  --pending-bg: var(--warning-bg);
+  --pending-border: var(--warning-border);
+  --synchronizing: var(--information);
+  --synchronizing-foreground: var(--information-foreground);
+  --synchronizing-bg: var(--information-bg);
+  --synchronizing-border: var(--information-border);
+  --recovered: var(--success);
+  --recovered-foreground: var(--success-foreground);
+  --recovered-bg: var(--success-bg);
+  --recovered-border: var(--success-border);
+  --error: var(--danger);
+  --error-foreground: var(--danger-foreground);
+  --error-bg: var(--danger-bg);
+  --error-border: var(--danger-border);
+}
 :root {
-  /* Fonts */
+  /* Fonts (DESIGN.md — DESIGN-004, DESIGN-005) */
   --font-sans:
-    'Geist Variable', 'Geist', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
-    'Segoe UI', sans-serif;
+    'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   --font-mono:
-    'Geist Mono Variable', 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-    monospace;
+    'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco,
+    Consolas, monospace;
 
   /* Control heights */
   --control-compact: 1.75rem; /* 28px */
@@ -141,19 +267,38 @@
   --control-default: 2.25rem; /* 36px */
   --control-lg: 2.75rem; /* 44px */
 
-  /* Restrained radii */
+  /* Phase 40-R9 Expo-inspired semantic component shape tokens */
+  --radius-none: 0px;
+  --radius-inline-code: 0.375rem; /* 6px */
+  --radius-compact: 0.5rem; /* 8px */
+  --radius-navigation: 0.75rem; /* 12px */
+  --radius-icon-button: 0.875rem; /* 14px */
+  --radius-menu: 1.25rem; /* 20px */
+  --radius-panel: 1rem; /* 16px */
+  --radius-code-block: 1.25rem; /* 20px */
+  --radius-card: 1.5rem; /* 24px */
+  --radius-dialog: 1.5rem; /* 24px */
+  --radius-auth-card: 1.5rem; /* 24px */
+  --radius-control: 9999px;
+  --radius-button: 9999px;
+  --radius-badge: 9999px;
+  --radius-pill: 9999px;
+  --badge-radius: var(--radius-badge);
+
+  /* Compatibility scale aliases */
   --radius-xs: 0.25rem; /* 4px */
   --radius-sm: 0.375rem; /* 6px */
   --radius-md: 0.5rem; /* 8px */
-  --radius-lg: 0.625rem; /* 10px */
-  --radius-xl: 0.75rem; /* 12px */
+  --radius-lg: 0.75rem; /* 12px */
+  --radius-xl: 1rem; /* 16px */
+  --radius-xxl: 1.5rem; /* 24px */
 
   /* Z-index layers */
   --z-base: 0;
   --z-sticky: 20;
   --z-header: 30;
   --z-drawer: 40;
-  --z-popover: 50;
+  --z-popover: 65;
   --z-modal: 60;
   --z-toast: 70;
   --z-tooltip: 80;
@@ -178,4 +323,12 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+:root[data-motion='reduce'] *,
+:root[data-motion='reduce'] *::before,
+:root[data-motion='reduce'] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
 }

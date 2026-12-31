@@ -40,7 +40,8 @@ export interface AuthContextValue {
   readonly isConfigured: boolean;
   readonly identity: AuthenticatedIdentity | null;
   readonly errorMessage: string | null;
-  /** Returns current verified access token for API calls without storing it in Zustand. */
+  readonly restoreSession: () => Promise<boolean>;
+  /** Returns the current SDK-managed access token for API calls. */
   readonly getAccessToken: () => Promise<string | null>;
   readonly signInWithGoogle: (returnTo?: string) => Promise<void>;
   readonly enterGuestMode: () => void;
@@ -104,7 +105,12 @@ function extractIdentity(session: Session): AuthenticatedIdentity {
         ? userMeta['name']
         : 'SyncLab User';
 
-  const rawAvatar = typeof userMeta?.['avatar_url'] === 'string' ? userMeta['avatar_url'] : null;
+  const rawAvatar =
+    typeof userMeta?.['avatar_url'] === 'string'
+      ? userMeta['avatar_url']
+      : typeof userMeta?.['picture'] === 'string'
+        ? userMeta['picture']
+        : null;
   let safeAvatar: string | null = null;
   if (rawAvatar) {
     try {
@@ -184,10 +190,14 @@ export function AuthProvider({
 
     let cancelled = false;
 
+    let sessionChanged = false;
     const init = async () => {
       try {
+        // A remounted Strict Mode effect must not start a second session read.
+        await Promise.resolve();
+        if (cancelled || sessionChanged) return;
         const { data, error } = await client.auth.getSession();
-        if (cancelled) return;
+        if (cancelled || sessionChanged) return;
         if (error) {
           setStatus('error');
           setErrorMessage('Unable to restore your session. Please sign in again.');
@@ -195,6 +205,18 @@ export function AuthProvider({
           return;
         }
         if (data.session) {
+          // For a restored login, verify the stored identity with the same Supabase client.
+          // Live SIGNED_IN events already follow the SDK's PKCE exchange.
+          if (window.location.pathname.startsWith('/auth/')) {
+            const verified = await client.auth.getUser();
+            if (cancelled || sessionChanged) return;
+            if (verified.error || verified.data.user?.id !== data.session.user.id) {
+              setStatus('error');
+              setIdentity(null);
+              setErrorMessage('Unable to verify your session. Please sign in again.');
+              return;
+            }
+          }
           const next = extractIdentity(data.session);
           isolateOnIdentityChange(next.userId);
           setIdentity(next);
@@ -207,7 +229,7 @@ export function AuthProvider({
           setStatus('unauthenticated');
         }
       } catch {
-        if (!cancelled) {
+        if (!cancelled && !sessionChanged) {
           setStatus('error');
           setErrorMessage('Authentication service could not be reached.');
         }
@@ -219,8 +241,18 @@ export function AuthProvider({
     const { data: subscriptionData } = client.auth.onAuthStateChange((event, session) => {
       if (cancelled) return;
 
+      if (
+        event === 'SIGNED_OUT' ||
+        ((event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') && session)
+      )
+        sessionChanged = true;
       if (event === 'TOKEN_REFRESHED' && session) {
-        setIdentity(extractIdentity(session));
+        setGuestActive(false);
+        writeGuestFlag(false);
+        setErrorMessage(null);
+        const next = extractIdentity(session);
+        isolateOnIdentityChange(next.userId);
+        setIdentity(next);
         setStatus('authenticated');
         return;
       }
@@ -250,6 +282,23 @@ export function AuthProvider({
     };
   }, [client, isolateOnIdentityChange]);
 
+  const restoreSession = useCallback(async () => {
+    if (!client || !identity) return false;
+    const expected = identity.userId;
+    try {
+      const { data, error } = await client.auth.refreshSession();
+      if (prevUserIdRef.current !== expected) return false;
+      if (!error && data.session?.user.id === expected) return true;
+    } catch {
+      // Only invalidate the session that initiated this refresh.
+      if (prevUserIdRef.current !== expected) return false;
+    }
+    isolateOnIdentityChange(null);
+    setIdentity(null);
+    setStatus('session-expired');
+    return false;
+  }, [client, identity, isolateOnIdentityChange]);
+
   const getAccessToken = useCallback(async (): Promise<string | null> => {
     if (!client) return null;
     try {
@@ -276,7 +325,23 @@ export function AuthProvider({
       storePendingReturnPath(returnTo);
 
       try {
-        const redirectTo = `${config.VITE_APP_URL}/auth/callback`;
+        const configured = new URL(config.VITE_APP_URL);
+        const origin = window.location.origin;
+        const localAlias =
+          import.meta.env.DEV &&
+          configured.protocol === window.location.protocol &&
+          configured.port === window.location.port &&
+          [configured.hostname, window.location.hostname].every(
+            (host) => host === 'localhost' || host === '127.0.0.1',
+          );
+        if (configured.origin !== origin && !localAlias) {
+          setStatus('error');
+          setErrorMessage(
+            'Sign-in is unavailable on this site address. Open the configured SyncLab site and try again.',
+          );
+          return;
+        }
+        const redirectTo = origin + '/auth/callback';
         const { error } = await client.auth.signInWithOAuth({
           provider: 'google',
           options: {
@@ -298,7 +363,23 @@ export function AuthProvider({
     [client, config.VITE_APP_URL],
   );
 
+  useEffect(() => {
+    if (status !== 'authenticating') return;
+    const returned = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        signingInRef.current = false;
+        setStatus('unauthenticated');
+        setErrorMessage('Sign-in was interrupted. You can try again.');
+      }
+    };
+    window.addEventListener('pageshow', returned);
+    return () => window.removeEventListener('pageshow', returned);
+  }, [status]);
+
   const enterGuestMode = useCallback(() => {
+    if (signingInRef.current || prevUserIdRef.current) return;
+    consumePendingReturnPath();
+    setStatus('unauthenticated');
     setGuestActive(true);
     writeGuestFlag(true);
     setErrorMessage(null);
@@ -348,6 +429,7 @@ export function AuthProvider({
       isConfigured,
       identity,
       errorMessage,
+      restoreSession,
       getAccessToken,
       signInWithGoogle,
       enterGuestMode,
@@ -361,6 +443,7 @@ export function AuthProvider({
       enterGuestMode,
       errorMessage,
       exitGuestMode,
+      restoreSession,
       getAccessToken,
       identity,
       isConfigured,

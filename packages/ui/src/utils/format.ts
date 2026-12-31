@@ -28,16 +28,48 @@ export function formatByteSize(bytes: number): string {
   return `${value >= 100 ? value.toFixed(0) : value.toFixed(2)} ${unit}`;
 }
 
+export type TimestampMode = 'time' | 'datetime' | 'iso' | 'date' | 'local' | 'relative';
+
 /**
- * Formats a Date/timestamp into UTC ISO or short local clock text.
+ * Formats a Date/timestamp into UTC technical text or human-readable local/relative text.
  */
 export function formatTimestamp(
   value: string | number | Date,
-  mode: 'time' | 'datetime' | 'iso' = 'datetime',
+  mode: TimestampMode = 'datetime',
+  nowMs: number = Date.now(),
 ): string {
   const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Invalid time';
+  const ts = date.getTime();
+  if (Number.isNaN(ts)) return 'Invalid time';
   if (mode === 'iso') return date.toISOString();
+  if (mode === 'date') {
+    return date.toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+  }
+  if (mode === 'local') {
+    return date.toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  }
+  if (mode === 'relative') {
+    const diffSec = Math.round((nowMs - ts) / 1000);
+    if (diffSec >= 0 && diffSec < 45) return 'Just now';
+    if (diffSec >= 45 && diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+    if (diffSec >= 3600 && diffSec < 86_400) return `${Math.floor(diffSec / 3600)}h ago`;
+    if (diffSec >= 86_400 && diffSec < 86_400 * 7) return `${Math.floor(diffSec / 86_400)}d ago`;
+    return date.toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+  }
   const iso = date.toISOString();
   if (mode === 'time') return iso.slice(11, 19);
   return `${iso.slice(0, 10)} ${iso.slice(11, 19)} UTC`;

@@ -1,10 +1,12 @@
-import { useState, type ReactNode } from 'react';
+import { PanelErrorBoundary } from '../../components/PanelErrorBoundary';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   Button,
   Icon,
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
+  Card,
   Sheet,
   SheetContent,
   cn,
@@ -44,13 +46,28 @@ export function WorkspaceLayout({
   const [primarySize, setPrimarySize] = useState(68);
   const [topSize, setTopSize] = useState(70);
 
+  useEffect(() => {
+    if (
+      !mobileInspectorOpen ||
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
+      return undefined;
+    }
+    const mq = window.matchMedia('(min-width: 1024px)');
+    if (mq.matches) {
+      setMobileInspectorOpen(false);
+      return undefined;
+    }
+    const onChange = (event: MediaQueryListEvent) => {
+      if (event.matches) setMobileInspectorOpen(false);
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [mobileInspectorOpen]);
+
   return (
-    <div
-      className={cn(
-        'flex min-w-0 flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]',
-        className,
-      )}
-    >
+    <Card className={cn('flex flex-col overflow-hidden', className)}>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--sidebar)] px-3 py-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">{toolbar}</div>
         <div className="flex items-center gap-1.5">
@@ -113,7 +130,9 @@ export function WorkspaceLayout({
                       aria-label={inspectorTitle}
                       className="h-full min-h-0 min-w-0 overflow-auto bg-[var(--sidebar)] p-4"
                     >
-                      {inspector}
+                      <PanelErrorBoundary title="Inspector unavailable">
+                        {inspector}
+                      </PanelErrorBoundary>
                     </aside>
                   </ResizablePanel>
                 </>
@@ -130,7 +149,7 @@ export function WorkspaceLayout({
               />
               <ResizablePanel defaultSize={30} minSize={18} maxSize={50}>
                 <div className="h-full min-h-0 min-w-0 overflow-auto bg-[var(--background)] p-4">
-                  {bottomPanel}
+                  <PanelErrorBoundary>{bottomPanel}</PanelErrorBoundary>
                 </div>
               </ResizablePanel>
             </>
@@ -142,7 +161,9 @@ export function WorkspaceLayout({
       <div className="flex min-w-0 flex-col divide-y divide-[var(--border)] lg:hidden">
         <div className="min-w-0 overflow-x-auto p-4">{primary}</div>
         {bottomPanel ? (
-          <div className="min-w-0 overflow-x-auto bg-[var(--background)] p-4">{bottomPanel}</div>
+          <div className="min-w-0 overflow-x-auto bg-[var(--background)] p-4">
+            <PanelErrorBoundary>{bottomPanel}</PanelErrorBoundary>
+          </div>
         ) : null}
       </div>
 
@@ -150,13 +171,15 @@ export function WorkspaceLayout({
         <Sheet open={mobileInspectorOpen} onOpenChange={setMobileInspectorOpen}>
           <SheetContent
             side="right"
+            overlayClassName="lg:hidden"
+            className="lg:hidden"
             title={inspectorTitle}
             description="Contextual panel for narrow viewports."
           >
-            {inspector}
+            <PanelErrorBoundary title="Inspector unavailable">{inspector}</PanelErrorBoundary>
           </SheetContent>
         </Sheet>
       ) : null}
-    </div>
+    </Card>
   );
 }

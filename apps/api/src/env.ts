@@ -66,6 +66,15 @@ export const apiEnvSchema = z.object({
     .enum(['true', 'false'])
     .default('true')
     .transform((value) => value === 'true'),
+  /** Optional path to a PEM CA certificate bundle (e.g. Supabase `prod-ca-2021.crt`). */
+  DATABASE_SSL_CA_PATH: optionalNonEmpty,
+  /**
+   * Optional inline PEM CA certificate bundle (supports literal `\n` escapes for
+   * PaaS dashboards like Render/Railway/Fly.io without mounted cert files).
+   */
+  DATABASE_SSL_CA: optionalNonEmpty.transform((value) =>
+    value ? value.replace(/\\n/g, '\n') : undefined,
+  ),
 });
 
 export type ApiConfig = z.infer<typeof apiEnvSchema>;

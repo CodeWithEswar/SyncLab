@@ -1,3 +1,4 @@
+import { Badge } from '../primitives/Badge.js';
 import type { ReactNode } from 'react';
 import { Icon } from '../../icons/index.js';
 import { cn } from '../../utils/cn.js';
@@ -69,14 +70,9 @@ export function VersionLabel({
   readonly className?: string;
 }) {
   return (
-    <span
-      className={cn(
-        'inline-flex items-center rounded-[var(--radius-xs)] border border-[var(--border)] bg-[var(--sidebar)] px-1.5 py-0.5 font-mono text-[0.6875rem] text-[var(--foreground-muted)] tabular-nums',
-        className,
-      )}
-    >
+    <Badge size="compact" tone="outline" className={cn('font-mono', className)}>
       {version}
-    </span>
+    </Badge>
   );
 }
 
@@ -101,24 +97,19 @@ export function TechnicalLabel({
 
 export type LogLevel = 'DEBUG' | 'INFO' | 'SYNC' | 'WARN' | 'ERROR';
 
-const LOG_LEVEL_STYLE: Readonly<Record<LogLevel, string>> = {
-  DEBUG: 'text-[var(--foreground-subtle)]',
-  INFO: 'text-[var(--information-foreground)]',
-  SYNC: 'text-[var(--success-foreground)]',
-  WARN: 'text-[var(--warning-foreground)]',
-  ERROR: 'text-[var(--danger-foreground)]',
-};
+const LOG_LEVEL_TONE = {
+  DEBUG: 'neutral',
+  INFO: 'info',
+  SYNC: 'success',
+  WARN: 'warning',
+  ERROR: 'danger',
+} as const;
 
 export function LogLevelIndicator({ level }: { readonly level: LogLevel }) {
   return (
-    <span
-      className={cn(
-        'inline-block w-12 shrink-0 font-mono text-[0.6875rem] font-medium tracking-[0.02em]',
-        LOG_LEVEL_STYLE[level],
-      )}
-    >
+    <Badge size="compact" className="min-w-14 shrink-0 font-mono" tone={LOG_LEVEL_TONE[level]}>
       {level}
-    </span>
+    </Badge>
   );
 }
 

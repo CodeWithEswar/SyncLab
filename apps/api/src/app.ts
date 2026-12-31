@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
@@ -24,6 +26,7 @@ import { createAuthenticateHook } from './modules/auth/middleware/authenticate.j
 import { AuthorizationService } from './modules/authorization/authorization-service.js';
 import { registerBenchmarkRoutes } from './modules/benchmarks/routes.js';
 import { registerCollectionRoutes } from './modules/collections/routes.js';
+import { SupabaseCollectionRepository } from './modules/collections/supabase-collection-repository.js';
 import { registerConflictRoutes } from './modules/conflicts/routes.js';
 import { registerConsistencyRoutes } from './modules/consistency/routes.js';
 import { registerDatasetRoutes } from './modules/datasets/routes.js';
@@ -49,6 +52,9 @@ import {
   DefaultSecurityEventRecorder,
   type SecurityEventRecorder,
 } from './modules/security-events/security-event-recorder.js';
+import { registerNotificationRoutes } from './modules/notifications/routes.js';
+import { SupabaseNotificationsRepository } from './modules/notifications/supabase-notifications-repository.js';
+import type { NotificationsRepository } from './modules/notifications/types.js';
 import { registerWorkspaceRoutes } from './modules/workspaces/routes.js';
 import { SupabaseGovernanceRepository } from './modules/workspaces/supabase-governance-repository.js';
 import type { GovernanceRepository } from './modules/workspaces/types.js';
@@ -70,6 +76,7 @@ export interface BuildAppOptions {
   readonly tokenVerifier?: TokenVerifier | null;
   readonly profileRepository?: ProfileRepository | null;
   readonly governanceRepository?: GovernanceRepository | null;
+  readonly notificationsRepository?: NotificationsRepository | null;
   readonly collectionRepository?: CollectionRepository | null;
   readonly syncPushService?: SyncPushService | null;
   readonly eventRecorder?: SecurityEventRecorder;
@@ -216,11 +223,18 @@ export async function buildApp(
         ? new SupabaseProfileRepository(config)
         : null;
 
+  const sslCa =
+    config.DATABASE_SSL_CA ??
+    (config.DATABASE_SSL_CA_PATH
+      ? readFileSync(resolvePath(process.cwd(), config.DATABASE_SSL_CA_PATH), 'utf8')
+      : undefined);
+
   const postgresManager =
     options.collectionRepository === undefined && config.DATABASE_URL
       ? new PostgresClientManager({
           connectionString: config.DATABASE_URL,
           ssl: config.DATABASE_SSL,
+          ...(sslCa ? { sslCa } : {}),
         })
       : null;
 
@@ -236,6 +250,11 @@ export async function buildApp(
       : postgresManager
         ? new PostgresCollectionRepository(postgresManager)
         : null;
+
+  const collectionRepositoryFactory =
+    options.collectionRepository === undefined && !postgresManager && authConfigured
+      ? (accessToken: string) => new SupabaseCollectionRepository(config, accessToken)
+      : null;
 
   const authenticate = createAuthenticateHook(tokenVerifier, eventRecorder);
   const authorization = new AuthorizationService(eventRecorder);
@@ -290,14 +309,23 @@ export async function buildApp(
             ? 'User-scoped Supabase profile repository initialized (connection unverified).'
             : 'Database connection is not configured.',
         },
+        collections: {
+          status: collectionRepository || collectionRepositoryFactory ? 'ready' : 'not_configured',
+          required: false,
+          detail: postgresManager
+            ? 'Direct PostgreSQL collection repository initialized.'
+            : collectionRepositoryFactory
+              ? 'User-scoped Supabase PostgREST collection repository initialized (RLS-enforced).'
+              : collectionRepository
+                ? 'Injected collection repository configured (test mode).'
+                : 'Neither DATABASE_URL nor Supabase Auth is configured for collections.',
+        },
         postgres: {
-          status: collectionRepository ? 'ready' : 'not_configured',
+          status: postgresManager ? 'ready' : 'not_configured',
           required: false,
           detail: postgresManager
             ? 'Direct PostgreSQL adapter pool initialized (connection unverified on /ready).'
-            : collectionRepository
-              ? 'Injected collection repository configured (test mode).'
-              : 'DATABASE_URL is not configured.',
+            : 'DATABASE_URL is not configured. Direct PostgreSQL push/pull sync routes require DATABASE_URL.',
         },
       };
 
@@ -335,11 +363,24 @@ export async function buildApp(
     repository: governanceRepository,
   });
 
+  const notificationsRepository =
+    options.notificationsRepository !== undefined
+      ? options.notificationsRepository
+      : authConfigured
+        ? new SupabaseNotificationsRepository(config)
+        : null;
+
+  registerNotificationRoutes(app, {
+    authenticate,
+    repository: notificationsRepository,
+  });
+
   registerCollectionRoutes(app, {
     authenticate,
     authorization,
     governanceRepository,
     collectionRepository,
+    collectionRepositoryFactory,
   });
 
   registerProtocolRoutes(app, {

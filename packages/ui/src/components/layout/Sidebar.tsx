@@ -120,6 +120,7 @@ export function SidebarProvider({
   return (
     <SidebarContext.Provider value={value}>
       <div
+        data-ui-shell=""
         data-sidebar-state={open ? 'expanded' : 'collapsed'}
         className="flex h-dvh min-h-0 w-full min-w-0 overflow-hidden bg-[var(--background)] text-[var(--foreground)]"
       >
@@ -139,6 +140,7 @@ export function useSidebar(): SidebarContextValue {
 
 export interface SidebarProps extends HTMLAttributes<HTMLElement> {
   readonly 'aria-label'?: string;
+  readonly mobileTitle?: React.ReactNode;
 }
 
 /**
@@ -150,35 +152,58 @@ export function Sidebar({
   className,
   style,
   'aria-label': ariaLabel = 'Primary navigation',
+  mobileTitle = 'Navigation',
   ...props
 }: SidebarProps) {
   const { open, width, mobileOpen, setMobileOpen } = useSidebar();
+  const [resizing, setResizing] = useState(false);
+
+  useEffect(() => {
+    if (!mobileOpen || typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return undefined;
+    }
+    const mq = window.matchMedia('(min-width: 768px)');
+    if (mq.matches) {
+      setMobileOpen(false);
+      return undefined;
+    }
+    const onChange = (event: MediaQueryListEvent) => {
+      if (event.matches) setMobileOpen(false);
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [mobileOpen, setMobileOpen]);
 
   return (
     <>
-      <aside
-        aria-label={ariaLabel}
-        data-state={open ? 'expanded' : 'collapsed'}
-        style={{
-          ...style,
-          width: open ? `${width}px` : '3.75rem',
-        }}
-        className={cn(
-          'relative hidden h-full min-h-0 shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--sidebar)] md:flex',
-          className,
-        )}
-        {...props}
-      >
-        {children}
-        <SidebarRail />
-      </aside>
+      <div className="relative hidden h-full min-h-0 shrink-0 md:flex">
+        <aside
+          aria-label={ariaLabel}
+          data-state={open ? 'expanded' : 'collapsed'}
+          data-resizing={resizing ? 'true' : 'false'}
+          style={{
+            ...style,
+            width: open ? `${width}px` : '3.75rem',
+          }}
+          className={cn(
+            'relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--sidebar)]',
+            'motion-safe:transition-[width] motion-safe:duration-[var(--duration-overlay)] motion-safe:ease-[var(--ease-enter)] data-[resizing=true]:transition-none',
+            className,
+          )}
+          {...props}
+        >
+          {children}
+        </aside>
+        <SidebarRail onDraggingChange={setResizing} />
+      </div>
 
       <Drawer open={mobileOpen} onOpenChange={setMobileOpen}>
         <DrawerContent
           side="left"
-          title="Navigation"
-          description="SyncLab workspace navigation"
-          className="w-[min(17.5rem,88vw)] p-0"
+          title={mobileTitle}
+          overlayClassName="md:hidden"
+          className="w-[min(17.5rem,84vw)] md:hidden"
+          bodyClassName="p-0 overflow-hidden"
         >
           <div className="flex h-full flex-col bg-[var(--sidebar)]" data-mobile-sidebar="true">
             {children}
@@ -189,7 +214,13 @@ export function Sidebar({
   );
 }
 
-export function SidebarRail({ className }: { readonly className?: string }) {
+export function SidebarRail({
+  className,
+  onDraggingChange,
+}: {
+  readonly className?: string;
+  readonly onDraggingChange?: (dragging: boolean) => void;
+}) {
   const { open, width, setWidth, toggleSidebar } = useSidebar();
   const [dragging, setDragging] = useState(false);
 
@@ -200,12 +231,14 @@ export function SidebarRail({ className }: { readonly className?: string }) {
       const startX = event.clientX;
       const startWidth = width;
       setDragging(true);
+      onDraggingChange?.(true);
 
       const onMove = (moveEvent: PointerEvent) => {
         setWidth(startWidth + (moveEvent.clientX - startX));
       };
       const onUp = () => {
         setDragging(false);
+        onDraggingChange?.(false);
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
       };
@@ -213,7 +246,7 @@ export function SidebarRail({ className }: { readonly className?: string }) {
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
     },
-    [open, setWidth, width],
+    [onDraggingChange, open, setWidth, width],
   );
 
   const handleKeyDown = useCallback(
@@ -253,11 +286,30 @@ export function SidebarRail({ className }: { readonly className?: string }) {
       }}
       onKeyDown={handleKeyDown}
       className={cn(
-        'absolute top-0 right-0 z-[var(--z-sticky)] hidden h-full w-1.5 cursor-ew-resize select-none transition-colors hover:bg-[var(--border-strong)] focus-visible:bg-[var(--focus-ring)] focus-visible:outline-none md:block',
-        dragging && 'bg-[var(--focus-ring)]',
+        'group/rail absolute top-0 -right-1 z-[var(--z-sticky)] hidden h-full w-2 cursor-ew-resize items-center justify-center select-none focus-visible:outline-none md:flex',
         className,
       )}
-    />
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 transition-colors duration-[var(--duration-fast)]',
+          'group-hover/rail:bg-[var(--border-strong)] group-focus-visible/rail:bg-[var(--focus-ring)]',
+          dragging && 'bg-[var(--focus-ring)]',
+        )}
+      />
+      <span
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none relative z-10 flex h-6 w-3 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--foreground-muted)] shadow-xs transition-all duration-[var(--duration-fast)]',
+          'opacity-70 group-hover/rail:border-[var(--border-strong)] group-hover/rail:text-[var(--foreground)] group-hover/rail:opacity-100',
+          'group-focus-visible/rail:border-[var(--focus-ring)] group-focus-visible/rail:text-[var(--foreground)] group-focus-visible/rail:opacity-100',
+          dragging && 'border-[var(--focus-ring)] text-[var(--foreground)] opacity-100',
+        )}
+      >
+        <Icon name="gripVertical" size={11} strokeWidth={2} />
+      </span>
+    </div>
   );
 }
 
@@ -368,7 +420,7 @@ export function SidebarContent({
       data-scrolling={scrolling ? 'true' : 'false'}
       onScroll={handleScroll}
       className={cn(
-        'scrollbar-auto-hide flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-2 py-3',
+        'scrollbar-auto-hide flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain px-2 py-3',
         className,
       )}
       {...props}
@@ -382,7 +434,7 @@ export function SidebarFooter({ children, className }: HTMLAttributes<HTMLDivEle
   return (
     <div
       className={cn(
-        'flex h-8 shrink-0 items-center border-t border-[var(--border)] px-2.5',
+        'flex h-10 shrink-0 items-center border-t border-[var(--border)] px-2',
         className,
       )}
     >
@@ -449,12 +501,14 @@ export function SidebarMenuButton({
           : undefined
       }
       className={cn(
-        'flex h-8 w-full min-w-0 items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 text-left text-[0.8125rem] font-medium transition-colors',
-        'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[var(--focus-ring)]',
+        'relative flex h-9 w-full min-w-0 items-center gap-2.5 rounded-[var(--radius-lg)] px-3 py-2 text-left text-[0.8125rem] font-medium transition-colors',
+        'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[var(--sidebar-ring)]',
         'disabled:pointer-events-none disabled:opacity-45',
-        isCollapsedDesktop && 'justify-center px-0',
+        isCollapsedDesktop && 'mx-auto size-9 w-9 justify-center px-0',
         active
-          ? 'bg-[var(--surface-elevated)] text-[var(--foreground)]'
+          ? isCollapsedDesktop
+            ? 'bg-[var(--sidebar-accent)] font-semibold text-[var(--sidebar-accent-foreground)]'
+            : 'bg-[var(--sidebar-accent)] font-semibold text-[var(--sidebar-accent-foreground)] before:absolute before:left-1 before:h-4 before:w-0.5 before:rounded-full before:bg-[var(--interactive-outline)]'
           : 'text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]',
         className,
       )}

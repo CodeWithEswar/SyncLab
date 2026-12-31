@@ -92,7 +92,7 @@ export interface SyncLabWordmarkProps {
 }
 
 /**
- * SyncLab typographic wordmark: `synclab.`
+ * SyncLab typographic wordmark: `SyncLab.`
  */
 export function SyncLabWordmark({ variant = 'default', className }: SyncLabWordmarkProps) {
   const colorClass =
@@ -110,7 +110,7 @@ export function SyncLabWordmark({ variant = 'default', className }: SyncLabWordm
         className,
       )}
     >
-      synclab
+      SyncLab
       <span className="text-[var(--foreground-subtle)]">.</span>
     </span>
   );
@@ -151,5 +151,68 @@ export function SyncLabLogo({
       <SyncLabMark size={size} variant={variant} />
       <SyncLabWordmark variant={variant} />
     </span>
+  );
+}
+
+/**
+ * Monochrome single-ink variant of the original SyncLab mark (HERO-001).
+ */
+export function MonochromeBrandMark(props: Omit<SyncLabMarkProps, 'variant'>) {
+  return <SyncLabMark {...props} variant="monochrome" />;
+}
+
+/**
+ * Square icon-only brand tile reusing the original SyncLab mark.
+ */
+export function BrandIcon({
+  size = 32,
+  className,
+  label = 'SyncLab',
+}: Omit<SyncLabMarkProps, 'variant'>) {
+  return (
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center justify-center rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--foreground)]',
+        className,
+      )}
+      style={{ width: size, height: size }}
+    >
+      <SyncLabMark size={Math.round(size * 0.72)} variant="monochrome" label={label} />
+    </span>
+  );
+}
+
+export interface HeroBrandMarkProps {
+  readonly size?: number;
+  readonly status?: 'connected' | 'partition' | 'pending' | 'recovery' | 'converged';
+  readonly className?: string;
+}
+
+/**
+ * Elevated rounded-square hero core housing the original SyncLab mark
+ * at the center of the Convergence Network (HERO-001, HERO-002).
+ * Uses high-contrast inverted monochrome styling matching the editorial dark/light theme.
+ */
+export function HeroBrandMark({ size = 104, status = 'connected', className }: HeroBrandMarkProps) {
+  const ringClass =
+    status === 'converged'
+      ? 'shadow-[0_0_0_1px_var(--success-border),0_0_60px_-8px_rgba(74,222,128,0.28)]'
+      : status === 'pending'
+        ? 'shadow-[0_0_0_1px_var(--warning-border),0_0_60px_-8px_rgba(251,191,36,0.24)]'
+        : status === 'partition'
+          ? 'shadow-[0_24px_60px_-16px_rgba(0,0,0,0.65)] opacity-90'
+          : 'shadow-[0_0_70px_-12px_rgba(250,250,250,0.18),0_24px_60px_-18px_rgba(0,0,0,0.65)]';
+
+  return (
+    <div
+      className={cn(
+        'relative flex items-center justify-center rounded-[24%] bg-[var(--foreground)] text-[var(--background)] transition-[box-shadow,opacity] duration-700',
+        ringClass,
+        className,
+      )}
+      style={{ width: size, height: size }}
+    >
+      <SyncLabMark size={Math.round(size * 0.68)} variant="monochrome" />
+    </div>
   );
 }

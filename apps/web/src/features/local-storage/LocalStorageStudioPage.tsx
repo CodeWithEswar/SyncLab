@@ -6,6 +6,7 @@ import {
   Button,
   KeyValueList,
   LoadingState,
+  RecoveryState,
   PanelBody,
   PanelHeader,
   StatCard,
@@ -39,6 +40,8 @@ import {
   PageLayout,
 } from '../../layouts/page-layout/PageLayout';
 import { useAuth } from '../auth/providers/AuthProvider';
+import { ProjectDetailsShell } from '../projects/ProjectDetailsShell';
+import { useProjectQuery, useWorkspaceQuery } from '../workspaces/useWorkspaceQueries';
 
 function formatBytes(bytes: number | null): string {
   if (bytes === null) return 'Unavailable';
@@ -59,9 +62,18 @@ export default function LocalStorageStudioPage() {
   }>();
   const navigate = useNavigate();
   const { accessMode, identity } = useAuth();
+  const isProjectScoped = Boolean(workspaceSlug && projectSlug);
+  const workspaceQuery = useWorkspaceQuery(isProjectScoped ? workspaceSlug : undefined);
+  const projectQuery = useProjectQuery(
+    isProjectScoped ? workspaceQuery.data?.id : undefined,
+    isProjectScoped ? projectSlug : undefined,
+  );
+  const workspace = workspaceQuery.data;
+  const project = projectQuery.data;
 
   const [capabilities, setCapabilities] = useState<BrowserStorageCapabilities | null>(null);
   const [quota, setQuota] = useState<StorageQuotaInfo | null>(null);
+  const [probeError, setProbeError] = useState(false);
   const [checking, setChecking] = useState(true);
 
   const runProbe = useCallback(async () => {
@@ -73,6 +85,9 @@ export default function LocalStorageStudioPage() {
       ]);
       setCapabilities(caps);
       setQuota(q);
+      setProbeError(false);
+    } catch {
+      setProbeError(true);
     } finally {
       setChecking(false);
     }
@@ -150,46 +165,34 @@ export default function LocalStorageStudioPage() {
         ]
       : [];
 
-  return (
-    <PageLayout variant="wide">
-      <PageHeader
-        title="Local Storage Studio"
-        description="Real browser persistence capabilities, isolated SQLite database scope, and schema migration inventory."
-        status={
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={recommendedMode === 'opfs' ? 'success' : 'warning'}>
-              {recommendedMode === 'opfs' ? 'OPFS capable' : 'Temporary memory only'}
-            </Badge>
-            <Badge tone="outline">{scope.isGuest ? 'Guest namespace' : 'Account namespace'}</Badge>
-          </div>
-        }
-        actions={
-          <div className="flex flex-wrap gap-2">
-            {workspaceSlug && projectSlug ? (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  void navigate(
-                    `/w/${encodeURIComponent(workspaceSlug)}/p/${encodeURIComponent(projectSlug)}`,
-                  )
-                }
-              >
-                Back to project
-              </Button>
-            ) : null}
-            <Button size="sm" variant="outline" loading={checking} onClick={() => void runProbe()}>
-              Re-check capabilities
+  const studioBody = (
+    <>
+      {!checking &&
+      (probeError ||
+        recommendedMode === 'memory' ||
+        (quota?.quotaBytes != null &&
+          quota.quotaBytes > 0 &&
+          quota.usageBytes !== null &&
+          quota.usageBytes >= quota.quotaBytes)) ? (
+        <RecoveryState
+          {...(!probeError && recommendedMode === 'memory'
+            ? { title: 'Durable OPFS persistence unavailable' }
+            : {})}
+          scope="panel"
+          variant={
+            probeError
+              ? 'storage-init'
+              : recommendedMode === 'memory'
+                ? 'unsupported-storage'
+                : 'quota-exceeded'
+          }
+          primaryLabel="Check storage again"
+          onPrimary={() => void runProbe()}
+          secondaryAction={
+            <Button variant="outline" onClick={() => void navigate('/recovery')}>
+              Open Recovery Studio
             </Button>
-          </div>
-        }
-      />
-
-      {recommendedMode === 'memory' && !checking ? (
-        <Alert
-          tone="warning"
-          title="Durable OPFS persistence unavailable"
-          description="This browser environment does not expose WebAssembly + Worker + OPFS APIs. SyncLab will never silently downgrade durable databases to temporary memory storage (OFF-010, OFF-024)."
+          }
         />
       ) : null}
 
@@ -261,7 +264,7 @@ export default function LocalStorageStudioPage() {
               <Alert
                 tone="info"
                 title="Offline authorization boundary"
-                description="Local data is never proof of current server authorization (OFF-019). Synchronization mutation engines, outbox queues, and remote revalidation arrive in Phases 08–15."
+                description="Local data is never proof of current server authorization (OFF-019). Authenticated cloud mutations are always revalidated server-side during synchronization."
               />
             </>
           )}
@@ -347,6 +350,46 @@ export default function LocalStorageStudioPage() {
           />
         </TabsContent>
       </Tabs>
+    </>
+  );
+
+  if (isProjectScoped && workspace && project) {
+    return (
+      <ProjectDetailsShell
+        workspace={workspace}
+        project={project}
+        active="storage"
+        actions={
+          <Button size="sm" variant="outline" loading={checking} onClick={() => void runProbe()}>
+            Re-check capabilities
+          </Button>
+        }
+      >
+        {studioBody}
+      </ProjectDetailsShell>
+    );
+  }
+
+  return (
+    <PageLayout variant="wide">
+      <PageHeader
+        title="Local Storage Studio"
+        description="Real browser persistence capabilities, isolated SQLite database scope, and schema migration inventory."
+        status={
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={recommendedMode === 'opfs' ? 'success' : 'warning'}>
+              {recommendedMode === 'opfs' ? 'OPFS capable' : 'Temporary memory only'}
+            </Badge>
+            <Badge tone="outline">{scope.isGuest ? 'Guest namespace' : 'Account namespace'}</Badge>
+          </div>
+        }
+        actions={
+          <Button size="sm" variant="outline" loading={checking} onClick={() => void runProbe()}>
+            Re-check capabilities
+          </Button>
+        }
+      />
+      {studioBody}
     </PageLayout>
   );
 }

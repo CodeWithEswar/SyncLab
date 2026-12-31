@@ -1,3 +1,4 @@
+import { SystemState } from '../system-states/system-state.js';
 import type { ReactNode } from 'react';
 import {
   SYNC_STATE_META,
@@ -6,8 +7,8 @@ import {
 } from '../../foundations/tokens/index.js';
 import { Icon, type SyncLabIconName } from '../../icons/index.js';
 import { cn } from '../../utils/cn.js';
+import { Badge } from '../primitives/Badge.js';
 import { Button } from '../primitives/Button.js';
-import { Spinner } from '../primitives/Misc.js';
 
 const TONE_CLASSES: Readonly<Record<SemanticTone, string>> = {
   neutral: 'border-[var(--neutral-border)] bg-[var(--neutral-bg)] text-[var(--neutral-foreground)]',
@@ -19,13 +20,20 @@ const TONE_CLASSES: Readonly<Record<SemanticTone, string>> = {
     'border-[var(--conflict-border)] bg-[var(--conflict-bg)] text-[var(--conflict-foreground)]',
 };
 
-const TONE_DOT: Readonly<Record<SemanticTone, string>> = {
-  neutral: 'bg-[var(--neutral)]',
-  success: 'bg-[var(--success)]',
-  warning: 'bg-[var(--warning)]',
-  danger: 'bg-[var(--danger)]',
-  info: 'bg-[var(--information)]',
-  conflict: 'bg-[var(--conflict)]',
+const STATE_ICON: Readonly<Record<SyncState, SyncLabIconName>> = {
+  connected: 'network',
+  disconnected: 'networkOff',
+  idle: 'clock',
+  synchronizing: 'syncArrows',
+  pending: 'clock',
+  acknowledged: 'check',
+  conflict: 'conflict',
+  retrying: 'refresh',
+  recovering: 'recovery',
+  failed: 'error',
+  paused: 'pause',
+  converged: 'success',
+  diverged: 'conflict',
 };
 
 const TONE_ICON: Readonly<Record<SemanticTone, SyncLabIconName>> = {
@@ -51,20 +59,22 @@ export function Alert({ tone = 'neutral', title, description, action, className 
     <div
       role={isUrgent ? 'alert' : 'status'}
       className={cn(
-        'flex min-w-0 items-start gap-3 rounded-[var(--radius-md)] border p-3.5 text-sm',
+        'flex min-w-0 items-start gap-3 rounded-[var(--radius-panel)] border p-3.5 text-sm',
         TONE_CLASSES[tone],
         className,
       )}
     >
-      <Icon name={TONE_ICON[tone]} size={16} className="mt-0.5" />
-      <div className="min-w-0 flex-1">
-        <p className="font-medium text-[var(--foreground)]">{title}</p>
-        {description ? (
-          <p className="mt-1 text-xs leading-relaxed text-[var(--foreground-secondary)]">
-            {description}
-          </p>
-        ) : null}
-        {action ? <div className="mt-2.5">{action}</div> : null}
+      <Icon name={TONE_ICON[tone]} size={16} className="mt-0.5 shrink-0" />
+      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="min-w-[10rem] flex-1">
+          <p className="font-medium text-[var(--foreground)]">{title}</p>
+          {description ? (
+            <p className="mt-0.5 text-xs leading-relaxed text-[var(--foreground-secondary)]">
+              {description}
+            </p>
+          ) : null}
+        </div>
+        {action ? <div className="shrink-0">{action}</div> : null}
       </div>
     </div>
   );
@@ -133,28 +143,17 @@ export function ErrorState({
   retryLabel = 'Try again',
   className,
 }: ErrorStateProps) {
-  const HeadingTag = titleAs;
   return (
-    <div
+    <SystemState
       role="alert"
-      className={cn(
-        'flex flex-col items-center justify-center rounded-[var(--radius-lg)] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-6 py-8 text-center',
-        className,
-      )}
-    >
-      <Icon name="error" size={20} className="text-[var(--danger-foreground)]" />
-      <HeadingTag className="mt-3 text-sm font-semibold text-[var(--foreground)]">
-        {title}
-      </HeadingTag>
-      <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--foreground-secondary)]">
-        {description}
-      </p>
-      {onRetry ? (
-        <div className="mt-4">
-          <RetryAction onRetry={onRetry} label={retryLabel} />
-        </div>
-      ) : null}
-    </div>
+      scope="panel"
+      illustration="server-unavailable"
+      title={title}
+      titleAs={titleAs}
+      description={description}
+      className={className}
+      primaryAction={onRetry ? <RetryAction onRetry={onRetry} label={retryLabel} /> : null}
+    />
   );
 }
 
@@ -174,7 +173,7 @@ export function LoadingState({
         className,
       )}
     >
-      <Spinner size={16} label={label} />
+      <span aria-hidden="true" className="sys-skeleton-shimmer h-3 w-10 rounded-full" />
       <span>{label}</span>
     </div>
   );
@@ -252,29 +251,23 @@ export interface StatusIndicatorProps {
 }
 
 /**
- * Accessible synchronization state indicator pairing dot, icon/spinner, and text
+ * Accessible synchronization state indicator pairing icon, and text
  * so meaning is never conveyed by color alone.
  */
 export function StatusIndicator({ state, showLabel = true, className }: StatusIndicatorProps) {
   const meta = SYNC_STATE_META[state];
 
   return (
-    <span
+    <Badge
+      tone={meta.tone}
+      size="compact"
       title={meta.description}
       aria-label={`${meta.label}: ${meta.description}`}
-      className={cn(
-        'inline-flex items-center gap-1.5 rounded-[var(--radius-xs)] border px-2 py-0.5 text-[0.6875rem] font-medium leading-tight whitespace-nowrap',
-        TONE_CLASSES[meta.tone],
-        className,
-      )}
+      className={cn(!showLabel && 'size-6 px-0', className)}
+      icon={meta.animated && showLabel ? 'loading' : STATE_ICON[state]}
     >
-      {meta.animated ? (
-        <Icon name="loading" size={11} className="animate-spin" />
-      ) : (
-        <span aria-hidden="true" className={cn('h-1.5 w-1.5 rounded-full', TONE_DOT[meta.tone])} />
-      )}
       {showLabel ? <span>{meta.label}</span> : <span className="sr-only">{meta.label}</span>}
-    </span>
+    </Badge>
   );
 }
 

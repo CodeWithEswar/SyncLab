@@ -1,0 +1,98 @@
+.sl-stack-lid {
+  transform: translateY(-64px);
+}
+.sl-stack-middle {
+  transform: translateY(2px);
+}
+.sl-stack-led {
+  animation: sl-acknowledge 2s ease infinite;
+}
+.sl-route-packet {
+  stroke-dasharray: 14 86;
+  animation: sl-circuit 2.5s ease-in-out infinite;
+}
+.sl-stack[data-phase='partition'] .sl-route-packet {
+  opacity: 0.25;
+}
+.sl-stack[data-phase='pending'] .sl-route-packet {
+  stroke: var(--warning);
+}
+.sl-stack[data-phase='converged'] .sl-route-packet {
+  stroke: var(--success-foreground);
+}
+.sl-stack-glint {
+  animation: sl-reflection 5s ease-in-out infinite;
+}
+.sl-stack[data-expanded='true'] .sl-stack-middle {
+  animation: sl-assemble 5s ease-in-out infinite;
+}
+@keyframes sl-assemble {
+  0%,
+  100% {
+    transform: translate(-46px, 2px);
+  }
+  48%,
+  74% {
+    transform: translate(0, 2px);
+  }
+}
+@keyframes sl-acknowledge {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+  }
+  25% {
+    opacity: 1;
+  }
+}
+@keyframes sl-circuit {
+  from {
+    stroke-dashoffset: 14;
+  }
+  to {
+    stroke-dashoffset: -86;
+  }
+}
+@keyframes sl-reflection {
+  0%,
+  20% {
+    transform: translateX(-235px) skewX(-32deg);
+  }
+  75%,
+  100% {
+    transform: translateX(235px) skewX(-32deg);
+  }
+}
+.sl-satellites {
+  animation: sl-orbit 12s linear infinite;
+}
+.sl-satellites-reverse {
+  animation-direction: reverse;
+  animation-duration: 16s;
+}
+@keyframes sl-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.sl-replicas[data-playing='false'] * {
+  animation-play-state: paused;
+}
+@media (max-width: 639px) {
+  .sl-satellites-reverse {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sl-replicas *,
+  .sl-stack,
+  .sl-stack *,
+  .sl-stack[data-expanded='true'] .sl-stack-middle {
+    animation: none;
+    transition: none;
+  }
+  .sl-stack-glint {
+    opacity: 0;
+  }
+}

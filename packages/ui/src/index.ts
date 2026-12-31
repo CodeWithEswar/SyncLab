@@ -1,9 +1,13 @@
 // Brand
 export {
+  BrandIcon,
+  HeroBrandMark,
+  MonochromeBrandMark,
   SyncLabLogo,
   SyncLabMark,
   SyncLabWordmark,
   type BrandVariant,
+  type HeroBrandMarkProps,
   type SyncLabLogoProps,
   type SyncLabMarkProps,
   type SyncLabWordmarkProps,
@@ -81,6 +85,7 @@ export {
   formatDuration,
   formatTimestamp,
   safeJsonStringify,
+  type TimestampMode,
 } from './utils/format.js';
 
 // Primitives
@@ -102,6 +107,7 @@ export {
 } from './components/primitives/Typography.js';
 export {
   Card,
+  type CardProps,
   CardContent,
   CardDescription,
   CardFooter,
@@ -111,11 +117,38 @@ export {
   type SurfaceProps,
 } from './components/primitives/Card.js';
 export {
+  AVATAR_PALETTES,
+  AVATAR_PALETTE_IDS,
+  getAvatarGradientStyle,
+  hashAvatarSeed,
+  isSafeAvatarUrl,
+  resolveAvatarPalette,
+  type AvatarPaletteDefinition,
+  type AvatarPaletteId,
+} from './components/primitives/avatar-gradient.js';
+export {
+  WORKSPACE_GEOMETRIES,
+  WORKSPACE_GEOMETRY_IDS,
+  WorkspaceAvatar,
+  resolveWorkspaceGeometry,
+  type WorkspaceAvatarProps,
+  type WorkspaceGeometryId,
+  type WorkspaceGeometryMeta,
+} from './components/primitives/WorkspaceAvatar.js';
+export {
+  ProjectAvatar,
+  getProjectInitials,
+  type ProjectAvatarProps,
+} from './components/primitives/ProjectAvatar.js';
+export {
   Avatar,
+  AvatarGroup,
   Progress,
   Separator,
   Skeleton,
   Spinner,
+  type AvatarGroupMember,
+  type AvatarGroupProps,
   type AvatarProps,
   type ProgressProps,
   type SeparatorProps,
@@ -215,6 +248,7 @@ export {
   TabsTrigger,
   Toolbar,
   ToolbarGroup,
+  ThemeSwitcher,
   type BreadcrumbItem,
   type NavigationItemProps,
   type PaginationProps,
@@ -381,3 +415,74 @@ export {
   type SidebarProps,
   type SidebarProviderProps,
 } from './components/layout/Sidebar.js';
+
+export { Form, InputGroup, InputOTP, DatePicker, Combobox } from './components/forms/Fields.js';
+export { FieldLabel as Label } from './components/forms/index.js';
+export {
+  Accordion,
+  Toggle,
+  ToggleGroup,
+  NavigationMenu,
+} from './components/navigation/Controls.js';
+export { DataTable, BarChart, type DataColumn } from './components/data-display/DataTable.js';
+
+// System States & Isometric Illustrations (Phase 40-R5)
+export { useDelayedLoading } from './hooks/useDelayedLoading.js';
+export {
+  IsoCube,
+  IsoDot,
+  IsoGrid,
+  SystemStateIllustration,
+  isoProject,
+  toPoints,
+  type SystemStateIllustrationKind,
+  type SystemStateIllustrationProps,
+} from './illustrations/system-states/index.js';
+export {
+  ContextualEmptyState,
+  ErrorDetails,
+  ForbiddenState,
+  InlineLoader,
+  MaintenanceState,
+  NoResultsState,
+  NotFoundState,
+  OfflineState,
+  RecoveryState,
+  RefreshIndicator,
+  RouteSkeleton,
+  StartupLoader,
+  SystemErrorState,
+  SystemLoadingState,
+  SystemState,
+  SystemStateActions,
+  UnavailableState,
+  type ContextualEmptyDomain,
+  type ContextualEmptyStateProps,
+  type ErrorDetailsProps,
+  type ForbiddenStateProps,
+  type InlineLoaderProps,
+  type MaintenanceStateProps,
+  type NoResultsStateProps,
+  type NotFoundStateProps,
+  type OfflineStateProps,
+  type RecoveryStateProps,
+  type RecoveryStateVariant,
+  type RefreshIndicatorProps,
+  type RouteSkeletonProps,
+  type RouteSkeletonVariant,
+  type SanitizedErrorDiagnostic,
+  type StartupLoaderProps,
+  type SystemErrorStateProps,
+  type SystemLoadingStateProps,
+  type SystemStateActionsProps,
+  type SystemStateKind,
+  type SystemStateProps,
+  type SystemStateScope,
+  type UnavailableStateProps,
+} from './components/system-states/index.js';
+
+export {
+  FACE as replicaFace,
+  WALL as replicaWall,
+  RIM as replicaRim,
+} from './illustrations/replica-geometry.js';

@@ -30,7 +30,7 @@ export const webEnvSchema = z.object({
   VITE_APP_URL: z
     .string()
     .trim()
-    .default('http://localhost:5173')
+    .default('http://127.0.0.1:5173')
     .refine(isHttpUrl, { message: 'Must be a valid http(s) URL.' })
     .transform((url) => url.replace(/\/+$/, '')),
   VITE_API_BASE_URL: z

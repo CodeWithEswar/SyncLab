@@ -1,8 +1,8 @@
 import { useCallback, useMemo } from 'react';
+import { ApiClientError } from '../features/workspaces/workspace-api';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from 'react-router';
 import { MotionProvider, ThemeProvider, ToastProvider, TooltipProvider } from '@synclab/ui';
-import { ErrorBoundary } from '../components/ErrorBoundary';
 import type { WebConfig } from '../env';
 import { AuthProvider } from '../features/auth/providers/AuthProvider';
 import { usePreferencesStore } from '../stores/preferences-store';
@@ -20,7 +20,12 @@ export function ApplicationRoot({ config }: { readonly config: WebConfig }) {
       new QueryClient({
         defaultOptions: {
           queries: {
-            retry: 1,
+            retry: (count, error) =>
+              count < 1 &&
+              !(
+                error instanceof ApiClientError &&
+                (error.status < 500 || error.retryAt !== undefined || error.code === 'MAINTENANCE')
+              ),
             refetchOnWindowFocus: false,
             staleTime: 30_000,
           },
@@ -38,13 +43,11 @@ export function ApplicationRoot({ config }: { readonly config: WebConfig }) {
       <MotionProvider reducedMotion={reducedMotionOverride === 'reduce' ? 'always' : 'user'}>
         <TooltipProvider delayDuration={200}>
           <ToastProvider>
-            <ErrorBoundary>
-              <QueryClientProvider client={queryClient}>
-                <AuthProvider config={config} onIdentityChange={handleIdentityChange}>
-                  <RouterProvider router={router} />
-                </AuthProvider>
-              </QueryClientProvider>
-            </ErrorBoundary>
+            <QueryClientProvider client={queryClient}>
+              <AuthProvider config={config} onIdentityChange={handleIdentityChange}>
+                <RouterProvider router={router} />
+              </AuthProvider>
+            </QueryClientProvider>
           </ToastProvider>
         </TooltipProvider>
       </MotionProvider>

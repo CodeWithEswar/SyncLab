@@ -13,18 +13,8 @@ export interface PipelineStage {
   readonly status: 'local' | 'transit' | 'authoritative';
 }
 
-export interface BentoCard {
-  readonly id: string;
-  readonly eyebrow: string;
-  readonly title: string;
-  readonly description: string;
-  readonly href: string;
-  readonly icon: SyncLabIconName;
-  readonly span: 'wide' | 'normal';
-  readonly metric: string;
-}
-
 export interface ArchitectureLayer {
+  readonly icon: SyncLabIconName;
   readonly id: string;
   readonly label: string;
   readonly title: string;
@@ -35,9 +25,8 @@ export interface ArchitectureLayer {
 }
 
 export interface SolutionCard {
-  readonly id: string;
+  readonly id: 'inventory' | 'tasks' | 'ledger' | 'notes';
   readonly title: string;
-  readonly tagline: string;
   readonly challenge: string;
   readonly guarantee: string;
   readonly route: string;
@@ -58,22 +47,22 @@ export const VERIFIED_METRICS: readonly LandingMetric[] = [
   {
     value: '16',
     label: 'Workspace projects',
-    detail: 'Strict package boundaries verified via check:boundaries',
+    detail: 'Apps and packages in this workspace',
   },
   {
     value: '57 / 57',
-    label: 'Live PostgreSQL RLS tables',
-    detail: 'Verified on Supabase across all 16 applied migrations',
+    label: 'Tables with row-level security',
+    detail: 'PostgreSQL schema across 16 migrations',
   },
   {
     value: '3.27×',
     label: 'SQLite insert speedup',
-    detail: '2,000 raw node:sqlite inserts: 14.35ms → 4.39ms (Phase 37)',
+    detail: '2,000 local inserts in 4.39 ms, down from 14.35 ms',
   },
   {
     value: '99.86%',
     label: 'Statement cache hit rate',
-    detail: 'NodeSqliteAdapter median 64.41ms (2,198 hits / 3 misses)',
+    detail: '2,198 hits and 3 misses in the SQLite adapter',
   },
 ];
 
@@ -169,69 +158,20 @@ export const SYNC_PIPELINE_STAGES: readonly PipelineStage[] = [
   },
 ];
 
-export const BENTO_ECOSYSTEM: readonly BentoCard[] = [
-  {
-    id: 'playground',
-    eyebrow: 'TOPOLOGY',
-    title: 'Interactive Network Playground',
-    description:
-      'Drag virtual replicas across a React Flow canvas, sever links, trigger push/pull sync, and inspect live traffic frames.',
-    href: '/playground',
-    icon: 'topology',
-    span: 'wide',
-    metric: 'Lazy @xyflow/react chunk',
-  },
-  {
-    id: 'devices',
-    eyebrow: 'REPLICAS',
-    title: 'Virtual Device Engine',
-    description:
-      'Isolated replica identity, lifecycle state machine, clone snapshots, and independent transport gates.',
-    href: '/devices',
-    icon: 'device',
-    span: 'normal',
-    metric: 'Independent SQLite DBs',
-  },
-  {
-    id: 'datasets',
-    eyebrow: 'DOMAINS',
-    title: 'Dataset & Transaction Studio',
-    description:
-      'Dynamic schemas, inventory guards, double-entry ledgers, synthetic generators, and safe CSV export.',
-    href: '/datasets',
-    icon: 'database',
-    span: 'normal',
-    metric: '4 domain templates',
-  },
-  {
-    id: 'operations',
-    eyebrow: 'DEBUGGING',
-    title: 'Operation & Queue Intelligence',
-    description:
-      'Trace op lifecycle transitions, inspect sanitized requests, manage dead-letter queues, and verify receipts.',
-    href: '/operations',
-    icon: 'queue',
-    span: 'normal',
-    metric: 'Allowlist redaction',
-  },
-  {
-    id: 'observability',
-    eyebrow: 'TELEMETRY',
-    title: 'Observability & Benchmarks',
-    description:
-      'Bounded metric registries, W3C tracing hooks, SLO error budgets, Algorithm Arena, and regression gates.',
-    href: '/benchmarks',
-    icon: 'speed',
-    span: 'wide',
-    metric: 'Seeded microbenchmarks',
-  },
-];
+export const STUDIO_LINKS = [
+  { title: 'Playground', href: '/playground', icon: 'topology' },
+  { title: 'Devices', href: '/devices', icon: 'device' },
+  { title: 'Datasets', href: '/datasets', icon: 'database' },
+  { title: 'Operations', href: '/operations', icon: 'queue' },
+  { title: 'Benchmarks', href: '/benchmarks', icon: 'speed' },
+] as const;
 
 export const ARCHITECTURE_LAYERS: readonly ArchitectureLayer[] = [
   {
     id: 'client',
+    icon: 'device',
     label: 'Client & Local DB',
-    title: 'Offline-first runtime with zero network dependency',
+    title: 'Save changes on the device',
     summary:
       'Each replica owns its local SQLite store, atomic mutation engine, durable outbox/inbox queues, and logical clocks.',
     responsibilities: [
@@ -248,6 +188,7 @@ export const ARCHITECTURE_LAYERS: readonly ArchitectureLayer[] = [
   },
   {
     id: 'protocol',
+    icon: 'syncArrows',
     label: 'Protocol & Faults',
     title: 'Versioned operation envelopes with deterministic fingerprints',
     summary:
@@ -266,8 +207,9 @@ export const ARCHITECTURE_LAYERS: readonly ArchitectureLayer[] = [
   },
   {
     id: 'server',
+    icon: 'database',
     label: 'API & Authority',
-    title: 'Defense-in-depth Fastify API and Supabase PostgreSQL',
+    title: 'Verify each write on the server',
     summary:
       'Authoritative writes validate identity, workspace membership, and idempotency receipts inside single PostgreSQL transactions.',
     responsibilities: [
@@ -284,8 +226,9 @@ export const ARCHITECTURE_LAYERS: readonly ArchitectureLayer[] = [
   },
   {
     id: 'tooling',
+    icon: 'terminal',
     label: 'DX & Verification',
-    title: 'Composable SDK, CLI, documentation, and CI gates',
+    title: 'Test the same sync rules across tools',
     summary:
       'The exact same synchronization contracts power the web studios, developer SDK, React hooks, and terminal automation.',
     responsibilities: [
@@ -305,43 +248,35 @@ export const ARCHITECTURE_LAYERS: readonly ArchitectureLayer[] = [
 export const REAL_WORLD_SOLUTIONS: readonly SolutionCard[] = [
   {
     id: 'inventory',
-    title: 'Inventory & Warehouse',
-    tagline: 'Concurrent sales without silent overselling',
-    challenge: 'Two terminals sell offline from the same SKU stock while an ACK drops mid-flight.',
-    guarantee:
-      'Non-negative stock invariant checks + immutable op IDs prevent duplicate deductions.',
+    title: 'Inventory',
+    challenge:
+      'Two registers sell the same item. One loses its connection before the receipt arrives.',
+    guarantee: 'The server checks stock and uses the sale ID to avoid counting a retry twice.',
     route: '/examples',
     icon: 'package',
   },
   {
     id: 'tasks',
     title: 'Collaborative Tasks',
-    tagline: 'Reactive offline collections via @synclab/react',
     challenge:
-      'Teammates edit title, priority, and status independently across flaky mobile links.',
-    guarantee:
-      'Field-level merge combines non-overlapping edits while flagging genuine collisions.',
+      'Two teammates change a task on the train. One edits its title and the other its priority.',
+    guarantee: 'SyncLab merges changes to separate fields and flags conflicting edits for review.',
     route: '/react',
     icon: 'apps',
   },
   {
     id: 'ledger',
     title: 'Financial Ledger',
-    tagline: 'Double-entry journals in exact minor units',
-    challenge:
-      'Retries after network timeouts risk posting duplicate transfers or unbalanced books.',
-    guarantee:
-      'Balanced debit/credit invariant + cached authoritative receipts guarantee single effect.',
+    challenge: 'A payment times out. A second request arrives for the same transfer.',
+    guarantee: 'The ledger checks that debits and credits balance and reuses the original receipt.',
     route: '/datasets',
     icon: 'shield',
   },
   {
     id: 'notes',
     title: 'Offline Notes',
-    tagline: 'Version history and 3-way conflict inspection',
-    challenge:
-      'One device edits a note offline while another updates or tombstones the same record.',
-    guarantee: 'Tombstone-aware detection preserves both versions for explicit human review.',
+    challenge: 'A writer edits a note offline while a teammate deletes it on another device.',
+    guarantee: 'Compare the edit with the deletion before deciding which change to keep.',
     route: '/conflicts',
     icon: 'edit',
   },
@@ -469,7 +404,7 @@ export const LANDING_FAQ: readonly FaqItem[] = [
     id: 'prerelease',
     question: 'Is SyncLab v1.0 or production-deployed right now?',
     answer:
-      'No. SyncLab is currently an evidence-driven 0.1.0-alpha.1 prerelease. The monorepo, interactive studios, and live Supabase schema (57/57 tables with RLS) are built and verified locally, while public cloud deployment, npm publishing, and real-browser Playwright CI remain scheduled and honestly marked as not yet deployed.',
+      'SyncLab v0.1.0-alpha.1 is a local prerelease. You can run the studios locally. The service is not publicly deployed and the packages are not published to npm.',
   },
   {
     id: 'exactly-once',

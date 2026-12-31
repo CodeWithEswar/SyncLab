@@ -27,8 +27,8 @@ export default function HelpPage() {
   return (
     <PageLayout variant="docs">
       <PageHeader
-        title="Help & Platform Roadmap"
-        description="Reference for active Phase 03 shell capabilities, keyboard navigation, and modules scheduled for upcoming phases."
+        title="Help & Keyboard Reference"
+        description="Reference for SyncLab shell navigation, keyboard shortcuts, and platform documentation."
       />
 
       <PageSection>

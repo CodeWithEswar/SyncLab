@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useOutletContext, useParams } from 'react-router';
 import {
@@ -8,37 +8,65 @@ import {
   AlertDialogTrigger,
   Badge,
   Button,
-  ErrorState,
+  FieldDescription,
   FieldError,
   FieldLabel,
   FormField,
+  Icon,
   Input,
-  KeyValueList,
-  LoadingState,
   PanelBody,
   PanelHeader,
+  ProjectAvatar,
   Textarea,
-  Timestamp,
+  cn,
   useToast,
 } from '@synclab/ui';
-import { roleHasPermission } from '@synclab/permissions';
+import { isValidSlug, normalizeSlug, roleHasPermission } from '@synclab/permissions';
 import type { ShellOutletContext } from '../../layouts/application-shell/ApplicationShell';
-import {
-  ContentPanel,
-  PageHeader,
-  PageLayout,
-  PageSection,
-  SectionHeader,
-} from '../../layouts/page-layout/PageLayout';
+import { ContentPanel, PageLayout } from '../../layouts/page-layout/PageLayout';
 import { useAuth } from '../auth/providers/AuthProvider';
-import { RoleBadge } from '../permissions/PermissionGate';
+import { RequestFailure } from '../workspaces/RequestFailure';
+import { WorkspaceDetailsLoading } from '../workspaces/WorkspaceDetailsShell';
+import { ProjectDetailsShell } from './ProjectDetailsShell';
+import { ProjectOverviewPanel } from './ProjectOverviewPanel';
 import {
   WorkspaceAuthRequiredView,
-  WorkspaceSubnav,
   useProjectQuery,
   useWorkspaceQuery,
 } from '../workspaces/useWorkspaceQueries';
 import { ApiClientError, apiRequest } from '../workspaces/workspace-api';
+
+const PROJECT_NAME_MAX = 80;
+const PROJECT_SLUG_MAX = 64;
+const PROJECT_DESC_MAX = 400;
+
+type SlugCheckState =
+  | { readonly status: 'unchanged' }
+  | { readonly status: 'invalid'; readonly slug: string }
+  | { readonly status: 'checking'; readonly slug: string }
+  | { readonly status: 'available'; readonly slug: string }
+  | { readonly status: 'taken'; readonly slug: string }
+  | { readonly status: 'error'; readonly slug: string };
+
+function CharCounter({ current, max }: { readonly current: number; readonly max: number }) {
+  const isAtMax = current >= max;
+  const isNearMax = !isAtMax && current >= Math.floor(max * 0.9);
+  return (
+    <span
+      aria-live="off"
+      className={cn(
+        'font-mono text-[0.6875rem] tabular-nums transition-colors duration-[var(--duration-fast)]',
+        isAtMax
+          ? 'font-medium text-[var(--danger-foreground)]'
+          : isNearMax
+            ? 'text-[var(--warning-foreground)]'
+            : 'text-[var(--foreground-subtle)]',
+      )}
+    >
+      {current}/{max}
+    </span>
+  );
+}
 
 export default function ProjectDetailPage({
   mode = 'overview',
@@ -64,41 +92,130 @@ export default function ProjectDetailPage({
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [slugCheck, setSlugCheck] = useState<SlugCheckState>({ status: 'unchanged' });
+  const getAccessTokenRef = useRef(getAccessToken);
+
+  useEffect(() => {
+    getAccessTokenRef.current = getAccessToken;
+  }, [getAccessToken]);
 
   useEffect(() => {
     if (project) {
       setName(project.name);
       setDescription(project.description ?? '');
+      setSlugCheck({ status: 'unchanged' });
     }
   }, [project]);
+
+  const workspaceId = workspace?.id;
+  const projectId = project?.id;
+  const projectSlugCurrent = project?.slug ?? '';
+  const projectNameCurrent = project?.name ?? '';
+  const canCheckSlug =
+    mode === 'settings' &&
+    Boolean(workspaceId) &&
+    Boolean(projectId) &&
+    workspace?.status === 'active' &&
+    project?.status === 'active' &&
+    Boolean(workspace && roleHasPermission(workspace.role, 'project:update'));
+  const trimmedName = name.trim();
+  const candidateSlug = normalizeSlug(trimmedName).slice(0, PROJECT_SLUG_MAX);
+  const isNameChanged = project !== undefined && trimmedName !== projectNameCurrent.trim();
+
+  useEffect(() => {
+    if (
+      !canCheckSlug ||
+      !workspaceId ||
+      !projectId ||
+      !isNameChanged ||
+      candidateSlug === projectSlugCurrent
+    ) {
+      setSlugCheck((prev) => (prev.status === 'unchanged' ? prev : { status: 'unchanged' }));
+      return undefined;
+    }
+    if (candidateSlug.length === 0 || !isValidSlug(candidateSlug)) {
+      setSlugCheck((prev) =>
+        prev.status === 'invalid' && prev.slug === candidateSlug
+          ? prev
+          : { status: 'invalid', slug: candidateSlug },
+      );
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    setSlugCheck((prev) =>
+      prev.status === 'checking' && prev.slug === candidateSlug
+        ? prev
+        : { status: 'checking', slug: candidateSlug },
+    );
+
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const token = await getAccessTokenRef.current();
+          if (!token || controller.signal.aborted) return;
+          const res = await apiRequest<{ slug: string; available: boolean }>(
+            config.VITE_API_BASE_URL,
+            `/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/slug-availability?slug=${encodeURIComponent(candidateSlug)}&excludeId=${encodeURIComponent(projectId)}`,
+            token,
+            { signal: controller.signal },
+          );
+          if (controller.signal.aborted) return;
+          setSlugCheck(
+            res.available
+              ? { status: 'available', slug: res.slug }
+              : { status: 'taken', slug: res.slug },
+          );
+        } catch {
+          if (controller.signal.aborted) return;
+          setSlugCheck({ status: 'error', slug: candidateSlug });
+        }
+      })();
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    canCheckSlug,
+    candidateSlug,
+    config.VITE_API_BASE_URL,
+    isNameChanged,
+    projectId,
+    projectSlugCurrent,
+    workspaceId,
+  ]);
 
   if (accessMode !== 'authenticated') {
     return <WorkspaceAuthRequiredView title="Project" />;
   }
 
   if (workspaceQuery.isLoading || projectQuery.isLoading) {
-    return (
-      <PageLayout variant="standard">
-        <LoadingState label="Loading project…" />
-      </PageLayout>
-    );
+    return <WorkspaceDetailsLoading />;
   }
 
   if (workspaceQuery.isError || !workspace || projectQuery.isError || !project) {
     return (
-      <PageLayout variant="standard">
-        <ErrorState
-          titleAs="h1"
-          title="Project unavailable"
-          description="This project does not exist or you do not have access to view it."
-          onRetry={() => void projectQuery.refetch()}
-        />
+      <PageLayout variant="full" className="gap-4 px-3 py-4 sm:px-6">
+        {workspaceQuery.isError ? (
+          <RequestFailure
+            error={workspaceQuery.error}
+            retry={() => void workspaceQuery.refetch()}
+            busy={workspaceQuery.isFetching}
+          />
+        ) : (
+          <RequestFailure
+            error={projectQuery.error}
+            retry={() => void projectQuery.refetch()}
+            busy={projectQuery.isFetching}
+          />
+        )}
       </PageLayout>
     );
   }
 
   const base = `/w/${encodeURIComponent(workspace.slug)}`;
-  const projectBase = `${base}/p/${encodeURIComponent(project.slug)}`;
   const isWritable = workspace.status === 'active' && project.status === 'active';
   const canUpdate = isWritable && roleHasPermission(workspace.role, 'project:update');
   const canArchive = isWritable && roleHasPermission(workspace.role, 'project:archive');
@@ -109,6 +226,16 @@ export default function ProjectDetailPage({
   const canDelete =
     workspace.status === 'active' && roleHasPermission(workspace.role, 'project:delete');
 
+  const trimmedDescription = description.trim();
+  const hasDetailChanges =
+    trimmedName !== project.name.trim() ||
+    (trimmedDescription || null) !== (project.description?.trim() || null);
+  const slugBlocksSave =
+    isNameChanged &&
+    (slugCheck.status === 'checking' ||
+      slugCheck.status === 'taken' ||
+      slugCheck.status === 'invalid');
+
   const invalidate = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['projects', identity?.userId, workspace.id] }),
@@ -116,14 +243,35 @@ export default function ProjectDetailPage({
         queryKey: ['project', identity?.userId, workspace.id, project.slug],
       }),
       queryClient.invalidateQueries({ queryKey: ['workspace', identity?.userId, workspace.slug] }),
+      queryClient.invalidateQueries({ queryKey: ['audit-events', identity?.userId, workspace.id] }),
     ]);
   };
 
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!canUpdate || busy) return;
-    if (name.trim().length === 0) {
+    if (!canUpdate || busy || !hasDetailChanges) return;
+    if (trimmedName.length === 0) {
       setError('Project name is required.');
+      return;
+    }
+    if (trimmedName.length > PROJECT_NAME_MAX) {
+      setError(`Project name must be ${PROJECT_NAME_MAX} characters or fewer.`);
+      return;
+    }
+    if (trimmedDescription.length > PROJECT_DESC_MAX) {
+      setError(`Description must be ${PROJECT_DESC_MAX} characters or fewer.`);
+      return;
+    }
+    if (slugCheck.status === 'invalid') {
+      setError('Enter a name that produces a valid slug (letters, numbers, and hyphens).');
+      return;
+    }
+    if (slugCheck.status === 'checking') {
+      setError('Please wait while slug availability is checked.');
+      return;
+    }
+    if (slugCheck.status === 'taken') {
+      setError(`Slug "${slugCheck.slug}" is already taken in this workspace.`);
       return;
     }
     setBusy(true);
@@ -138,8 +286,8 @@ export default function ProjectDetailPage({
         {
           method: 'PATCH',
           body: JSON.stringify({
-            name: name.trim(),
-            description: description.trim() || null,
+            name: trimmedName,
+            description: trimmedDescription || null,
           }),
         },
       );
@@ -202,78 +350,7 @@ export default function ProjectDetailPage({
   };
 
   return (
-    <PageLayout variant="standard">
-      <PageHeader
-        title={project.name}
-        description={project.description ?? 'No project description provided.'}
-        status={
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={project.status === 'active' ? 'success' : 'warning'}>
-              {project.status}
-            </Badge>
-            <RoleBadge role={workspace.role} />
-          </div>
-        }
-        metadata={
-          <span className="font-mono text-xs text-[var(--foreground-subtle)]">
-            /{workspace.slug}/p/{project.slug}
-          </span>
-        }
-        actions={
-          mode === 'overview' ? (
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void navigate(`${projectBase}/data`)}
-              >
-                Data foundation
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void navigate(`${projectBase}/storage`)}
-              >
-                Local storage
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void navigate(`${projectBase}/queues`)}
-              >
-                Queues
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void navigate(`${projectBase}/sync`)}
-              >
-                Push sync
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void navigate(`${projectBase}/settings`)}
-              >
-                Project settings
-              </Button>
-            </div>
-          ) : (
-            <Button variant="outline" size="sm" onClick={() => void navigate(projectBase)}>
-              Back to project
-            </Button>
-          )
-        }
-        tabs={
-          <WorkspaceSubnav
-            workspaceSlug={workspace.slug}
-            role={workspace.role}
-            workspaceType={workspace.type}
-            active="projects"
-          />
-        }
-      />
-
+    <ProjectDetailsShell workspace={workspace} project={project} active={mode}>
       {error ? <FieldError>{error}</FieldError> : null}
 
       {project.status === 'archived' ? (
@@ -285,55 +362,29 @@ export default function ProjectDetailPage({
       ) : null}
 
       {mode === 'overview' ? (
-        <>
+        <ProjectOverviewPanel workspace={workspace} project={project} />
+      ) : (
+        <div className="flex min-w-0 flex-col gap-4">
           <ContentPanel>
             <PanelHeader>
-              <span className="text-xs font-medium text-[var(--foreground)]">Project metadata</span>
+              <span className="text-xs font-medium text-[var(--foreground)]">Project avatar</span>
             </PanelHeader>
             <PanelBody>
-              <KeyValueList
-                items={[
-                  { label: 'Project ID', value: project.id, mono: true },
-                  { label: 'Workspace ID', value: project.workspaceId, mono: true },
-                  { label: 'Slug', value: project.slug, mono: true },
-                  { label: 'Status', value: project.status },
-                  { label: 'Created', value: <Timestamp value={project.createdAt} /> },
-                  { label: 'Last updated', value: <Timestamp value={project.updatedAt} /> },
-                ]}
-              />
+              <div className="flex flex-wrap items-center gap-4">
+                <ProjectAvatar name={name.trim() || project.name} size="2xl" />
+                <div className="min-w-0 space-y-1">
+                  <p className="text-sm font-semibold text-[var(--foreground)]">
+                    Auto-generated identity
+                  </p>
+                  <p className="text-xs text-[var(--foreground-muted)]">
+                    Built automatically from up to two space-separated initials with a signature 3D
+                    gradient. Project avatars are not editable.
+                  </p>
+                </div>
+              </div>
             </PanelBody>
           </ContentPanel>
 
-          <PageSection>
-            <SectionHeader
-              title="Planned engineering modules"
-              description="Future SyncLab resources will attach to this project boundary without altering its security model."
-            />
-            <ContentPanel>
-              <PanelBody>
-                <KeyValueList
-                  items={[
-                    { label: 'Virtual Devices', value: 'Planned (Phase 07+)', mono: true },
-                    { label: 'Datasets', value: 'Planned (future phase)', mono: true },
-                    {
-                      label: 'Sync Operations & Outbox',
-                      value: 'Planned (Phase 08–10)',
-                      mono: true,
-                    },
-                    {
-                      label: 'Chaos Experiments & Replays',
-                      value: 'Planned (future phase)',
-                      mono: true,
-                    },
-                    { label: 'Benchmarks', value: 'Planned (future phase)', mono: true },
-                  ]}
-                />
-              </PanelBody>
-            </ContentPanel>
-          </PageSection>
-        </>
-      ) : (
-        <div className="space-y-4">
           <ContentPanel>
             <PanelHeader>
               <span className="text-xs font-medium text-[var(--foreground)]">General settings</span>
@@ -341,29 +392,106 @@ export default function ProjectDetailPage({
             <PanelBody>
               <form className="space-y-4" onSubmit={(e) => void handleSave(e)}>
                 <FormField>
-                  <FieldLabel htmlFor="proj-edit-name" required>
-                    Name
-                  </FieldLabel>
+                  <div className="flex items-center justify-between gap-2">
+                    <FieldLabel htmlFor="proj-edit-name" required>
+                      Name
+                    </FieldLabel>
+                    <CharCounter current={name.length} max={PROJECT_NAME_MAX} />
+                  </div>
                   <Input
                     id="proj-edit-name"
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    maxLength={80}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    maxLength={PROJECT_NAME_MAX}
+                    invalid={slugCheck.status === 'taken' || slugCheck.status === 'invalid'}
                     disabled={!canUpdate}
                   />
                 </FormField>
+
                 <FormField>
-                  <FieldLabel htmlFor="proj-edit-desc">Description</FieldLabel>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <FieldLabel htmlFor="proj-edit-slug">Slug</FieldLabel>
+                    {isNameChanged && slugCheck.status === 'checking' ? (
+                      <Badge tone="neutral" className="gap-1.5">
+                        <Icon name="loading" size={12} className="animate-spin" />
+                        Checking…
+                      </Badge>
+                    ) : slugCheck.status === 'available' ? (
+                      <Badge tone="success">
+                        <Icon name="check" size={12} className="mr-1" />
+                        Available
+                      </Badge>
+                    ) : slugCheck.status === 'taken' ? (
+                      <Badge tone="danger">
+                        <Icon name="close" size={12} className="mr-1" />
+                        Unavailable
+                      </Badge>
+                    ) : slugCheck.status === 'invalid' ? (
+                      <Badge tone="danger">Invalid slug</Badge>
+                    ) : slugCheck.status === 'error' ? (
+                      <Badge tone="warning">Check unavailable</Badge>
+                    ) : (
+                      <Badge tone="neutral">Read-only</Badge>
+                    )}
+                  </div>
+                  <Input id="proj-edit-slug" value={project.slug} readOnly className="font-mono" />
+                  {slugCheck.status === 'taken' ? (
+                    <FieldError>
+                      Slug <span className="font-mono">{slugCheck.slug}</span> is already taken in
+                      this workspace. Choose a different project name.
+                    </FieldError>
+                  ) : slugCheck.status === 'invalid' ? (
+                    <FieldError>
+                      Enter a project name that produces a valid slug (letters, numbers, and
+                      hyphens).
+                    </FieldError>
+                  ) : slugCheck.status === 'available' ? (
+                    <FieldDescription>
+                      Derived slug <span className="font-mono">{slugCheck.slug}</span> is available.
+                      Project URL remains{' '}
+                      <span className="font-mono">
+                        /w/{workspace.slug}/p/{project.slug}
+                      </span>
+                      .
+                    </FieldDescription>
+                  ) : slugCheck.status === 'error' ? (
+                    <FieldDescription>
+                      Could not check availability right now. Changes can still be saved.
+                    </FieldDescription>
+                  ) : (
+                    <FieldDescription>
+                      Project URL{' '}
+                      <span className="font-mono">
+                        /w/{workspace.slug}/p/{project.slug}
+                      </span>{' '}
+                      cannot be edited.
+                    </FieldDescription>
+                  )}
+                </FormField>
+
+                <FormField>
+                  <div className="flex items-center justify-between gap-2">
+                    <FieldLabel htmlFor="proj-edit-desc">Description</FieldLabel>
+                    <CharCounter current={description.length} max={PROJECT_DESC_MAX} />
+                  </div>
                   <Textarea
                     id="proj-edit-desc"
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    maxLength={400}
+                    maxLength={PROJECT_DESC_MAX}
                     disabled={!canUpdate}
                   />
                 </FormField>
                 {canUpdate ? (
-                  <Button type="submit" size="sm" loading={busy}>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    loading={busy}
+                    disabled={!hasDetailChanges || slugBlocksSave}
+                  >
                     Save changes
                   </Button>
                 ) : (
@@ -424,7 +552,7 @@ export default function ProjectDetailPage({
               ) : null}
 
               {canDelete ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--danger-border)] bg-[var(--danger-subtle)] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-panel)] border border-[var(--danger-border)] bg-[var(--danger-subtle)] p-4">
                   <div>
                     <p className="text-sm font-medium text-[var(--foreground)]">Delete project</p>
                     <p className="mt-0.5 text-xs text-[var(--foreground-muted)]">
@@ -455,6 +583,6 @@ export default function ProjectDetailPage({
           </ContentPanel>
         </div>
       )}
-    </PageLayout>
+    </ProjectDetailsShell>
   );
 }

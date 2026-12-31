@@ -138,7 +138,7 @@ export function Panel({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       className={cn(
-        'flex min-w-0 flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]',
+        'flex min-w-0 flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]',
         className,
       )}
       {...props}
@@ -211,7 +211,7 @@ export function StickyToolbar({
   return (
     <div
       className={cn(
-        'sticky top-0 z-[var(--z-sticky)] border-b border-[var(--border)] bg-[var(--background)]/95 backdrop-blur-sm',
+        'sticky top-0 z-[var(--z-sticky)] border-b border-[var(--border)] bg-[var(--background)]',
         className,
       )}
     >

@@ -1,40 +1,32 @@
 import { useNavigate, useParams } from 'react-router';
-import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  EmptyState,
-  ErrorState,
-  Icon,
-  LoadingState,
-  PanelBody,
-  PanelHeader,
-  StatCard,
-  Timestamp,
-} from '@synclab/ui';
+import { Button, Icon, Skeleton } from '@synclab/ui';
 import { roleHasPermission } from '@synclab/permissions';
-import {
-  ContentGrid,
-  ContentPanel,
-  PageHeader,
-  PageLayout,
-  PageSection,
-  SectionHeader,
-} from '../../layouts/page-layout/PageLayout';
+import { PageLayout } from '../../layouts/page-layout/PageLayout';
 import { useAuth } from '../auth/providers/AuthProvider';
-import { RoleBadge } from '../permissions/PermissionGate';
+import { ProjectGridCard } from '../projects/ProjectCards';
+import { RequestFailure } from './RequestFailure';
+import { ActivityTimelineSkeleton, WorkspaceActivityTimeline } from './WorkspaceActivityTimeline';
+import {
+  WorkspaceDetailsLoading,
+  WorkspaceDetailsShell,
+  WorkspaceEmptyPanel,
+  WorkspaceMetricCard,
+  WorkspaceSectionHeader,
+} from './WorkspaceDetailsShell';
 import {
   WorkspaceAuthRequiredView,
-  WorkspaceSubnav,
   useAuditEventsQuery,
+  useMembersQuery,
   useProjectsQuery,
   useWorkspaceQuery,
 } from './useWorkspaceQueries';
+
+const ROLE_LABELS: Readonly<Record<string, string>> = {
+  owner: 'Owner',
+  admin: 'Admin',
+  editor: 'Editor',
+  viewer: 'Viewer',
+};
 
 export default function WorkspaceOverviewPage() {
   const { workspaceSlug } = useParams<{ workspaceSlug: string }>();
@@ -46,27 +38,23 @@ export default function WorkspaceOverviewPage() {
   const projectsQuery = useProjectsQuery(workspace?.id);
   const canReadAudit = Boolean(workspace && roleHasPermission(workspace.role, 'audit:read'));
   const auditQuery = useAuditEventsQuery(workspace?.id, canReadAudit);
+  const membersQuery = useMembersQuery(workspace?.id);
 
   if (accessMode !== 'authenticated') {
     return <WorkspaceAuthRequiredView title="Workspace" />;
   }
 
   if (workspaceQuery.isLoading) {
-    return (
-      <PageLayout variant="wide">
-        <LoadingState label="Loading workspace…" />
-      </PageLayout>
-    );
+    return <WorkspaceDetailsLoading />;
   }
 
   if (workspaceQuery.isError || !workspace) {
     return (
-      <PageLayout variant="wide">
-        <ErrorState
-          titleAs="h1"
-          title="Workspace unavailable"
-          description="This workspace does not exist or you do not have access to view it."
-          onRetry={() => void workspaceQuery.refetch()}
+      <PageLayout variant="full" className="gap-4 px-3 py-4 sm:px-6">
+        <RequestFailure
+          error={workspaceQuery.error}
+          retry={() => void workspaceQuery.refetch()}
+          busy={workspaceQuery.isFetching}
         />
         <div>
           <Button variant="outline" size="sm" onClick={() => void navigate('/workspaces')}>
@@ -79,209 +67,149 @@ export default function WorkspaceOverviewPage() {
 
   const projects = projectsQuery.data ?? [];
   const activeProjects = projects.filter((p) => p.status === 'active');
+  const recentProjects = projects.slice(0, 4);
   const recentAudit = (auditQuery.data ?? []).slice(0, 5);
+  const members = membersQuery.data ?? [];
   const base = `/w/${encodeURIComponent(workspace.slug)}`;
+  const canCreateProject =
+    workspace.status === 'active' && roleHasPermission(workspace.role, 'project:create');
 
   return (
-    <PageLayout variant="wide">
-      <PageHeader
-        title={workspace.name}
-        description={workspace.description ?? 'No workspace description provided.'}
-        status={
-          <div className="flex flex-wrap items-center gap-2">
-            <RoleBadge role={workspace.role} />
-            <Badge tone="outline" className="capitalize">
-              {workspace.type}
-            </Badge>
-            {workspace.status !== 'active' ? (
-              <Badge tone="warning" className="capitalize">
-                {workspace.status.replace('_', ' ')}
-              </Badge>
-            ) : null}
-          </div>
-        }
-        metadata={
-          <span className="font-mono text-xs text-[var(--foreground-subtle)]">
-            /{workspace.slug}
-          </span>
-        }
-        actions={
-          roleHasPermission(workspace.role, 'project:create') && workspace.status === 'active' ? (
-            <Button
-              size="sm"
-              leadingIcon={<Icon name="add" size={14} />}
-              onClick={() => void navigate(`${base}/projects`)}
-            >
-              Manage projects
-            </Button>
-          ) : (
-            <Button variant="outline" size="sm" onClick={() => void navigate(`${base}/projects`)}>
-              View projects
-            </Button>
-          )
-        }
-        tabs={
-          <WorkspaceSubnav
-            workspaceSlug={workspace.slug}
-            role={workspace.role}
-            workspaceType={workspace.type}
-            active="overview"
-          />
-        }
-      />
-
-      {workspace.status !== 'active' ? (
-        <Alert
-          tone="warning"
-          title="Workspace is read-only"
-          description="This workspace is archived. Restore it in Settings before creating or modifying projects and memberships."
-        />
+    <WorkspaceDetailsShell workspace={workspace} active="overview">
+      {/* Actual workspace description only when set */}
+      {workspace.description?.trim() ? (
+        <p className="max-w-3xl text-sm leading-relaxed text-[var(--foreground-muted)]">
+          {workspace.description.trim()}
+        </p>
       ) : null}
 
-      <ContentGrid minItemWidth="13rem">
-        <StatCard
+      {/* Four compact operational metric cards (zero implementation filler) */}
+      <div className="grid grid-cols-2 gap-3 @3xl/wsd:grid-cols-4">
+        <WorkspaceMetricCard
           label="Projects"
-          value={workspace.projectCount}
-          hint={`${activeProjects.length} active`}
+          value={projectsQuery.isLoading ? '—' : workspace.projectCount}
+          hint={projectsQuery.isLoading ? undefined : `${activeProjects.length} active`}
+          icon="folder"
         />
-        <StatCard label="Members" value={workspace.memberCount} hint="Active memberships" />
-        <StatCard
+        <WorkspaceMetricCard
+          label="Members"
+          value={workspace.memberCount}
+          hint={workspace.memberCount === 1 ? 'Active member' : 'Active members'}
+          icon="user"
+        />
+        <WorkspaceMetricCard
           label="Workspace type"
           value={workspace.type === 'team' ? 'Team' : 'Personal'}
-          hint={
-            workspace.type === 'team'
-              ? 'Invitations & ownership transfer enabled'
-              : 'Single-owner workspace'
-          }
+          hint={workspace.type === 'team' ? 'Collaborative' : 'Single owner'}
+          icon="layers"
         />
-        <StatCard label="Your role" value={workspace.role} hint="Enforced server-side & via RLS" />
-      </ContentGrid>
+        <WorkspaceMetricCard
+          label="Your role"
+          value={ROLE_LABELS[workspace.role] ?? workspace.role}
+          hint={workspace.status === 'active' ? 'Active access' : 'Read-only'}
+          icon="shield"
+        />
+      </div>
 
-      <PageSection>
-        <SectionHeader
+      {/* Projects summary */}
+      <section aria-label="Projects summary" className="flex min-w-0 flex-col gap-3">
+        <WorkspaceSectionHeader
           title="Projects"
-          description="Engineering resources inside this workspace."
+          count={projectsQuery.isLoading ? undefined : String(projects.length)}
           actions={
-            <Button
-              size="compact"
-              variant="outline"
-              onClick={() => void navigate(`${base}/projects`)}
-            >
-              View all
-            </Button>
+            projects.length > 4 ? (
+              <Button
+                size="compact"
+                variant="ghost"
+                onClick={() => void navigate(`${base}/projects`)}
+                trailingIcon={<Icon name="arrowRight" size={13} />}
+              >
+                View all
+              </Button>
+            ) : null
           }
         />
+
         {projectsQuery.isLoading ? (
-          <LoadingState label="Loading projects…" />
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] gap-3">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-[140px] rounded-[var(--radius-card)]" />
+            ))}
+          </div>
+        ) : projectsQuery.isError ? (
+          <RequestFailure
+            error={projectsQuery.error}
+            retry={() => void projectsQuery.refetch()}
+            busy={projectsQuery.isFetching}
+          />
         ) : projects.length === 0 ? (
-          <EmptyState
-            titleAs="h3"
-            icon="database"
+          <WorkspaceEmptyPanel
+            icon="folder"
             title="No projects yet"
-            description="Create a project to organize future virtual devices, datasets, and simulations."
-            primaryAction={
-              roleHasPermission(workspace.role, 'project:create') &&
-              workspace.status === 'active' ? (
-                <Button size="sm" onClick={() => void navigate(`${base}/projects`)}>
-                  Open projects
+            description="Create a project to organize your engineering resources."
+            action={
+              canCreateProject ? (
+                <Button
+                  size="sm"
+                  leadingIcon={<Icon name="add" size={14} />}
+                  onClick={() => void navigate(`${base}/projects?new=1`)}
+                >
+                  New project
                 </Button>
-              ) : undefined
+              ) : null
             }
           />
         ) : (
-          <ContentGrid minItemWidth="18rem">
-            {projects.slice(0, 6).map((project) => (
-              <Card key={project.id} className="flex flex-col">
-                <CardHeader>
-                  <div className="flex items-start justify-between gap-2">
-                    <CardTitle className="truncate">{project.name}</CardTitle>
-                    <Badge tone={project.status === 'active' ? 'success' : 'warning'}>
-                      {project.status}
-                    </Badge>
-                  </div>
-                  <CardDescription className="line-clamp-2">
-                    {project.description ?? 'No description provided.'}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="mt-auto flex items-center justify-between gap-2 pt-0">
-                  <span className="font-mono text-xs text-[var(--foreground-subtle)]">
-                    /{project.slug}
-                  </span>
-                  <Button
-                    size="compact"
-                    variant="outline"
-                    onClick={() => void navigate(`${base}/p/${encodeURIComponent(project.slug)}`)}
-                  >
-                    Open
-                  </Button>
-                </CardContent>
-              </Card>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] gap-3">
+            {recentProjects.map((project) => (
+              <ProjectGridCard
+                key={project.id}
+                workspaceSlug={workspace.slug}
+                workspaceStatus={workspace.status}
+                role={workspace.role}
+                project={project}
+              />
             ))}
-          </ContentGrid>
+          </div>
         )}
-      </PageSection>
+      </section>
 
+      {/* Recent activity timeline */}
       {canReadAudit ? (
-        <PageSection>
-          <SectionHeader
-            title="Recent audit events"
-            description="Immutable workspace governance and lifecycle activity."
+        <section aria-label="Recent activity" className="flex min-w-0 flex-col gap-3">
+          <WorkspaceSectionHeader
+            title="Recent activity"
             actions={
               <Button
                 size="compact"
-                variant="outline"
+                variant="ghost"
                 onClick={() => void navigate(`${base}/activity`)}
+                trailingIcon={<Icon name="arrowRight" size={13} />}
               >
-                Full activity
+                View all activity
               </Button>
             }
           />
-          <ContentPanel>
-            <PanelHeader>
-              <span className="text-xs font-medium text-[var(--foreground)]">Latest events</span>
-            </PanelHeader>
-            <PanelBody>
-              {auditQuery.isLoading ? (
-                <LoadingState label="Loading activity…" />
-              ) : recentAudit.length === 0 ? (
-                <p className="text-xs text-[var(--foreground-muted)]">
-                  No audit events recorded yet.
-                </p>
-              ) : (
-                <ul className="divide-y divide-[var(--border)]">
-                  {recentAudit.map((event) => (
-                    <li
-                      key={event.id}
-                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <Badge
-                          tone={
-                            event.outcome === 'success'
-                              ? 'success'
-                              : event.outcome === 'denied'
-                                ? 'warning'
-                                : 'danger'
-                          }
-                        >
-                          {event.outcome}
-                        </Badge>
-                        <span className="truncate font-mono text-[var(--foreground)]">
-                          {event.action}
-                        </span>
-                      </div>
-                      <Timestamp
-                        value={event.createdAt}
-                        className="text-[var(--foreground-subtle)]"
-                      />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </PanelBody>
-          </ContentPanel>
-        </PageSection>
+
+          <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--card)] p-4 sm:p-5">
+            {auditQuery.isLoading ? (
+              <ActivityTimelineSkeleton rows={3} />
+            ) : auditQuery.isError ? (
+              <RequestFailure
+                error={auditQuery.error}
+                retry={() => void auditQuery.refetch()}
+                busy={auditQuery.isFetching}
+              />
+            ) : recentAudit.length === 0 ? (
+              <p className="text-xs text-[var(--foreground-muted)]">
+                No activity events recorded yet.
+              </p>
+            ) : (
+              <WorkspaceActivityTimeline events={recentAudit} members={members} compact />
+            )}
+          </div>
+        </section>
       ) : null}
-    </PageLayout>
+    </WorkspaceDetailsShell>
   );
 }

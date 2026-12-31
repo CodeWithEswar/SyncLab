@@ -42,31 +42,42 @@ export function ApiRequestBlock({
 }: ApiRequestBlockProps) {
   return (
     <div
+      data-ui-code="dark"
       className={cn(
-        'min-w-0 space-y-3 overflow-hidden rounded-[var(--radius-lg)] border border-[var(--code-border)] bg-[var(--code-header)] p-3.5',
+        'min-w-0 space-y-3 overflow-hidden rounded-[var(--radius-code-block)] border border-[var(--code-border)] bg-[var(--code-header)] p-4',
         className,
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Badge tone={METHOD_TONE[method]}>{method}</Badge>
+          <Badge tone={METHOD_TONE[method]} size="sm" className="shrink-0 whitespace-nowrap">
+            {method}
+          </Badge>
           <code className="break-all font-mono text-xs font-medium text-[var(--foreground)]">
             {endpoint}
           </code>
-          {illustrative ? <Badge tone="neutral">Example</Badge> : null}
+          {illustrative ? (
+            <Badge tone="neutral" size="sm" className="shrink-0 whitespace-nowrap">
+              Example
+            </Badge>
+          ) : null}
         </div>
-        <div className="flex items-center gap-2 font-mono text-[0.6875rem] tabular-nums">
+        <div className="flex shrink-0 items-center gap-2 font-mono text-[0.6875rem] tabular-nums">
           {status !== undefined ? (
             <Badge
               tone={
                 status >= 200 && status < 300 ? 'success' : status >= 400 ? 'danger' : 'warning'
               }
+              size="sm"
+              className="shrink-0 whitespace-nowrap"
             >
               HTTP {status}
             </Badge>
           ) : null}
           {durationMs !== undefined ? (
-            <span className="text-[var(--foreground-muted)]">{durationMs.toFixed(1)} ms</span>
+            <span className="whitespace-nowrap text-[var(--foreground-muted)]">
+              {durationMs.toFixed(1)} ms
+            </span>
           ) : null}
         </div>
       </div>

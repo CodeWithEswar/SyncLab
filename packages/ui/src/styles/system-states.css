@@ -1,0 +1,243 @@
+/*
+ * SyncLab Phase 40-R5 — System States, Loading & Isometric SVG Animation Styles
+ *
+ * Uses compositor-only transforms and opacity to keep animations lightweight.
+ * All motion pauses cleanly offscreen ([data-playing='false']), under
+ * prefers-reduced-motion: reduce, and under :root[data-motion='reduce'].
+ */
+
+.sys-svg[data-playing='false'] * {
+  animation-play-state: paused !important;
+}
+.sys-svg[data-reduced-motion='true'] * {
+  animation: none !important;
+}
+.sys-anim-resolve {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sys-resolve 340ms ease-out backwards;
+}
+.sys-anim-packet {
+  stroke-dasharray: 14 286;
+  animation: sys-packet 4s linear infinite;
+}
+.sys-anim-reconnect {
+  animation: sys-reconnect 3.4s ease-in-out infinite;
+}
+@keyframes sys-reconnect {
+  0%,
+  100% {
+    transform: translateX(-22px);
+    opacity: 0.2;
+  }
+  50% {
+    transform: translateX(22px);
+    opacity: 1;
+  }
+}
+@keyframes sys-packet {
+  to {
+    stroke-dashoffset: -300;
+  }
+}
+@keyframes sys-resolve {
+  from {
+    transform: scale(0.94);
+    opacity: 0;
+  }
+}
+
+.sys-anim-assemble-left {
+  animation: sys-assemble-left 780ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sys-anim-assemble-right {
+  animation: sys-assemble-right 780ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sys-anim-assemble-top {
+  animation: sys-assemble-top 780ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sys-anim-pulse {
+  animation: sys-pulse 2.6s ease-in-out infinite;
+}
+
+.sys-anim-pulse-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sys-pulse-ring 2.6s ease-out infinite;
+}
+
+.sys-anim-dash {
+  stroke-dasharray: 6 6;
+  animation: sys-dash 1.8s linear infinite;
+}
+
+.sys-anim-drift-left {
+  animation: sys-drift-left 4.8s ease-in-out infinite;
+}
+
+.sys-anim-drift-right {
+  animation: sys-drift-right 4.8s ease-in-out infinite;
+}
+
+.sys-progress-track {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-elevated);
+}
+
+.sys-progress-bar {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 38%;
+  border-radius: var(--radius-pill);
+  background-color: var(--foreground);
+  animation: sys-indeterminate 1.55s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.sys-skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--surface-elevated);
+}
+
+.sys-skeleton-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--foreground) 6%, transparent) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: sys-shimmer 1.8s ease-in-out infinite;
+}
+
+@keyframes sys-assemble-left {
+  0% {
+    transform: translate(-38px, 19px);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate(0, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes sys-assemble-right {
+  0% {
+    transform: translate(38px, 19px);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate(0, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes sys-assemble-top {
+  0% {
+    transform: translate(18px, -16px);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate(0, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes sys-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes sys-pulse-ring {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+@keyframes sys-dash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+@keyframes sys-drift-left {
+  0%,
+  100% {
+    transform: translate(-6px, 3px);
+  }
+  50% {
+    transform: translate(0, 0);
+  }
+}
+
+@keyframes sys-drift-right {
+  0%,
+  100% {
+    transform: translate(6px, -3px);
+  }
+  50% {
+    transform: translate(0, 0);
+  }
+}
+
+@keyframes sys-indeterminate {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+@keyframes sys-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sys-svg *,
+  .sys-progress-bar,
+  .sys-skeleton-shimmer::after {
+    animation: none !important;
+  }
+  .sys-progress-bar {
+    width: 100%;
+    opacity: 0.35;
+  }
+  .sys-skeleton-shimmer::after {
+    display: none;
+  }
+}
+
+:root[data-motion='reduce'] .sys-svg *,
+:root[data-motion='reduce'] .sys-progress-bar,
+:root[data-motion='reduce'] .sys-skeleton-shimmer::after {
+  animation: none !important;
+}
+:root[data-motion='reduce'] .sys-progress-bar {
+  width: 100%;
+  opacity: 0.35;
+}
+:root[data-motion='reduce'] .sys-skeleton-shimmer::after {
+  display: none;
+}

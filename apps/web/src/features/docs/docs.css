@@ -1,0 +1,267 @@
+/*
+ * SyncLab Phase 40-R10 — Standalone Expo-Inspired Documentation Shell
+ *
+ * Stationary header + left navigation + right table of contents using CSS Grid.
+ * Only internal panel contents scroll; never applies global overflow-hidden to other routes.
+ */
+
+.docs-shell {
+  --docs-header-height: 3.75rem; /* 60px */
+  --docs-sidebar-width: 17rem; /* 272px */
+  --docs-toc-width: 15.5rem; /* 248px */
+
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--docs-header-height) minmax(0, 1fr);
+  overflow: hidden;
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+.docs-shell[data-sidebar-collapsed='true'] {
+  --docs-sidebar-width: 0px;
+}
+
+.docs-viewport {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  transition: grid-template-columns var(--duration-complex, 280ms)
+    var(--ease-enter, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+@media (min-width: 1024px) {
+  .docs-viewport {
+    grid-template-columns: var(--docs-sidebar-width) minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 1280px) {
+  .docs-viewport {
+    grid-template-columns: var(--docs-sidebar-width) minmax(0, 1fr) var(--docs-toc-width);
+  }
+}
+
+.docs-sidebar {
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  border-right-color: var(--border);
+  transition:
+    border-right-color var(--duration-standard, 180ms) ease,
+    visibility 0s linear 0s;
+}
+
+.docs-sidebar-inner {
+  width: 17rem;
+  height: 100%;
+  min-height: 0;
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    opacity var(--duration-standard, 180ms) ease,
+    transform var(--duration-complex, 280ms) var(--ease-enter, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.docs-shell[data-sidebar-collapsed='true'] .docs-sidebar {
+  pointer-events: none;
+  border-right-color: transparent;
+  visibility: hidden;
+  transition:
+    border-right-color var(--duration-standard, 180ms) ease,
+    visibility 0s linear var(--duration-complex, 280ms);
+}
+
+.docs-shell[data-sidebar-collapsed='true'] .docs-sidebar-inner {
+  opacity: 0;
+  transform: translateX(-12px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .docs-viewport,
+  .docs-sidebar,
+  .docs-sidebar-inner {
+    transition: none;
+  }
+}
+
+:root[data-motion='reduce'] .docs-viewport,
+:root[data-motion='reduce'] .docs-sidebar,
+:root[data-motion='reduce'] .docs-sidebar-inner {
+  transition: none;
+}
+
+.docs-main,
+.docs-toc {
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.docs-main {
+  scrollbar-gutter: stable;
+}
+
+.docs-article {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 1rem;
+  line-height: 1.7;
+}
+
+.docs-article section {
+  min-width: 0;
+}
+
+.docs-article h2 {
+  scroll-margin-top: 1.5rem;
+}
+
+.docs-article h3 {
+  scroll-margin-top: 1.5rem;
+}
+
+/* Curved sidebar tree connectors linking parent categories to child links */
+.docs-tree-list {
+  position: relative;
+  margin-left: 0.75rem;
+  list-style: none;
+  padding: 0;
+}
+
+.docs-tree-item {
+  position: relative;
+  padding-left: 1rem;
+}
+
+/* Curved L-branch entering each child row (1px crisp geometry, exact 16px row midpoint) */
+.docs-tree-item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0.8125rem;
+  height: 1rem;
+  border-left: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-bottom-left-radius: 0.5rem;
+  pointer-events: none;
+}
+
+/* Vertical rail continuing cleanly through space-y-0.5 (2px) to the next sibling */
+.docs-tree-item:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: -0.125rem;
+  width: 1px;
+  background-color: var(--border);
+  pointer-events: none;
+}
+
+/* Single smooth active path overlay aligned pixel-for-pixel onto the 1px base rail */
+.docs-tree-active-path {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0.8125rem;
+  border-left: 1px solid var(--foreground-secondary);
+  border-bottom: 1px solid var(--foreground-secondary);
+  border-bottom-left-radius: 0.5rem;
+  pointer-events: none;
+  z-index: 2;
+  transition:
+    height var(--duration-complex, 260ms) var(--ease-enter, cubic-bezier(0.16, 1, 0.3, 1)),
+    opacity var(--duration-standard, 180ms) ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .docs-tree-active-path {
+    transition: none;
+  }
+}
+
+:root[data-motion='reduce'] .docs-tree-active-path {
+  transition: none;
+}
+
+@keyframes docs-iso-flow {
+  from {
+    stroke-dashoffset: 32;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes docs-iso-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes docs-iso-pulse {
+  0%,
+  100% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(1.45);
+  }
+}
+
+.docs-iso-flow {
+  stroke-dasharray: 5 11;
+  animation: docs-iso-flow 1.4s linear infinite;
+}
+
+.docs-iso-flow-fast {
+  stroke-dasharray: 7 9;
+  animation: docs-iso-flow 0.72s linear infinite;
+}
+
+.docs-iso-float {
+  animation: docs-iso-float 4.2s ease-in-out infinite;
+}
+
+.docs-iso-float-delay {
+  animation: docs-iso-float 4.2s ease-in-out 0.9s infinite;
+}
+
+.docs-iso-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: docs-iso-pulse 2.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .docs-iso-flow,
+  .docs-iso-flow-fast,
+  .docs-iso-float,
+  .docs-iso-float-delay,
+  .docs-iso-pulse {
+    animation: none;
+  }
+}
+
+:root[data-motion='reduce'] .docs-iso-flow,
+:root[data-motion='reduce'] .docs-iso-flow-fast,
+:root[data-motion='reduce'] .docs-iso-float,
+:root[data-motion='reduce'] .docs-iso-float-delay,
+:root[data-motion='reduce'] .docs-iso-pulse {
+  animation: none;
+}

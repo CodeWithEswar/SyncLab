@@ -179,5 +179,15 @@ describe('@synclab/permissions Phase 05 matrix & policies', () => {
     expect(sanitizeReturnPath('https://evil.com')).toBe('/');
     expect(sanitizeReturnPath('//evil.com')).toBe('/');
     expect(sanitizeReturnPath('/auth/callback?code=1')).toBe('/');
+    for (const path of [
+      '/AUTH/sign-in',
+      '/a/../auth/sign-in',
+      '/%2fexample.test',
+      '/%5Cexample.test',
+      '/auth%2fcallback',
+      '/bad%',
+      '/a%0ab',
+    ])
+      expect(sanitizeReturnPath(path)).toBe('/');
   });
 });

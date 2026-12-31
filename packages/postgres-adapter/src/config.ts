@@ -17,6 +17,8 @@ export const postgresAdapterConfigSchema = z.object({
    * Never disable `rejectUnauthorized` merely to silence cert errors.
    */
   ssl: z.boolean().default(true),
+  /** Optional PEM-encoded CA certificate bundle (e.g., Supabase Root 2021 CA `prod-ca-2021.crt`). */
+  sslCa: z.string().trim().min(1).optional(),
   allowSelfSignedForLocalTest: z.boolean().default(false),
 });
 

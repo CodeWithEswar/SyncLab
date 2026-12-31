@@ -18,6 +18,9 @@ import {
   type ThemeMode,
 } from '@synclab/ui';
 import { KEYBOARD_SHORTCUTS, formatShortcutKeys } from '../../app/registry/shortcuts';
+import { useOutletContext, useSearchParams } from 'react-router';
+import type { ShellOutletContext } from '../../layouts/application-shell/ApplicationShell';
+import { NotificationPreferencesSection } from '../../features/notifications/NotificationPreferencesSection';
 import {
   ContentPanel,
   PageHeader,
@@ -39,6 +42,13 @@ const THEME_OPTIONS = [
 export default function SettingsPage() {
   const { mode, setMode } = useTheme();
   const { notify } = useToast();
+  const { config } = useOutletContext<ShellOutletContext>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get('tab');
+  const activeTab =
+    rawTab === 'workspace' || rawTab === 'notifications' || rawTab === 'keyboard'
+      ? rawTab
+      : 'appearance';
 
   const sidebarCollapsed = usePreferencesStore((state) => state.sidebarCollapsed);
   const setSidebarCollapsed = usePreferencesStore((state) => state.setSidebarCollapsed);
@@ -52,13 +62,20 @@ export default function SettingsPage() {
     <PageLayout variant="settings">
       <PageHeader
         title="Settings"
-        description="Manage non-sensitive local appearance, workspace layout, and keyboard preferences. Authentication and cloud account settings arrive in Phase 04."
+        description="Manage appearance, notification preferences, workspace layout, and keyboard shortcuts."
       />
 
-      <Tabs defaultValue="appearance">
+      <Tabs
+        value={activeTab}
+        onValueChange={(next) => {
+          if (next === 'appearance') setSearchParams({}, { replace: true });
+          else setSearchParams({ tab: next }, { replace: true });
+        }}
+      >
         <TabsList>
           <TabsTrigger value="appearance">Appearance</TabsTrigger>
           <TabsTrigger value="workspace">Workspace Layout</TabsTrigger>
+          <TabsTrigger value="notifications">Notifications</TabsTrigger>
           <TabsTrigger value="keyboard">Keyboard</TabsTrigger>
         </TabsList>
 
@@ -167,6 +184,12 @@ export default function SettingsPage() {
                 </div>
               </PanelBody>
             </ContentPanel>
+          </PageSection>
+        </TabsContent>
+
+        <TabsContent value="notifications">
+          <PageSection>
+            <NotificationPreferencesSection config={config} />
           </PageSection>
         </TabsContent>
 

@@ -1,0 +1,336 @@
+/*
+ * SyncLab Phase 40-R5 — Editorial Landing & Convergence Network Styles
+ * - Dark mode: monochrome deep Graphite canvas with full-pill CTAs.
+ * - Light mode: pure white canvas (#ffffff), hero-only sky-blue atmospheric wash
+ *   (#cfe7ff / #a8c8e8), pure black 8px-rounded CTAs, and inline link blue (#0d74ce).
+ * - Restrained opacity/transform animations honoring prefers-reduced-motion (HERO-007, HERO-008).
+ */
+
+/* Hero-only sky-blue atmospheric wash scoped strictly to Light Mode */
+[data-theme='light'] .sl-hero-wash {
+  background-image:
+    radial-gradient(
+      ellipse 78% 68% at 50% 8%,
+      var(--gradient-sky-light) 0%,
+      color-mix(in srgb, var(--gradient-sky-mid) 58%, transparent) 34%,
+      transparent 74%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--gradient-sky-light) 45%, var(--background)) 0%,
+      var(--background) 88%
+    );
+}
+
+.sl-container {
+  width: min(calc(100% - 2rem), 1200px);
+  margin-inline: auto;
+}
+
+@media (min-width: 640px) {
+  .sl-container {
+    width: min(90%, 1200px);
+  }
+}
+
+.sl-landing {
+  --sl-panel: var(--surface);
+}
+
+[data-theme='light'] .sl-landing {
+  --sl-panel: var(--surface-hover);
+}
+
+.sl-landing section[id] {
+  scroll-margin-top: 5rem;
+}
+
+.sl-band {
+  padding-block: clamp(4rem, 8vw, 6rem);
+}
+
+.sl-panel {
+  background: var(--sl-panel);
+  border-radius: var(--radius-xxl);
+}
+
+.sl-title,
+.sl-subtitle {
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+  line-height: 1.1;
+}
+.sl-title {
+  font-size: clamp(2rem, 4vw, 3rem);
+}
+.sl-subtitle {
+  font-size: clamp(1.6rem, 2.6vw, 2rem);
+}
+.sl-description {
+  margin-top: 1.25rem;
+  line-height: 1.5;
+  font-size: 0.9375rem;
+  text-wrap: pretty;
+  color: var(--foreground-muted);
+}
+
+.sl-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 1.25rem;
+  font-weight: 500;
+  color: var(--text-link, var(--information-foreground));
+}
+.sl-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.sl-tool {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(2rem, 4vw, 3.5rem) 1.25rem;
+  transition: background-color 180ms;
+}
+.sl-tool:hover {
+  background-color: color-mix(in srgb, var(--sl-panel), var(--foreground) 4%);
+}
+.sl-tool .sl-subtitle {
+  font-size: 1.5rem;
+}
+.sl-sdk-mark {
+  width: min(48%, 11rem);
+  margin-bottom: 1rem;
+  mask-image: linear-gradient(150deg, transparent, black 40%, black 68%, transparent);
+}
+.sl-bindings {
+  background-image:
+    radial-gradient(ellipse 42% 55% at 35% 122%, var(--information) 0%, transparent 90%),
+    radial-gradient(ellipse 50% 52% at 75% 125%, var(--success) 0%, transparent 90%);
+}
+@media (min-width: 640px) {
+  .sl-bindings {
+    flex-direction: row;
+  }
+}
+.sl-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1.5rem;
+  border-radius: var(--radius-pill);
+  color: var(--primary-foreground);
+  background: var(--primary);
+  font-weight: 500;
+}
+.sl-closing {
+  margin-top: 4rem;
+  padding-block: 6rem 9rem;
+  background: linear-gradient(transparent 45%, var(--sidebar));
+}
+.sl-closing::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 4rem 0 auto;
+  margin-inline: auto;
+  width: min(90%, 42rem);
+  aspect-ratio: 1;
+  border-radius: 36%;
+  background: linear-gradient(var(--sl-panel), transparent 55%);
+  box-shadow:
+    inset 0 1px 0 var(--border),
+    inset 0 16px 40px var(--neutral-bg);
+  mask-image: linear-gradient(black, transparent 52%);
+}
+
+.sl-code [role='tab'],
+.sl-architecture [role='tab'] {
+  gap: 0.5rem;
+  padding: 0.75rem 0.25rem;
+  min-height: 3rem;
+  height: auto;
+  font-size: clamp(0.75rem, 1.25vw, 0.875rem);
+  border-radius: var(--radius-lg);
+  white-space: normal;
+  line-height: 1.4;
+  background: var(--background);
+}
+.sl-architecture [role='tab'] {
+  position: relative;
+  flex-direction: column;
+  background: var(--sl-panel);
+  min-height: 6rem;
+  overflow: hidden;
+}
+.sl-code [role='tab'][data-state='active'],
+.sl-architecture [role='tab'][data-state='active'] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.sl-architecture [role='tab'][data-state='active']::after {
+  position: absolute;
+  content: '';
+  inset: auto 0 0;
+  height: 4px;
+  background: var(--information);
+  transform-origin: left;
+}
+.sl-architecture details[open] summary svg {
+  transform: rotate(45deg);
+}
+.sl-architecture summary::-webkit-details-marker {
+  display: none;
+}
+.sl-code [role='tabpanel'] {
+  margin: 0;
+}
+.sl-example {
+  transition: background-color 180ms;
+}
+.sl-example:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--sl-panel), var(--foreground) 4%);
+}
+.sl-writing {
+  stroke-dasharray: 36;
+  stroke-dashoffset: 25;
+}
+.sl-closing-echo {
+  position: absolute;
+  inset: 1rem 0 auto;
+  width: min(112%, 54rem);
+  aspect-ratio: 1;
+  margin: auto;
+  z-index: -2;
+  border-radius: 36%;
+  border: 1px solid var(--border);
+  mask-image: linear-gradient(black, transparent 42%);
+}
+
+@media (max-width: 400px) {
+  .sl-code [role='tab'] {
+    flex-direction: column;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sl-code [role='tabpanel'],
+  .sl-architecture [role='tabpanel'] {
+    animation: sl-reveal 0.28s ease-out both;
+  }
+  .sl-architecture [role='tab'][data-state='active']::after {
+    animation: sl-route 0.5s ease-out both;
+  }
+  .sl-example svg [class^='sl-'],
+  .sl-react-tiles span,
+  .sl-stores span,
+  .sl-sdk-mark,
+  .sl-architecture summary svg {
+    transition:
+      transform 0.45s cubic-bezier(0.2, 0.7, 0.3, 1),
+      rotate 0.4s,
+      stroke-dashoffset 0.45s,
+      mask-position 0.6s;
+  }
+  .sl-scan {
+    --sl-distance: 30px;
+  }
+  .sl-slide {
+    --sl-distance: -29px;
+  }
+  .sl-credit {
+    --sl-distance: 10px;
+  }
+  .sl-debit {
+    --sl-distance: -10px;
+  }
+  .sl-example:is(:hover, :focus-visible)
+    :is(.sl-slide, .sl-credit, .sl-debit, .sl-scan, .sl-pencil) {
+    transform: translateX(var(--sl-distance));
+  }
+  .sl-example:is(:hover, :focus-visible) .sl-writing {
+    stroke-dashoffset: 0;
+  }
+  .sl-pencil {
+    --sl-distance: 25px;
+  }
+  .sl-sdk-mark {
+    mask-size: 145% 145%;
+    mask-position: 100% 100%;
+  }
+  .sl-tool:is(:hover, :focus-visible) .sl-sdk-mark {
+    mask-position: 0 0;
+  }
+  .sl-tool:is(:hover, :focus-visible) .sl-react-tiles span:first-child {
+    transform: translateX(-10px);
+    rotate: 0deg;
+  }
+  .sl-tool:is(:hover, :focus-visible) .sl-react-tiles span:last-child {
+    transform: translateX(10px);
+    rotate: 0deg;
+  }
+  .sl-tool:is(:hover, :focus-visible) .sl-stores span {
+    rotate: 0deg;
+  }
+  .sl-tool:is(:hover, :focus-visible) .sl-stores span:first-child {
+    transform: translateX(-8px);
+  }
+  .sl-tool:is(:hover, :focus-visible) .sl-stores span:last-child {
+    transform: translateX(8px);
+  }
+  .sl-tool:is(:hover, :focus-visible) .sl-command {
+    animation: sl-type 0.85s steps(16) both;
+  }
+  .sl-closing:has(a:is(:hover, :focus-visible)) .sl-closing-echo {
+    animation: sl-echo 1s ease-out;
+  }
+  @keyframes sl-reveal {
+    from {
+      opacity: 0.35;
+      transform: translateX(-8px);
+    }
+  }
+  @keyframes sl-route {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes sl-type {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0);
+    }
+  }
+  @keyframes sl-echo {
+    50% {
+      transform: scaleX(1.16);
+      opacity: 0.25;
+    }
+  }
+}
+
+/* Touch screens can scrub the illustration as the card enters the viewport. */
+@supports (animation-timeline: view()) {
+  @media (hover: none) and (prefers-reduced-motion: no-preference) {
+    .sl-example {
+      view-timeline-name: --sl-card;
+    }
+    .sl-example :is(.sl-slide, .sl-credit, .sl-debit, .sl-scan, .sl-pencil, .sl-writing) {
+      animation: sl-card-motion linear both;
+      animation-timeline: --sl-card;
+      animation-range: entry 30% entry 100%;
+    }
+    @keyframes sl-card-motion {
+      to {
+        transform: translateX(var(--sl-distance, 0px));
+        stroke-dashoffset: 0;
+      }
+    }
+  }
+}

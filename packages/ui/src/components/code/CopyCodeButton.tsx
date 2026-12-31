@@ -32,10 +32,10 @@ export function CopyCodeButton({
       onClick={() => void copy(value)}
       aria-label={ariaLabel ?? (status === 'copied' ? copiedLabel : `${label} to clipboard`)}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[var(--radius-xs)] border border-transparent text-[0.6875rem] font-medium whitespace-nowrap transition-colors',
+        'inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--radius-button)] border border-transparent text-[0.6875rem] font-medium whitespace-nowrap transition-colors',
         'text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]',
         'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]',
-        compact ? 'h-6 px-1.5' : 'h-7 min-w-[3.75rem] px-2',
+        compact ? 'h-7 px-2.5' : 'h-7 min-w-[4rem] px-3',
         status === 'copied' && 'text-[var(--success-foreground)]',
         status === 'error' && 'text-[var(--danger-foreground)]',
         className,
@@ -43,7 +43,7 @@ export function CopyCodeButton({
     >
       <Icon
         name={status === 'copied' ? 'check' : status === 'error' ? 'warning' : 'copy'}
-        size={12}
+        size={13}
       />
       <span>{display}</span>
     </button>

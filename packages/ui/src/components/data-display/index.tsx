@@ -10,7 +10,7 @@ import type { SyncState } from '../../foundations/tokens/index.js';
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard.js';
 import { Icon } from '../../icons/index.js';
 import { cn } from '../../utils/cn.js';
-import { formatTimestamp } from '../../utils/format.js';
+import { formatTimestamp, type TimestampMode } from '../../utils/format.js';
 import { StatusIndicator } from '../feedback/index.js';
 
 export function ScrollArea({
@@ -21,32 +21,45 @@ export function ScrollArea({
   readonly className?: string;
 }) {
   return (
-    <ScrollAreaPrimitive.Root className={cn('relative overflow-hidden', className)}>
-      <ScrollAreaPrimitive.Viewport className="h-full w-full rounded-[inherit]">
+    <ScrollAreaPrimitive.Root
+      className={cn('relative min-w-0 max-w-full overflow-hidden', className)}
+    >
+      <ScrollAreaPrimitive.Viewport
+        tabIndex={0}
+        className="h-full w-full rounded-[inherit] focus-visible:outline-offset-[-2px]"
+      >
         {children}
       </ScrollAreaPrimitive.Viewport>
       <ScrollAreaPrimitive.Scrollbar
         orientation="vertical"
         className="flex w-2 touch-none p-0.5 select-none"
       >
-        <ScrollAreaPrimitive.Thumb className="relative flex-1 rounded-full bg-[var(--border-strong)]" />
+        <ScrollAreaPrimitive.Thumb className="relative flex-1 rounded-full bg-[var(--scrollbar-thumb)]" />
       </ScrollAreaPrimitive.Scrollbar>
       <ScrollAreaPrimitive.Scrollbar
         orientation="horizontal"
         className="flex h-2 touch-none flex-col p-0.5 select-none"
       >
-        <ScrollAreaPrimitive.Thumb className="relative flex-1 rounded-full bg-[var(--border-strong)]" />
+        <ScrollAreaPrimitive.Thumb className="relative flex-1 rounded-full bg-[var(--scrollbar-thumb)]" />
       </ScrollAreaPrimitive.Scrollbar>
       <ScrollAreaPrimitive.Corner />
     </ScrollAreaPrimitive.Root>
   );
 }
 
-export function Table({ className, ...props }: TableHTMLAttributes<HTMLTableElement>) {
+export function Table({
+  className,
+  stickyHeader = false,
+  ...props
+}: TableHTMLAttributes<HTMLTableElement> & { readonly stickyHeader?: boolean }) {
   return (
-    <div className="w-full overflow-x-auto rounded-[var(--radius-md)] border border-[var(--border)]">
+    <div
+      tabIndex={0}
+      data-sticky={stickyHeader}
+      className="scrollbar-premium data-[sticky=true]:max-h-80 data-[sticky=true]:[&_thead]:sticky data-[sticky=true]:[&_thead]:top-0 min-w-0 max-w-full w-full overflow-x-auto overscroll-x-contain focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--focus-ring)] rounded-[var(--radius-card)] border border-[var(--border)]"
+    >
       <table
-        className={cn('w-full border-collapse text-left text-[0.8125rem]', className)}
+        className={cn('w-full border-collapse tabular-nums text-left text-[0.8125rem]', className)}
         {...props}
       />
     </div>
@@ -74,7 +87,7 @@ export function TableHeader({ className, ...props }: HTMLAttributes<HTMLTableSec
 export function TableBody({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
   return (
     <tbody
-      className={cn('divide-y divide-[var(--border)] bg-[var(--surface)]', className)}
+      className={cn('divide-y divide-[var(--border)] bg-[var(--card)]', className)}
       {...props}
     />
   );
@@ -82,7 +95,10 @@ export function TableBody({ className, ...props }: HTMLAttributes<HTMLTableSecti
 
 export function TableRow({ className, ...props }: HTMLAttributes<HTMLTableRowElement>) {
   return (
-    <tr className={cn('transition-colors hover:bg-[var(--surface-hover)]', className)} {...props} />
+    <tr
+      className={cn('transition-colors hover:bg-[var(--surface-hover)]/55', className)}
+      {...props}
+    />
   );
 }
 
@@ -91,7 +107,7 @@ export function TableHead({ className, ...props }: ThHTMLAttributes<HTMLTableCel
     <th
       scope="col"
       className={cn(
-        'h-9 px-3 text-xs font-medium whitespace-nowrap text-[var(--foreground-muted)]',
+        'h-10 px-3.5 py-2.5 text-xs font-semibold tracking-[0.02em] whitespace-nowrap text-[var(--foreground)]',
         className,
       )}
       {...props}
@@ -102,7 +118,7 @@ export function TableHead({ className, ...props }: ThHTMLAttributes<HTMLTableCel
 export function TableCell({ className, ...props }: TdHTMLAttributes<HTMLTableCellElement>) {
   return (
     <td
-      className={cn('px-3 py-2.5 align-middle text-[var(--foreground-secondary)]', className)}
+      className={cn('px-3.5 py-2.5 align-top text-[var(--foreground-secondary)]', className)}
       {...props}
     />
   );
@@ -295,17 +311,25 @@ export function Timestamp({
   className,
 }: {
   readonly value: string | number | Date;
-  readonly mode?: 'time' | 'datetime' | 'iso';
+  readonly mode?: TimestampMode;
   readonly className?: string;
 }) {
   const iso = formatTimestamp(value, 'iso');
   const display = formatTimestamp(value, mode);
+  const isHuman = mode === 'date' || mode === 'local' || mode === 'relative';
+  const title =
+    iso === 'Invalid time'
+      ? undefined
+      : isHuman
+        ? `${formatTimestamp(value, 'local')} (${iso})`
+        : iso;
   return (
     <time
       dateTime={iso === 'Invalid time' ? undefined : iso}
-      title={iso}
+      title={title}
       className={cn(
-        'font-mono text-xs text-[var(--foreground-muted)] tabular-nums whitespace-nowrap',
+        'text-xs text-[var(--foreground-muted)] tabular-nums whitespace-nowrap',
+        isHuman ? 'font-sans' : 'font-mono',
         className,
       )}
     >

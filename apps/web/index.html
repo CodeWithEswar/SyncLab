@@ -20,11 +20,138 @@
       content="Offline-first synchronization engine, distributed systems simulation lab, and developer SDK."
     />
     <meta name="color-scheme" content="dark light" />
+    <script src="/theme-init.js"></script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>SyncLab — Break the network. Trust the data.</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background-color: #09090b;
+        color: #fafafa;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      }
+      html[data-theme='light'],
+      html[data-theme='light'] body {
+        background-color: #ffffff;
+        color: #1c2024;
+      }
+      .sl-boot {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        padding: 24px;
+        box-sizing: border-box;
+      }
+      .sl-boot-bar {
+        width: 120px;
+        height: 2px;
+        border-radius: 9999px;
+        background: currentColor;
+        opacity: 0.65;
+        overflow: hidden;
+        background: color-mix(in srgb, currentColor 15%, transparent);
+      }
+      .sl-boot-bar::before {
+        content: '';
+        display: block;
+        width: 42%;
+        height: 100%;
+        background: currentColor;
+      }
+      .sl-boot svg {
+        width: min(44vw, 190px);
+        height: auto;
+      }
+      .sl-boot p {
+        margin: 0;
+        font-size: 14px;
+        opacity: 0.8;
+      }
+      .sl-boot a {
+        color: inherit;
+        text-underline-offset: 4px;
+      }
+      #startup-recovery h2 {
+        font-size: 24px;
+        letter-spacing: -0.025em;
+        margin: 0;
+      }
+      html[data-reload] .sl-boot svg {
+        width: 96px;
+      }
+      @keyframes sl-join {
+        from {
+          transform: translate(-40px, -20px);
+          opacity: 0;
+        }
+        to {
+          transform: translate(0, 0);
+          opacity: 1;
+        }
+      }
+      @keyframes sl-trace {
+        from {
+          transform: translateX(-100%);
+        }
+        to {
+          transform: translateX(250%);
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        html:not([data-motion='reduce']) .sl-boot-bar::before {
+          animation: sl-trace 1.25s ease-in-out infinite;
+        }
+        html:not([data-motion='reduce']) .sl-boot use {
+          animation: sl-join 0.6s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+        }
+        .sl-boot use:nth-of-type(2) {
+          animation-delay: 90ms;
+        }
+        .sl-boot use:nth-of-type(3) {
+          animation-delay: 180ms;
+        }
+      }
+      body > #startup-recovery {
+        display: none;
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="sl-boot" role="status" aria-live="polite" aria-label="Initializing SyncLab">
+        <svg viewBox="0 0 200 130" aria-hidden="true" fill="none">
+          <defs>
+            <g id="sl-slice" stroke="currentColor" stroke-linejoin="round">
+              <path d="M42 52v9l58 32 58-32v-9" fill="currentColor" opacity=".4" />
+              <path d="M42 52l58-32 58 32-58 32Z" fill="var(--background,Canvas)" />
+              <path d="M42 52l58-32 58 32-58 32Z" fill="currentColor" opacity=".12" />
+            </g>
+          </defs>
+          <use href="#sl-slice" y="34" />
+          <use href="#sl-slice" y="17" />
+          <use href="#sl-slice" />
+          <g fill="currentColor" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+            <path d="M100 38v14l-15 9m15-9 15 9" fill="none" />
+            <circle cx="100" cy="38" r="3" />
+            <circle cx="85" cy="61" r="3" />
+            <circle cx="115" cy="61" r="3" />
+          </g>
+        </svg>
+        <strong>SyncLab.</strong>
+        <p id="sl-stage">Initializing application…</p>
+        <div class="sl-boot-bar" aria-hidden="true"></div>
+      </div>
+    </div>
+    <main class="sl-boot" role="alert" id="startup-recovery">
+      <strong>SyncLab.</strong>
+      <h2>Unable to start SyncLab</h2>
+      <p>Check your connection and reload this page.</p>
+      <a href="">Reload page</a>
+    </main>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

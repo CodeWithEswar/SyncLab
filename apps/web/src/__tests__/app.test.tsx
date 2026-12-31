@@ -147,9 +147,9 @@ describe('@synclab/web Phase 03 Application Shell', () => {
   it('renders 404 Not Found page safely for unknown routes', async () => {
     renderShell(['/does-not-exist']);
 
-    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
-    expect(screen.getByText('/does-not-exist')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Return to overview' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Lost in the network' })).toBeInTheDocument();
+    expect(screen.getByText('Requested path: /does-not-exist')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to overview' })).toBeInTheDocument();
   });
 
   it('catches rendering errors inside ErrorBoundary with recovery controls', () => {
@@ -193,17 +193,19 @@ describe('@synclab/web Phase 03 Application Shell', () => {
     renderShell(['/account']);
 
     expect(await screen.findByRole('heading', { name: 'Welcome to SyncLab' })).toBeInTheDocument();
-    expect(screen.getByText('Supabase Auth not configured')).toBeInTheDocument();
+    expect(
+      screen.getByText('Google sign-in is unavailable. You can continue as a guest.'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeDisabled();
 
-    await user.click(screen.getByRole('button', { name: 'Explore as guest' }));
+    await user.click(screen.getByRole('button', { name: 'Continue as guest' }));
     expect(await screen.findByRole('heading', { name: 'Account' })).toBeInTheDocument();
     expect(screen.getByText('Guest Mode')).toBeInTheDocument();
   });
 
   it('renders Access Denied page cleanly', async () => {
     renderShell(['/access-denied']);
-    expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument();
     expect(screen.getByText('403')).toBeInTheDocument();
   });
 
@@ -266,19 +268,19 @@ describe('@synclab/web Phase 03 Application Shell', () => {
     const topHeader = document.querySelector('header');
     const sidebarHeader = document.querySelector('aside > div:first-child');
     const statusFooter = screen.getByRole('contentinfo', { name: 'Application status' });
-    const sidebarFooter = document.querySelector('aside > div:nth-last-child(2)');
+    const sidebarFooter = document.querySelector('aside > div:last-child');
 
     expect(topHeader).toHaveClass('h-[3.25rem]', 'border-b');
     expect(sidebarHeader).toHaveClass('h-[3.25rem]', 'border-b');
-    expect(statusFooter).toHaveClass('h-8', 'border-t');
-    expect(sidebarFooter).toHaveClass('h-8', 'border-t');
+    expect(statusFooter).toHaveClass('h-10', 'border-t');
+    expect(sidebarFooter).toHaveClass('h-10', 'border-t');
 
-    const accountBtn = screen.getByRole('button', { name: 'Account menu' });
-    const searchBtn = screen.getAllByRole('button', { name: 'Open command palette' })[0];
+    const accountBtn = screen.getByRole('button', { name: /— Account menu$/ });
+    const searchBtn = screen.getAllByRole('button', { name: 'Search — Open command palette' })[0];
     const themeBtn = screen.getByRole('button', { name: 'Change theme' });
     const helpBtn = screen.getByRole('button', { name: 'Help and shortcuts' });
     for (const el of [accountBtn, searchBtn, themeBtn, helpBtn]) {
-      expect(el).toHaveClass('h-[var(--control-sm)]');
+      expect(el).toHaveClass('min-h-[var(--control-sm)]');
     }
   });
 });

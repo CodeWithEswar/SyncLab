@@ -21,6 +21,8 @@ export interface CollectionRouteDependencies {
   readonly authorization: AuthorizationService;
   readonly governanceRepository: GovernanceRepository | null;
   readonly collectionRepository: CollectionRepository | null;
+  /** Optional per-request factory for user-JWT RLS adapters (e.g. Supabase PostgREST). */
+  readonly collectionRepositoryFactory?: ((accessToken: string) => CollectionRepository) | null;
 }
 
 function mapStorageErrorToAppError(err: unknown): AppError {
@@ -66,11 +68,14 @@ export function registerCollectionRoutes(
     action: Permission,
   ) {
     const { auth, token } = requireAuth(request);
-    if (!deps.governanceRepository || !deps.collectionRepository) {
+    const repo =
+      deps.collectionRepository ??
+      (deps.collectionRepositoryFactory ? deps.collectionRepositoryFactory(token) : null);
+    if (!deps.governanceRepository || !repo) {
       throw new AppError(
         503,
         'DATABASE_UNAVAILABLE',
-        'Direct PostgreSQL storage is not configured.',
+        'Collection storage is not configured on the API server.',
       );
     }
 
@@ -117,7 +122,7 @@ export function registerCollectionRoutes(
       auth,
       workspace,
       project,
-      repo: deps.collectionRepository,
+      repo,
     };
   }
 

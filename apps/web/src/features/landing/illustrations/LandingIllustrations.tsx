@@ -1,1002 +1,319 @@
-import { cn } from '@synclab/ui';
+import { Icon } from '@synclab/ui';
+import { Medallion, StudioArt, type Paint } from './StudioArt';
 
-interface IllustrationProps {
-  readonly className?: string;
-}
-
-/**
- * Original theme-aware isometric SVG illustrations for SyncLab's public landing page.
- * Uses CSS design tokens only — zero external image URLs, zero fake screenshots (LANDING-003).
- */
-
-export function HeroDistributedIllustration({ className }: IllustrationProps) {
+function Drive({
+  paint,
+  finish,
+}: {
+  readonly paint: Paint;
+  readonly finish: 'steel' | 'sapphire' | 'dark';
+}) {
   return (
-    <svg
-      viewBox="0 0 560 400"
-      fill="none"
-      role="img"
-      aria-label="Isometric diagram of three independent local SQLite devices synchronizing over guarded links to an authoritative PostgreSQL core"
-      className={cn('h-auto w-full select-none', className)}
-    >
-      <defs>
-        <pattern id="sl-iso-grid" width="32" height="32" patternUnits="userSpaceOnUse">
-          <path
-            d="M 32 0 L 0 0 0 32"
-            stroke="var(--border)"
-            strokeWidth="0.7"
-            strokeOpacity="0.45"
-          />
-        </pattern>
-        <radialGradient id="sl-hero-glow" cx="50%" cy="46%" r="52%">
-          <stop offset="0%" stopColor="var(--foreground)" stopOpacity="0.09" />
-          <stop offset="100%" stopColor="var(--background)" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-
-      <rect width="560" height="400" rx="16" fill="url(#sl-iso-grid)" />
-      <rect width="560" height="400" rx="16" fill="url(#sl-hero-glow)" />
-
-      {/* Ground perspective diamond */}
-      <polygon
-        points="280,74 504,200 280,326 56,200"
-        fill="var(--surface)"
-        fillOpacity="0.35"
-        stroke="var(--border)"
-        strokeWidth="1"
-        strokeDasharray="4 4"
+    <g>
+      <path d="M-105 0 V31 A105 37 0 0 0 105 31 V0Z" fill={paint(finish)} />
+      <path d="M-105 26 A105 37 0 0 0 105 26" fill="none" stroke="#fff" strokeOpacity=".44" />
+      <ellipse
+        rx="105"
+        ry="37"
+        fill={paint(finish === 'steel' ? 'porcelain' : finish === 'sapphire' ? 'blue' : 'slate')}
+        stroke="#e8f1ff"
+        strokeOpacity=".7"
       />
-
-      {/* Sync connections */}
-      <g strokeWidth="1.5" strokeLinecap="round">
-        <path d="M 148 164 L 246 196" stroke="var(--success-foreground)" strokeOpacity="0.85" />
-        <path
-          d="M 148 264 L 246 218"
-          stroke="var(--warning-foreground)"
-          strokeDasharray="5 5"
-          strokeOpacity="0.9"
-        />
-        <path d="M 412 164 L 314 196" stroke="var(--success-foreground)" strokeOpacity="0.85" />
-        <path
-          d="M 412 264 L 314 218"
-          stroke="var(--foreground-subtle)"
-          strokeDasharray="3 4"
-          strokeOpacity="0.75"
-        />
-      </g>
-
-      {/* Packet nodes */}
-      <circle cx="198" cy="180" r="3.5" fill="var(--success-foreground)" />
-      <circle cx="206" cy="237" r="3.5" fill="var(--warning-foreground)" />
-      <circle cx="364" cy="180" r="3.5" fill="var(--success-foreground)" />
-
-      {/* Authoritative PostgreSQL Core (center elevated isometric stack) */}
-      <g transform="translate(280, 198)">
-        <polygon
-          points="0,28 54,0 0,-28 -54,0"
-          fill="var(--surface-elevated)"
-          stroke="var(--border-strong)"
-          strokeWidth="1.2"
-        />
-        <polygon
-          points="-54,0 0,28 0,56 -54,28"
-          fill="var(--surface)"
-          stroke="var(--border-strong)"
-          strokeWidth="1.2"
-        />
-        <polygon
-          points="54,0 0,28 0,56 54,28"
-          fill="var(--sidebar)"
-          stroke="var(--border-strong)"
-          strokeWidth="1.2"
-        />
-        {/* Upper authoritative layer */}
-        <polygon
-          points="0,-6 54,-34 0,-62 -54,-34"
-          fill="var(--background)"
-          stroke="var(--foreground)"
-          strokeWidth="1.25"
-        />
-        <polygon
-          points="-54,-34 0,-6 0,12 -54,-16"
-          fill="var(--surface-hover)"
-          stroke="var(--border-strong)"
-          strokeWidth="1.2"
-        />
-        <polygon
-          points="54,-34 0,-6 0,12 54,-16"
-          fill="var(--surface)"
-          stroke="var(--border-strong)"
-          strokeWidth="1.2"
-        />
-        <circle cx="0" cy="-34" r="7" fill="none" stroke="var(--foreground)" strokeWidth="1.3" />
-        <circle cx="0" cy="-34" r="2.2" fill="var(--success-foreground)" />
-        <text
-          x="0"
-          y="-78"
-          textAnchor="middle"
-          fill="var(--foreground-muted)"
-          fontSize="10"
-          fontFamily="var(--font-mono)"
-          letterSpacing="0.08em"
-        >
-          POSTGRES · RLS 57/57
-        </text>
-        <text
-          x="0"
-          y="78"
-          textAnchor="middle"
-          fill="var(--foreground-subtle)"
-          fontSize="9.5"
-          fontFamily="var(--font-mono)"
-        >
-          RECEIPTS + CHANGE_LOG
-        </text>
-      </g>
-
-      {/* Replica A (Online / Synced) */}
-      <g transform="translate(114, 146)">
-        <polygon
-          points="0,-24 40,-4 0,16 -40,-4"
-          fill="var(--surface)"
-          stroke="var(--border-strong)"
-          strokeWidth="1.2"
-        />
-        <polygon
-          points="-40,-4 0,16 0,34 -40,14"
-          fill="var(--sidebar)"
-          stroke="var(--border-strong)"
-          strokeWidth="1.2"
-        />
-        <polygon
-          points="40,-4 0,16 0,34 40,14"
-          fill="var(--surface-hover)"
-          stroke="var(--border-strong)"
-          strokeWidth="1.2"
-        />
-        <circle cx="20" cy="-4" r="3" fill="var(--success-foreground)" />
-        <text
-          x="0"
-          y="-34"
-          textAnchor="middle"
-          fill="var(--foreground)"
-          fontSize="9.5"
-          fontFamily="var(--font-mono)"
-        >
-          device-a
-        </text>
-        <text
-          x="0"
-          y="50"
-          textAnchor="middle"
-          fill="var(--foreground-subtle)"
-          fontSize="8.5"
-          fontFamily="var(--font-mono)"
-        >
-          SQLite · synced
-        </text>
-      </g>
-
-      {/* Replica B (Offline / Pending) */}
-      <g transform="translate(114, 266)">
-        <polygon
-          points="0,-24 40,-4 0,16 -40,-4"
-          fill="var(--surface)"
-          stroke="var(--warning-foreground)"
-          strokeOpacity="0.65"
-          strokeWidth="1.2"
-        />
-        <polygon
-          points="-40,-4 0,16 0,34 -40,14"
-          fill="var(--sidebar)"
-          stroke="var(--border-strong)"
-          strokeWidth="1.2"
-        />
-        <polygon
-          points="40,-4 0,16 0,34 40,14"
-          fill="var(--surface-hover)"
-          stroke="var(--border-strong)"
-          strokeWidth="1.2"
-        />
-        <circle cx="20" cy="-4" r="3" fill="var(--warning-foreground)" />
-        <text
-          x="0"
-          y="-34"
-          textAnchor="middle"
-          fill="var(--foreground)"
-          fontSize="9.5"
-          fontFamily="var(--font-mono)"
-        >
-          device-b
-        </text>
-        <text
-          x="0"
-          y="50"
-          textAnchor="middle"
-          fill="var(--warning-foreground)"
-          fontSize="8.5"
-          fontFamily="var(--font-mono)"
-        >
-          outbox · pending
-        </text>
-      </g>
-
-      {/* Replica C (Online / Converged) */}
-      <g transform="translate(446, 146)">
-        <polygon
-          points="0,-24 40,-4 0,16 -40,-4"
-          fill="var(--surface)"
-          stroke="var(--border-strong)"
-          strokeWidth="1.2"
-        />
-        <polygon
-          points="-40,-4 0,16 0,34 -40,14"
-          fill="var(--sidebar)"
-          stroke="var(--border-strong)"
-          strokeWidth="1.2"
-        />
-        <polygon
-          points="40,-4 0,16 0,34 40,14"
-          fill="var(--surface-hover)"
-          stroke="var(--border-strong)"
-          strokeWidth="1.2"
-        />
-        <circle cx="-20" cy="-4" r="3" fill="var(--success-foreground)" />
-        <text
-          x="0"
-          y="-34"
-          textAnchor="middle"
-          fill="var(--foreground)"
-          fontSize="9.5"
-          fontFamily="var(--font-mono)"
-        >
-          device-c
-        </text>
-        <text
-          x="0"
-          y="50"
-          textAnchor="middle"
-          fill="var(--foreground-subtle)"
-          fontSize="8.5"
-          fontFamily="var(--font-mono)"
-        >
-          SQLite · synced
-        </text>
-      </g>
-
-      {/* Fault Gate / Replay Node */}
-      <g transform="translate(446, 266)">
-        <polygon
-          points="0,-24 40,-4 0,16 -40,-4"
-          fill="var(--surface)"
-          stroke="var(--border-strong)"
-          strokeWidth="1.2"
-        />
-        <polygon
-          points="-40,-4 0,16 0,34 -40,14"
-          fill="var(--sidebar)"
-          stroke="var(--border-strong)"
-          strokeWidth="1.2"
-        />
-        <polygon
-          points="40,-4 0,16 0,34 40,14"
-          fill="var(--surface-hover)"
-          stroke="var(--border-strong)"
-          strokeWidth="1.2"
-        />
-        <circle cx="-20" cy="-4" r="3" fill="var(--danger-foreground)" />
-        <text
-          x="0"
-          y="-34"
-          textAnchor="middle"
-          fill="var(--foreground)"
-          fontSize="9.5"
-          fontFamily="var(--font-mono)"
-        >
-          fault-gate
-        </text>
-        <text
-          x="0"
-          y="50"
-          textAnchor="middle"
-          fill="var(--foreground-subtle)"
-          fontSize="8.5"
-          fontFamily="var(--font-mono)"
-        >
-          loss / dup / lag
-        </text>
-      </g>
-
-      {/* Legend */}
-      <g transform="translate(24, 376)" fontFamily="var(--font-mono)" fontSize="9.5">
-        <circle cx="0" cy="-3" r="3" fill="var(--success-foreground)" />
-        <text x="9" y="0" fill="var(--foreground-muted)">
-          Synchronized
-        </text>
-        <circle cx="104" cy="-3" r="3" fill="var(--warning-foreground)" />
-        <text x="113" y="0" fill="var(--foreground-muted)">
-          Pending outbox
-        </text>
-        <circle cx="218" cy="-3" r="3" fill="var(--danger-foreground)" />
-        <text x="227" y="0" fill="var(--foreground-muted)">
-          Injected fault
-        </text>
-      </g>
-    </svg>
-  );
-}
-
-export function ExplodedStorageIllustration({ className }: IllustrationProps) {
-  const layers = [
-    { y: 46, label: 'LOCAL RECORDS', sub: 'typed domain rows', accent: 'var(--foreground)' },
-    {
-      y: 98,
-      label: 'REVISION HISTORY',
-      sub: 'causal versions + tombstones',
-      accent: 'var(--border-strong)',
-    },
-    {
-      y: 150,
-      label: 'DURABLE OUTBOX',
-      sub: 'immutable op_id + payload',
-      accent: 'var(--warning-foreground)',
-    },
-    {
-      y: 202,
-      label: 'SQLITE WAL JOURNAL',
-      sub: 'crash-safe single commit',
-      accent: 'var(--success-foreground)',
-    },
-  ];
-
-  return (
-    <svg
-      viewBox="0 0 420 278"
-      fill="none"
-      role="img"
-      aria-label="Exploded isometric layers of the local SQLite database committed inside one atomic transaction"
-      className={cn('h-auto w-full select-none', className)}
-    >
-      {/* Vertical atomic transaction bracket */}
-      <path
-        d="M 42 52 L 32 52 L 32 216 L 42 216"
-        stroke="var(--success-foreground)"
-        strokeWidth="1.2"
-        strokeDasharray="3 3"
-      />
-      <text
-        x="22"
-        y="138"
-        transform="rotate(-90 22 138)"
-        textAnchor="middle"
-        fill="var(--success-foreground)"
-        fontSize="8.5"
-        fontFamily="var(--font-mono)"
-        letterSpacing="0.08em"
-      >
-        SINGLE TX
-      </text>
-
-      {layers.map((layer) => (
-        <g key={layer.label} transform={`translate(178, ${layer.y})`}>
-          <polygon
-            points="0,-24 102,-2 0,20 -102,-2"
-            fill="var(--surface)"
-            stroke={layer.accent}
-            strokeOpacity="0.85"
-            strokeWidth="1.2"
-          />
-          <polygon
-            points="-102,-2 0,20 0,32 -102,10"
-            fill="var(--sidebar)"
-            stroke="var(--border-strong)"
-            strokeWidth="1"
-          />
-          <polygon
-            points="102,-2 0,20 0,32 102,10"
-            fill="var(--surface-hover)"
-            stroke="var(--border-strong)"
-            strokeWidth="1"
-          />
-          <line x1="106" y1="-2" x2="132" y2="-2" stroke="var(--border-strong)" strokeWidth="1" />
-          <text
-            x="138"
-            y="-4"
-            fill="var(--foreground)"
-            fontSize="9.5"
-            fontFamily="var(--font-mono)"
-            fontWeight="600"
-          >
-            {layer.label}
-          </text>
-          <text
-            x="138"
-            y="10"
-            fill="var(--foreground-subtle)"
-            fontSize="8.5"
-            fontFamily="var(--font-mono)"
-          >
-            {layer.sub}
-          </text>
-        </g>
-      ))}
-      <text
-        x="178"
-        y="264"
-        textAnchor="middle"
-        fill="var(--foreground-muted)"
-        fontSize="9.5"
-        fontFamily="var(--font-mono)"
-      >
-        Prepared statement cache · LRU 64 · 3.27× faster inserts
-      </text>
-    </svg>
-  );
-}
-
-export function IdempotencyFunnelIllustration({ className }: IllustrationProps) {
-  return (
-    <svg
-      viewBox="0 0 380 180"
-      fill="none"
-      role="img"
-      aria-label="Three duplicate retry requests converging through a receipt gate into a single authoritative database effect"
-      className={cn('h-auto w-full select-none', className)}
-    >
-      {[36, 90, 144].map((y, idx) => (
-        <g key={y}>
-          <rect
-            x="16"
-            y={y - 16}
-            width="104"
-            height="32"
-            rx="6"
-            fill="var(--surface)"
-            stroke={idx === 0 ? 'var(--foreground)' : 'var(--warning-foreground)'}
-            strokeOpacity={idx === 0 ? 0.9 : 0.65}
-            strokeWidth="1.2"
-          />
-          <text
-            x="68"
-            y={y + 4}
-            textAnchor="middle"
-            fill="var(--foreground)"
-            fontSize="9.5"
-            fontFamily="var(--font-mono)"
-          >
-            op_a (#{idx + 1})
-          </text>
-          <path
-            d={`M 120 ${y} C 154 ${y}, 154 90, 186 90`}
-            stroke={idx === 0 ? 'var(--success-foreground)' : 'var(--warning-foreground)'}
-            strokeDasharray={idx === 0 ? undefined : '4 4'}
-            strokeWidth="1.3"
-          />
-        </g>
-      ))}
-
-      <rect
-        x="186"
-        y="50"
-        width="76"
-        height="80"
-        rx="8"
-        fill="var(--surface-elevated)"
-        stroke="var(--border-strong)"
-        strokeWidth="1.3"
-      />
-      <text
-        x="224"
-        y="84"
-        textAnchor="middle"
-        fill="var(--foreground)"
-        fontSize="9"
-        fontFamily="var(--font-mono)"
-        fontWeight="600"
-      >
-        RECEIPT
-      </text>
-      <text
-        x="224"
-        y="100"
-        textAnchor="middle"
-        fill="var(--foreground-subtle)"
-        fontSize="8.5"
-        fontFamily="var(--font-mono)"
-      >
-        SHA-256
-      </text>
-
-      <path d="M 262 90 L 292 90" stroke="var(--success-foreground)" strokeWidth="1.5" />
-      <rect
-        x="292"
-        y="62"
-        width="74"
-        height="56"
-        rx="8"
-        fill="var(--surface)"
-        stroke="var(--success-foreground)"
-        strokeWidth="1.3"
-      />
-      <text
-        x="329"
-        y="87"
-        textAnchor="middle"
-        fill="var(--success-foreground)"
-        fontSize="10"
-        fontFamily="var(--font-mono)"
-        fontWeight="600"
-      >
-        1 EFFECT
-      </text>
-      <text
-        x="329"
-        y="103"
-        textAnchor="middle"
-        fill="var(--foreground-muted)"
-        fontSize="8.5"
-        fontFamily="var(--font-mono)"
-      >
-        stock = 70
-      </text>
-    </svg>
-  );
-}
-
-export function ThreeWayDiffIllustration({ className }: IllustrationProps) {
-  return (
-    <svg
-      viewBox="0 0 380 180"
-      fill="none"
-      role="img"
-      aria-label="Three-way conflict diagram showing common ancestor, local edit, and authoritative edit converging into a merged draft"
-      className={cn('h-auto w-full select-none', className)}
-    >
-      <rect
-        x="140"
-        y="14"
-        width="100"
-        height="34"
-        rx="6"
-        fill="var(--surface)"
-        stroke="var(--border-strong)"
-      />
-      <text
-        x="190"
-        y="35"
-        textAnchor="middle"
-        fill="var(--foreground-muted)"
-        fontSize="9.5"
-        fontFamily="var(--font-mono)"
-      >
-        BASE · rev 4
-      </text>
-
-      <path d="M 164 48 L 88 76" stroke="var(--border-strong)" strokeWidth="1.2" />
-      <path d="M 216 48 L 292 76" stroke="var(--border-strong)" strokeWidth="1.2" />
-
-      <rect
-        x="24"
-        y="76"
-        width="126"
-        height="42"
-        rx="6"
-        fill="var(--surface)"
-        stroke="var(--warning-foreground)"
-        strokeOpacity="0.75"
-      />
-      <text
-        x="87"
-        y="94"
-        textAnchor="middle"
-        fill="var(--foreground)"
-        fontSize="9"
-        fontFamily="var(--font-mono)"
-      >
-        LOCAL (device-a)
-      </text>
-      <text
-        x="87"
-        y="108"
-        textAnchor="middle"
-        fill="var(--warning-foreground)"
-        fontSize="8.5"
-        fontFamily="var(--font-mono)"
-      >
-        title: &quot;Spec v2&quot;
-      </text>
-
-      <rect
-        x="230"
-        y="76"
-        width="126"
-        height="42"
-        rx="6"
-        fill="var(--surface)"
-        stroke="var(--danger-foreground)"
-        strokeOpacity="0.75"
-      />
-      <text
-        x="293"
-        y="94"
-        textAnchor="middle"
-        fill="var(--foreground)"
-        fontSize="9"
-        fontFamily="var(--font-mono)"
-      >
-        REMOTE (server)
-      </text>
-      <text
-        x="293"
-        y="108"
-        textAnchor="middle"
-        fill="var(--danger-foreground)"
-        fontSize="8.5"
-        fontFamily="var(--font-mono)"
-      >
-        priority: &quot;high&quot;
-      </text>
-
-      <path d="M 88 118 L 164 136" stroke="var(--success-foreground)" strokeWidth="1.2" />
-      <path d="M 292 118 L 216 136" stroke="var(--success-foreground)" strokeWidth="1.2" />
-
-      <rect
-        x="114"
-        y="134"
-        width="152"
-        height="34"
-        rx="6"
-        fill="var(--surface-elevated)"
-        stroke="var(--success-foreground)"
-      />
-      <text
-        x="190"
-        y="155"
-        textAnchor="middle"
-        fill="var(--success-foreground)"
-        fontSize="9.5"
-        fontFamily="var(--font-mono)"
-      >
-        MERGED · rev 5
-      </text>
-    </svg>
-  );
-}
-
-export function CrdtMergeIllustration({ className }: IllustrationProps) {
-  return (
-    <svg
-      viewBox="0 0 380 180"
-      fill="none"
-      role="img"
-      aria-label="State-based G-Counter merge using componentwise maximum across replicas"
-      className={cn('h-auto w-full select-none', className)}
-    >
-      <rect
-        x="18"
-        y="22"
-        width="142"
-        height="50"
-        rx="6"
-        fill="var(--surface)"
-        stroke="var(--border-strong)"
-      />
-      <text x="32" y="42" fill="var(--foreground-muted)" fontSize="9" fontFamily="var(--font-mono)">
-        REPLICA A
-      </text>
-      <text x="32" y="60" fill="var(--foreground)" fontSize="11" fontFamily="var(--font-mono)">
-        &#123; a: 4, b: 1 &#125;
-      </text>
-
-      <rect
-        x="220"
-        y="22"
-        width="142"
-        height="50"
-        rx="6"
-        fill="var(--surface)"
-        stroke="var(--border-strong)"
-      />
-      <text
-        x="234"
-        y="42"
-        fill="var(--foreground-muted)"
-        fontSize="9"
-        fontFamily="var(--font-mono)"
-      >
-        REPLICA B
-      </text>
-      <text x="234" y="60" fill="var(--foreground)" fontSize="11" fontFamily="var(--font-mono)">
-        &#123; a: 2, b: 5 &#125;
-      </text>
-
-      <text
-        x="190"
-        y="53"
-        textAnchor="middle"
-        fill="var(--foreground)"
-        fontSize="16"
-        fontFamily="var(--font-mono)"
-      >
-        ⊔
-      </text>
-
-      <path d="M 89 72 L 160 112" stroke="var(--border-strong)" strokeWidth="1.2" />
-      <path d="M 291 72 L 220 112" stroke="var(--border-strong)" strokeWidth="1.2" />
-
-      <rect
-        x="86"
-        y="112"
-        width="208"
-        height="52"
-        rx="8"
-        fill="var(--surface-elevated)"
-        stroke="var(--success-foreground)"
-      />
-      <text
-        x="190"
-        y="133"
-        textAnchor="middle"
-        fill="var(--success-foreground)"
-        fontSize="9"
-        fontFamily="var(--font-mono)"
-      >
-        max() SEMILATTICE MERGE
-      </text>
-      <text
-        x="190"
-        y="152"
-        textAnchor="middle"
-        fill="var(--foreground)"
-        fontSize="11.5"
-        fontFamily="var(--font-mono)"
-      >
-        &#123; a: 4, b: 5 &#125; → total 9
-      </text>
-    </svg>
-  );
-}
-
-export function ChaosFaultIllustration({ className }: IllustrationProps) {
-  return (
-    <svg
-      viewBox="0 0 380 180"
-      fill="none"
-      role="img"
-      aria-label="Network fault injection plane showing latency, dropped packets, duplicates, and partition recovery"
-      className={cn('h-auto w-full select-none', className)}
-    >
-      <line
-        x1="28"
-        y1="90"
-        x2="352"
-        y2="90"
-        stroke="var(--border-strong)"
-        strokeWidth="1.2"
-        strokeDasharray="4 4"
-      />
-      <rect
-        x="22"
-        y="70"
-        width="64"
-        height="40"
-        rx="6"
-        fill="var(--surface)"
-        stroke="var(--border-strong)"
-      />
-      <text
-        x="54"
-        y="94"
-        textAnchor="middle"
-        fill="var(--foreground)"
-        fontSize="9"
-        fontFamily="var(--font-mono)"
-      >
-        CLIENT
-      </text>
-
-      {/* Fault chips */}
-      <g transform="translate(114, 34)">
-        <rect
-          width="74"
-          height="26"
-          rx="13"
-          fill="var(--surface)"
-          stroke="var(--warning-foreground)"
-        />
-        <text
-          x="37"
-          y="16.5"
-          textAnchor="middle"
-          fill="var(--warning-foreground)"
-          fontSize="8.5"
-          fontFamily="var(--font-mono)"
-        >
-          +240ms lag
-        </text>
-      </g>
-      <g transform="translate(198, 120)">
-        <rect
-          width="74"
-          height="26"
-          rx="13"
-          fill="var(--surface)"
-          stroke="var(--danger-foreground)"
-        />
-        <text
-          x="37"
-          y="16.5"
-          textAnchor="middle"
-          fill="var(--danger-foreground)"
-          fontSize="8.5"
-          fontFamily="var(--font-mono)"
-        >
-          ACK drop
-        </text>
-      </g>
-      <g transform="translate(148, 77)">
-        <rect
-          width="84"
-          height="26"
-          rx="13"
-          fill="var(--surface-elevated)"
-          stroke="var(--foreground)"
-        />
-        <text
-          x="42"
-          y="16.5"
-          textAnchor="middle"
-          fill="var(--foreground)"
-          fontSize="8.5"
-          fontFamily="var(--font-mono)"
-        >
-          seed: 2026
-        </text>
-      </g>
-
-      <rect
-        x="294"
-        y="70"
-        width="64"
-        height="40"
-        rx="6"
-        fill="var(--surface)"
-        stroke="var(--success-foreground)"
-      />
-      <text
-        x="326"
-        y="94"
-        textAnchor="middle"
-        fill="var(--success-foreground)"
-        fontSize="9"
-        fontFamily="var(--font-mono)"
-      >
-        API
-      </text>
-    </svg>
-  );
-}
-
-export function TimeMachineIllustration({ className }: IllustrationProps) {
-  return (
-    <svg
-      viewBox="0 0 380 180"
-      fill="none"
-      role="img"
-      aria-label="Deterministic replay timeline with snapshots and an isolated fork branch"
-      className={cn('h-auto w-full select-none', className)}
-    >
-      <line x1="36" y1="76" x2="344" y2="76" stroke="var(--border-strong)" strokeWidth="2" />
-      {[56, 126, 196, 266, 330].map((x, idx) => (
-        <g key={x}>
+      <ellipse rx="96" ry="32" fill="none" stroke="#768cae" strokeOpacity=".5" />
+      <g transform="translate(-76 40) rotate(12)">
+        <rect width="40" height="8" rx="4" fill="#131927" />
+        {[0, 1, 2].map((i) => (
           <circle
-            cx={x}
-            cy="76"
-            r={idx === 2 ? 7 : 5}
-            fill={idx === 2 ? 'var(--foreground)' : 'var(--surface)'}
-            stroke={idx === 3 ? 'var(--warning-foreground)' : 'var(--border-strong)'}
-            strokeWidth="1.5"
+            key={i}
+            cx={8 + i * 12}
+            cy="4"
+            r="2"
+            fill={finish === 'sapphire' ? '#b1ebff' : '#62f8c5'}
           />
-          <text
-            x={x}
-            y="58"
-            textAnchor="middle"
-            fill="var(--foreground-subtle)"
-            fontSize="8.5"
-            fontFamily="var(--font-mono)"
-          >
-            t{idx + 1}
-          </text>
-        </g>
-      ))}
-      {/* Isolated fork */}
-      <path
-        d="M 196 83 C 206 122, 224 128, 256 128 L 326 128"
-        stroke="var(--success-foreground)"
-        strokeWidth="1.5"
-        strokeDasharray="4 3"
-      />
-      <circle cx="266" cy="128" r="5" fill="var(--surface)" stroke="var(--success-foreground)" />
-      <circle cx="326" cy="128" r="5" fill="var(--success-foreground)" />
-      <text
-        x="296"
-        y="148"
-        textAnchor="middle"
-        fill="var(--success-foreground)"
-        fontSize="8.5"
-        fontFamily="var(--font-mono)"
-      >
-        isolated fork · checksum ok
-      </text>
-      <text
-        x="196"
-        y="34"
-        textAnchor="middle"
-        fill="var(--foreground)"
-        fontSize="9.5"
-        fontFamily="var(--font-mono)"
-      >
-        snapshot seek (O log n)
-      </text>
-    </svg>
+        ))}
+      </g>
+    </g>
   );
 }
 
-export function ConvergenceIllustration({ className }: IllustrationProps) {
+export function ExplodedStorageIllustration() {
   return (
-    <svg
-      viewBox="0 0 360 120"
-      fill="none"
-      role="img"
-      aria-label="Three replicas producing identical Merkle root checksums"
-      className={cn('h-auto w-full select-none', className)}
-    >
-      {['A', 'B', 'C'].map((label, idx) => {
-        const x = 44 + idx * 136;
-        return (
-          <g key={label}>
-            <rect
-              x={x - 36}
-              y="14"
-              width="72"
-              height="34"
-              rx="6"
-              fill="var(--surface)"
-              stroke="var(--success-foreground)"
-              strokeOpacity="0.85"
-            />
-            <text
-              x={x}
-              y="35"
-              textAnchor="middle"
-              fill="var(--foreground)"
-              fontSize="10"
-              fontFamily="var(--font-mono)"
-            >
-              dev-{label.toLowerCase()}
-            </text>
-            <path d={`M ${x} 48 L 180 78`} stroke="var(--success-foreground)" strokeWidth="1.2" />
+    <StudioArt label="Local records, revision history and the outbox commit together in SQLite while offline">
+      {(paint) => (
+        <g transform="translate(273 13) scale(.9)">
+          <g transform="translate(0 190)">
+            <Drive paint={paint} finish="dark" />
           </g>
-        );
-      })}
+          <g transform="translate(0 135)">
+            <Drive paint={paint} finish="sapphire" />
+          </g>
+          <g transform="translate(0 80)">
+            <Drive paint={paint} finish="steel" />
+            <g transform="scale(1 .36) rotate(-18) translate(-47 -47)" color="#46536c">
+              <Icon name="database" size={94} />
+            </g>
+          </g>
+          <g transform="translate(-252 137)">
+            {[0, 1, 2].map((n) => (
+              <g key={n} className="sl-write" style={{ animationDelay: `${n * 1.6}s` }}>
+                <rect width="60" height="44" rx="9" y="-22" fill={paint('porcelain')} />
+                <rect x="10" y="-10" width="38" height="5" rx="2.5" fill="#729cdb" />
+                <rect x="10" y="3" width="25" height="5" rx="2.5" fill="#92a5c0" />
+              </g>
+            ))}
+          </g>
+          <path
+            d="M-104 150 A104 37 0 0 0 104 150"
+            className="sl-commit"
+            stroke="#bbf5ff"
+            strokeWidth="4"
+            strokeLinecap="round"
+            pathLength="100"
+            fill="none"
+          />
+          <g transform="translate(89 190) scale(.82)">
+            <Medallion paint={paint} icon="networkOff" tone="blue" />
+          </g>
+        </g>
+      )}
+    </StudioArt>
+  );
+}
+
+function Receipt({ paint }: { readonly paint: Paint }) {
+  return (
+    <g>
+      <rect x="-77" y="-95" width="154" height="200" rx="19" fill={paint('steel')} />
       <rect
-        x="82"
-        y="76"
-        width="196"
-        height="34"
-        rx="17"
-        fill="var(--surface-elevated)"
-        stroke="var(--success-foreground)"
+        x="-77"
+        y="-100"
+        width="154"
+        height="200"
+        rx="19"
+        fill={paint('porcelain')}
+        stroke="white"
       />
-      <text
-        x="180"
-        y="97"
-        textAnchor="middle"
-        fill="var(--success-foreground)"
-        fontSize="10"
-        fontFamily="var(--font-mono)"
-      >
-        sha256 parity · converged
-      </text>
-    </svg>
+      <rect x="-56" y="-76" width="40" height="10" rx="5" fill="#475b78" />
+      <circle cx="47" cy="-71" r="9" fill={paint('blue')} />
+      {[-37, -15, 7].map((y, i) => (
+        <rect key={y} x="-56" y={y} rx="4" width={i === 2 ? 68 : 112} height="8" fill="#98abc7" />
+      ))}
+      <path d="M-74 38H74" stroke="#657794" strokeDasharray="5 5" />
+      {[0, 5, 13, 18, 21, 28, 36, 42, 46, 55, 60, 65, 73, 82, 87, 95].map((x, i) => (
+        <rect key={x} x={x - 54} y="56" width={i % 3 === 0 ? 4 : 2} height="23" fill="#35445c" />
+      ))}
+    </g>
+  );
+}
+
+export function IdempotencyFunnelIllustration() {
+  return (
+    <StudioArt label="Three deliveries of the same request resolve to one confirmed receipt">
+      {(paint) => (
+        <g transform="translate(245 141)">
+          <g className="sl-receipt-back">
+            <Receipt paint={paint} />
+          </g>
+          <g className="sl-receipt-mid">
+            <Receipt paint={paint} />
+          </g>
+          <g transform="rotate(4)">
+            <Receipt paint={paint} />
+          </g>
+          <g transform="translate(76 56) scale(.85)">
+            <Medallion paint={paint} icon="check" tone="mint" />
+          </g>
+        </g>
+      )}
+    </StudioArt>
+  );
+}
+
+function Revision({ paint, added }: { readonly paint: Paint; readonly added: boolean }) {
+  const fill = paint(added ? 'mint' : 'coral');
+  return (
+    <g>
+      <rect x="-80" y="-80" width="168" height="169" rx="22" fill={paint('steel')} />
+      <rect
+        x="-84"
+        y="-84"
+        width="168"
+        height="169"
+        rx="22"
+        fill={paint('slate')}
+        stroke="#9aaccb"
+      />
+      {[-62, -49, -36].map((x) => (
+        <circle key={x} cx={x} cy="-62" r="3.5" fill="#d6deef" />
+      ))}
+      <rect
+        className={added ? 'sl-add' : 'sl-remove'}
+        x="-72"
+        y="-15"
+        width="144"
+        height="34"
+        rx="6"
+        fill={fill}
+      />
+      <path
+        d={added ? 'M-62 2h14M-55 -5v14' : 'M-62 2h14'}
+        stroke="white"
+        strokeLinecap="round"
+        strokeWidth="3"
+      />
+      {[-34, 2, 38, 59].map((y, i) => (
+        <rect
+          key={y}
+          x={i === 1 ? -34 : -62}
+          y={y - 4}
+          rx="4"
+          width={i === 1 ? 82 : i === 3 ? 58 : 110}
+          height="8"
+          fill={i === 1 ? 'white' : '#7689a6'}
+        />
+      ))}
+    </g>
+  );
+}
+
+export function ThreeWayDiffIllustration() {
+  return (
+    <StudioArt label="Two revisions highlight a deletion and an addition for a three-way merge">
+      {(paint) => (
+        <g>
+          <g transform="translate(128 124) skewY(-6)">
+            <g className="sl-revision">
+              <Revision paint={paint} added={false} />
+            </g>
+          </g>
+          <g transform="translate(314 162) skewY(-6)">
+            <Revision paint={paint} added />
+          </g>
+          <g transform="translate(220 202) scale(.72)">
+            <Medallion paint={paint} tone="blue" icon="merge" />
+          </g>
+        </g>
+      )}
+    </StudioArt>
+  );
+}
+
+function Block({
+  paint,
+  height,
+  tone,
+}: {
+  readonly paint: Paint;
+  readonly height: number;
+  readonly tone: 'blue' | 'porcelain' | 'slate';
+}) {
+  return (
+    <g strokeLinejoin="round">
+      <path
+        d={`M-54 0V${height}l54 30 54 -30V0Z`}
+        fill={paint(tone === 'blue' ? 'sapphire' : tone === 'porcelain' ? 'steel' : 'dark')}
+      />
+      <path d={`M0 30v${height}l54 -30V0Z`} fill="#030e27" opacity=".27" />
+      <path d="M0 -30L54 0 0 30 -54 0Z" fill={paint(tone)} stroke="#f1f7ff" strokeOpacity=".7" />
+      <path d={`M0 30v${height}`} stroke="#d4ebff" strokeOpacity=".62" />
+    </g>
+  );
+}
+
+export function CrdtMergeIllustration() {
+  return (
+    <StudioArt label="Replica updates fit together to form one merged CRDT state">
+      {(paint) => (
+        <g transform="translate(225 160) scale(1.04)">
+          {([0, -1, 1, 0] as const).map((x, i) => (
+            <g key={i} transform={`translate(${x * 58} ${i === 0 ? -32 : i === 3 ? 32 : 0})`}>
+              <Block paint={paint} tone="slate" height={55} />
+            </g>
+          ))}
+          <g transform="translate(0 -91)">
+            <Block paint={paint} tone="blue" height={55} />
+          </g>
+          <g transform="translate(-58 -59)">
+            <Block paint={paint} tone="porcelain" height={55} />
+          </g>
+          <g transform="translate(58 -59)">
+            <Block paint={paint} tone="porcelain" height={55} />
+          </g>
+          <g transform="translate(0 -27)">
+            <g className="sl-block">
+              <Block paint={paint} tone="blue" height={55} />
+            </g>
+          </g>
+        </g>
+      )}
+    </StudioArt>
+  );
+}
+
+export function ChaosFaultIllustration() {
+  return (
+    <StudioArt label="A simulated network interruption drops the connection between devices">
+      {(paint) => (
+        <g>
+          {[42, 85, 128, 171].map((height, i) => (
+            <g key={height} transform={`translate(${117 + 72 * i} 236) scale(.63 .8)`}>
+              <g className="sl-signal" style={{ animationDelay: `${i * 0.25}s` }}>
+                <g transform={`translate(0 ${-height * 1.34})`}>
+                  <Block paint={paint} tone={i > 1 ? 'blue' : 'porcelain'} height={height * 1.34} />
+                </g>
+              </g>
+            </g>
+          ))}
+          <g transform="translate(268 167) scale(.83)">
+            <Medallion paint={paint} tone="coral" icon="networkOff" />
+          </g>
+        </g>
+      )}
+    </StudioArt>
+  );
+}
+
+export function TimeMachineIllustration() {
+  return (
+    <StudioArt label="A replay dial moves back to an earlier snapshot before a timeline fork">
+      {(paint) => (
+        <g transform="translate(223 141) scale(.95)">
+          <circle cx="-5" cy="3" r="116" fill={paint('steel')} />
+          <circle r="116" fill={paint('porcelain')} stroke="white" />
+          <circle r="106" fill={paint('steel')} />
+          <circle r="100" fill={paint('slate')} stroke="#070c14" strokeWidth="4" />
+          {Array.from({ length: 60 }, (_, i) => (
+            <rect
+              key={i}
+              x="-1.5"
+              y="-93"
+              width="3"
+              height={i % 5 === 0 ? 13 : 5}
+              rx="1.5"
+              fill={i % 5 === 0 ? 'white' : '#75839b'}
+              transform={`rotate(${6 * i})`}
+            />
+          ))}
+          <path
+            className="sl-hour"
+            d="M0 0L-41 -25"
+            stroke="white"
+            strokeWidth="9"
+            strokeLinecap="round"
+          />
+          <path
+            className="sl-hand"
+            d="M0 0V-66"
+            stroke="#81caff"
+            strokeWidth="6"
+            strokeLinecap="round"
+          />
+          <circle r="11" fill={paint('steel')} />
+          <g transform="translate(78 76) scale(.85)">
+            <Medallion paint={paint} tone="blue" icon="recovery" />
+          </g>
+        </g>
+      )}
+    </StudioArt>
   );
 }

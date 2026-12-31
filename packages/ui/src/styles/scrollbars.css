@@ -1,78 +1,95 @@
 /*
  * SyncLab Graphite Scrollbar System (SCROLL-001..SCROLL-010)
- * Compact 7px desktop scrollbars matching dark & light theme tokens with arrows hidden.
+ * Thin, responsive, arrow-free WebKit scrollbars applied consistently across the
+ * document root (landing page, auth) and internal scroll containers (shell, code, overlays).
  * Preserves OS forced-colors / high-contrast preferences and native touch scrolling.
  */
 
 :root,
 [data-theme='dark'] {
-  --scrollbar-size: 7px;
+  --scrollbar-size: 6px;
   --scrollbar-track: transparent;
-  --scrollbar-thumb: #3f3f46;
-  --scrollbar-thumb-hover: #52525b;
-  --scrollbar-thumb-active: #71717a;
+  --scrollbar-thumb: #3f3f46; /* zinc-700 */
+  --scrollbar-thumb-hover: #52525b; /* zinc-600 */
+  --scrollbar-thumb-active: #71717a; /* zinc-500 */
 }
 
 [data-theme='light'] {
   --scrollbar-track: transparent;
-  --scrollbar-thumb: #d4d4d8;
-  --scrollbar-thumb-hover: #a1a1aa;
-  --scrollbar-thumb-active: #71717a;
+  --scrollbar-thumb: var(--control-border);
+  --scrollbar-thumb-hover: rgb(113 113 122 / 0.72);
+  --scrollbar-thumb-active: rgb(82 82 91 / 0.88);
 }
 
-/* Chromium / Edge / Safari: use ::-webkit-scrollbar so arrow buttons can be cleanly hidden. */
-.scrollbar-premium::-webkit-scrollbar,
-.scrollbar-horizontal::-webkit-scrollbar {
+/* Responsive sizing: slimmer on narrow / touch viewports */
+@media (max-width: 768px), (pointer: coarse) {
+  :root,
+  [data-theme='dark'],
+  [data-theme='light'] {
+    --scrollbar-size: 4px;
+  }
+}
+
+/* Global Chromium / Edge / Safari WebKit scrollbar (fixes root document & all panels) */
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar {
   width: var(--scrollbar-size);
   height: var(--scrollbar-size);
 }
 
-.scrollbar-technical::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.scrollbar-premium::-webkit-scrollbar-track,
-.scrollbar-horizontal::-webkit-scrollbar-track,
-.scrollbar-technical::-webkit-scrollbar-track {
+html::-webkit-scrollbar-track,
+body::-webkit-scrollbar-track,
+*::-webkit-scrollbar-track {
   background: var(--scrollbar-track);
 }
 
-.scrollbar-premium::-webkit-scrollbar-thumb,
-.scrollbar-horizontal::-webkit-scrollbar-thumb,
-.scrollbar-technical::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb);
-  border-radius: 999px;
+html::-webkit-scrollbar-thumb,
+body::-webkit-scrollbar-thumb,
+*::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background-clip: padding-box;
 }
 
-.scrollbar-premium::-webkit-scrollbar-thumb:hover,
-.scrollbar-horizontal::-webkit-scrollbar-thumb:hover,
-.scrollbar-technical::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-thumb-hover);
+html::-webkit-scrollbar-thumb:hover,
+body::-webkit-scrollbar-thumb:hover,
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
 }
 
-.scrollbar-premium::-webkit-scrollbar-thumb:active,
-.scrollbar-horizontal::-webkit-scrollbar-thumb:active,
-.scrollbar-technical::-webkit-scrollbar-thumb:active {
-  background: var(--scrollbar-thumb-active);
+html::-webkit-scrollbar-thumb:active,
+body::-webkit-scrollbar-thumb:active,
+*::-webkit-scrollbar-thumb:active {
+  background-color: var(--scrollbar-thumb-active);
 }
 
-.scrollbar-premium::-webkit-scrollbar-corner,
-.scrollbar-horizontal::-webkit-scrollbar-corner,
-.scrollbar-technical::-webkit-scrollbar-corner {
+html::-webkit-scrollbar-corner,
+body::-webkit-scrollbar-corner,
+*::-webkit-scrollbar-corner {
   background: transparent;
 }
 
-.scrollbar-premium::-webkit-scrollbar-button,
-.scrollbar-horizontal::-webkit-scrollbar-button,
-.scrollbar-technical::-webkit-scrollbar-button {
+/* Completely remove top/bottom/left/right scrollbar arrow buttons across WebKit browsers */
+::-webkit-scrollbar-button,
+::-webkit-scrollbar-button:single-button,
+::-webkit-scrollbar-button:start:decrement,
+::-webkit-scrollbar-button:end:increment,
+::-webkit-scrollbar-button:vertical:decrement,
+::-webkit-scrollbar-button:vertical:increment,
+::-webkit-scrollbar-button:horizontal:decrement,
+::-webkit-scrollbar-button:horizontal:increment {
   display: none;
   width: 0;
   height: 0;
+  background: transparent;
 }
 
-/* Firefox fallback (standard properties only apply where ::-webkit-scrollbar is unsupported). */
+/* Firefox fallback (standard properties only apply where ::-webkit-scrollbar is unsupported) */
 @supports not selector(::-webkit-scrollbar) {
+  html,
+  body,
   .scrollbar-premium,
   .scrollbar-horizontal,
   .scrollbar-technical {
@@ -90,14 +107,27 @@
   overflow-y: hidden;
 }
 
-.scrollbar-technical {
-  --scrollbar-size: 6px;
+/* Completely hides scrollbar chrome while preserving touch, wheel, and keyboard scrolling */
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
-/* Auto-hiding sidebar scrollbar: invisible at rest, revealed cleanly only while scrolling. */
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.scrollbar-technical::-webkit-scrollbar {
+  width: max(4px, calc(var(--scrollbar-size) - 1px));
+  height: max(4px, calc(var(--scrollbar-size) - 1px));
+}
+
+/* Auto-hiding sidebar scrollbar: invisible at rest, revealed cleanly only while scrolling */
 .scrollbar-auto-hide::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 .scrollbar-auto-hide::-webkit-scrollbar-track,
@@ -112,16 +142,16 @@
 }
 
 .scrollbar-auto-hide::-webkit-scrollbar-thumb {
-  background: transparent;
-  border-radius: 999px;
+  background-color: transparent;
+  border-radius: var(--radius-pill);
 }
 
 .scrollbar-auto-hide[data-scrolling='true']::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb);
+  background-color: var(--scrollbar-thumb);
 }
 
 .scrollbar-auto-hide[data-scrolling='true']::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-thumb-hover);
+  background-color: var(--scrollbar-thumb-hover);
 }
 
 @supports not selector(::-webkit-scrollbar) {
@@ -136,10 +166,36 @@
 }
 
 @media (forced-colors: active) {
+  html,
+  body,
   .scrollbar-premium,
   .scrollbar-horizontal,
   .scrollbar-technical {
     scrollbar-width: auto;
     scrollbar-color: auto;
+  }
+}
+
+/* A persistent document gutter replaces RemoveScroll's measured margin only when the document scrolls. */
+@supports (scrollbar-gutter: stable) {
+  html:not(:has([data-ui-shell])) {
+    scrollbar-gutter: stable;
+  }
+  html:not(:has([data-ui-shell])) body[data-scroll-locked] {
+    margin-right: 0 !important;
+  }
+}
+.scrollbar-auto-hide:is(:focus-within, :hover)::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+}
+@media (forced-colors: active) {
+  * {
+    scrollbar-color: auto !important;
   }
 }

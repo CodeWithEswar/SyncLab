@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, useId, type ReactNode } from 'react';
 import * as AlertDialogPrimitive from '@radix-ui/react-alert-dialog';
 import * as ContextMenuPrimitive from '@radix-ui/react-context-menu';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
@@ -19,37 +19,41 @@ export const DialogTitle = DialogPrimitive.Title;
 export const DialogDescription = DialogPrimitive.Description;
 
 export interface DialogContentProps {
-  readonly title: string;
+  readonly title: ReactNode;
   readonly description?: string;
+  readonly footer?: ReactNode;
   readonly children: ReactNode;
   readonly className?: string;
   readonly hideCloseButton?: boolean;
+  readonly hideScrollbar?: boolean;
 }
 
 export function DialogContent({
   title,
   description,
+  footer,
   children,
   className,
   hideCloseButton = false,
+  hideScrollbar = false,
 }: DialogContentProps) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-[var(--z-modal)] bg-[var(--overlay-scrim)] backdrop-blur-[1px]" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-[var(--z-modal)] bg-[var(--overlay-scrim)]" />
       <DialogPrimitive.Content
         className={cn(
-          'fixed top-1/2 left-1/2 z-[var(--z-modal)] w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2',
-          'scrollbar-premium max-h-[calc(100vh-2rem)] overflow-y-auto rounded-[var(--radius-xl)] border border-[var(--border-strong)] bg-[var(--surface)] p-6 shadow-[var(--shadow-popover)] focus:outline-none',
+          'fixed top-1/2 left-1/2 z-[var(--z-modal)] w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2',
+          'ui-modal flex flex-col overflow-hidden rounded-[var(--radius-dialog)] border border-[var(--border)] bg-[var(--popover)] p-5 sm:p-6 shadow-[var(--shadow-popover)] focus:outline-none',
           className,
         )}
       >
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex shrink-0 items-start justify-between gap-4">
           <div className="min-w-0">
             <DialogPrimitive.Title className="text-base font-semibold tracking-[-0.015em] text-[var(--foreground)]">
               {title}
             </DialogPrimitive.Title>
             {description ? (
-              <DialogPrimitive.Description className="mt-1.5 text-sm leading-relaxed text-[var(--foreground-muted)]">
+              <DialogPrimitive.Description className="mt-1 text-sm leading-relaxed text-[var(--foreground-muted)]">
                 {description}
               </DialogPrimitive.Description>
             ) : null}
@@ -57,13 +61,25 @@ export function DialogContent({
           {!hideCloseButton ? (
             <DialogPrimitive.Close
               aria-label="Close dialog"
-              className="rounded-[var(--radius-xs)] p-1.5 text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+              className="grid size-8 shrink-0 place-items-center rounded-full border border-[var(--border)] text-[var(--foreground-muted)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
             >
               <Icon name="close" size={16} />
             </DialogPrimitive.Close>
           ) : null}
         </div>
-        <div className="mt-5">{children}</div>
+        <div
+          className={cn(
+            hideScrollbar ? 'scrollbar-none' : 'scrollbar-premium',
+            'min-h-0 overflow-y-auto overscroll-contain -mx-1 px-1 pt-3.5 pb-0.5',
+          )}
+        >
+          {children}
+        </div>
+        {footer && (
+          <div className="mt-4 flex shrink-0 flex-wrap justify-end gap-2 border-t border-[var(--border)] pt-3.5">
+            {footer}
+          </div>
+        )}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   );
@@ -78,6 +94,8 @@ export interface AlertDialogContentProps {
   readonly confirmLabel?: string;
   readonly cancelLabel?: string;
   readonly destructive?: boolean;
+  readonly loading?: boolean;
+  readonly preventCloseOnConfirm?: boolean;
   readonly onConfirm?: () => void;
 }
 
@@ -87,26 +105,43 @@ export function AlertDialogContent({
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   destructive = false,
+  loading = false,
+  preventCloseOnConfirm = false,
   onConfirm,
 }: AlertDialogContentProps) {
   return (
     <AlertDialogPrimitive.Portal>
-      <AlertDialogPrimitive.Overlay className="fixed inset-0 z-[var(--z-modal)] bg-[var(--overlay-scrim)] backdrop-blur-[1px]" />
-      <AlertDialogPrimitive.Content className="fixed top-1/2 left-1/2 z-[var(--z-modal)] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-[var(--radius-xl)] border border-[var(--border-strong)] bg-[var(--surface)] p-6 shadow-[var(--shadow-popover)] focus:outline-none">
+      <AlertDialogPrimitive.Overlay className="fixed inset-0 z-[var(--z-modal)] bg-[var(--overlay-scrim)]" />
+      <AlertDialogPrimitive.Content
+        onEscapeKeyDown={(event) => {
+          if (loading) event.preventDefault();
+        }}
+        className="ui-modal flex flex-col fixed top-1/2 left-1/2 z-[var(--z-modal)] w-[min(28rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-[var(--radius-xxl)] border border-[var(--border)] bg-[var(--popover)] p-5 sm:p-6 shadow-[var(--shadow-popover)] focus:outline-none"
+      >
         <AlertDialogPrimitive.Title className="text-base font-semibold text-[var(--foreground)]">
           {title}
         </AlertDialogPrimitive.Title>
-        <AlertDialogPrimitive.Description className="mt-2 text-sm leading-relaxed text-[var(--foreground-muted)]">
+        <AlertDialogPrimitive.Description className="min-h-0 overflow-auto mt-2 text-sm leading-relaxed text-[var(--foreground-muted)]">
           {description}
         </AlertDialogPrimitive.Description>
         <div className="mt-6 flex flex-wrap justify-end gap-2">
           <AlertDialogPrimitive.Cancel asChild>
-            <Button variant="outline" size="sm">
+            <Button variant="outline" size="sm" disabled={loading}>
               {cancelLabel}
             </Button>
           </AlertDialogPrimitive.Cancel>
           <AlertDialogPrimitive.Action asChild>
-            <Button variant={destructive ? 'destructive' : 'primary'} size="sm" onClick={onConfirm}>
+            <Button
+              variant={destructive ? 'destructive' : 'primary'}
+              size="sm"
+              loading={loading}
+              onClick={(event) => {
+                if (preventCloseOnConfirm) {
+                  event.preventDefault();
+                }
+                onConfirm?.();
+              }}
+            >
               {confirmLabel}
             </Button>
           </AlertDialogPrimitive.Action>
@@ -121,8 +156,11 @@ export const DrawerTrigger = DialogPrimitive.Trigger;
 export const DrawerClose = DialogPrimitive.Close;
 
 export interface DrawerContentProps {
-  readonly title: string;
+  readonly title: ReactNode;
   readonly description?: string;
+  readonly footer?: ReactNode;
+  readonly bodyClassName?: string;
+  readonly overlayClassName?: string;
   readonly side?: 'right' | 'left' | 'bottom';
   readonly children: ReactNode;
   readonly className?: string;
@@ -132,29 +170,39 @@ export function DrawerContent({
   title,
   description,
   side = 'right',
+  footer,
+  bodyClassName,
+  overlayClassName,
   children,
   className,
 }: DrawerContentProps) {
   const positionClass =
     side === 'left'
-      ? 'inset-y-0 left-0 h-full w-[min(26rem,100vw)] border-r'
+      ? 'inset-y-0 left-0 h-full w-[min(26rem,100%)] border-r'
       : side === 'bottom'
-        ? 'inset-x-0 bottom-0 max-h-[85vh] w-full border-t rounded-t-[var(--radius-xl)]'
-        : 'inset-y-0 right-0 h-full w-[min(26rem,100vw)] border-l';
+        ? 'inset-x-0 bottom-0 max-h-[85dvh] w-full border-t rounded-t-[var(--radius-xl)]'
+        : 'inset-y-0 right-0 h-full w-[min(26rem,100%)] border-l';
 
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-[var(--z-drawer)] bg-[var(--overlay-scrim)]" />
-      <DialogPrimitive.Content
+      <DialogPrimitive.Overlay
         className={cn(
-          'fixed z-[var(--z-drawer)] flex flex-col border-[var(--border-strong)] bg-[var(--surface)] shadow-[var(--shadow-popover)] focus:outline-none',
+          'ui-drawer-overlay fixed inset-0 z-[var(--z-drawer)] bg-[var(--overlay-scrim)]',
+          overlayClassName,
+        )}
+      />
+      <DialogPrimitive.Content
+        data-edge={side}
+        {...(!description ? { 'aria-describedby': undefined } : {})}
+        className={cn(
+          'ui-drawer fixed z-[var(--z-drawer)] flex flex-col border-[var(--border)] bg-[var(--popover)] shadow-[var(--shadow-popover)] focus:outline-none',
           positionClass,
           className,
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between gap-4 border-b border-[var(--border)] px-5 py-4">
           <div className="min-w-0">
-            <DialogPrimitive.Title className="text-sm font-semibold text-[var(--foreground)]">
+            <DialogPrimitive.Title className="text-base font-semibold tracking-tight text-[var(--foreground)]">
               {title}
             </DialogPrimitive.Title>
             {description ? (
@@ -165,12 +213,24 @@ export function DrawerContent({
           </div>
           <DialogPrimitive.Close
             aria-label="Close panel"
-            className="rounded-[var(--radius-xs)] p-1.5 text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+            className="grid size-9 shrink-0 place-items-center rounded-full border border-[var(--border)] text-[var(--foreground-muted)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
           >
             <Icon name="close" size={16} />
           </DialogPrimitive.Close>
         </div>
-        <div className="scrollbar-premium min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
+        <div
+          className={cn(
+            'scrollbar-premium min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
+            bodyClassName,
+          )}
+        >
+          {children}
+        </div>
+        {footer && (
+          <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-[var(--border)] p-4">
+            {footer}
+          </div>
+        )}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   );
@@ -201,10 +261,11 @@ export function PopoverContent({
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
+        collisionPadding={12}
         align={align}
         sideOffset={sideOffset}
         className={cn(
-          'z-[var(--z-popover)] w-72 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] p-4 text-sm text-[var(--foreground-secondary)] shadow-[var(--shadow-popover)] focus:outline-none',
+          'z-[var(--z-popover)] w-72 max-w-[var(--radix-popover-content-available-width)] max-h-[var(--radix-popover-content-available-height)] overflow-auto overscroll-contain rounded-[var(--radius-menu)] border border-[var(--border)] bg-[var(--popover)] p-4 text-sm text-[var(--foreground-secondary)] shadow-[var(--shadow-popover)] focus:outline-none',
           className,
         )}
       >
@@ -228,11 +289,17 @@ export function Tooltip({ content, children, side = 'top' }: TooltipProps) {
       <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
+          collisionPadding={12}
           side={side}
-          sideOffset={6}
-          className="z-[var(--z-tooltip)] max-w-xs rounded-[var(--radius-xs)] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 py-1.5 text-xs text-[var(--foreground)] shadow-[var(--shadow-subtle)]"
+          sideOffset={8}
+          className="z-[var(--z-tooltip)] max-w-[min(20rem,calc(100dvw-1.5rem))] [overflow-wrap:anywhere] rounded-[var(--radius-lg)] bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] shadow-[var(--shadow-popover)]"
         >
           {content}
+          <TooltipPrimitive.Arrow
+            width={10}
+            height={5}
+            className="fill-[var(--surface-elevated)]"
+          />
         </TooltipPrimitive.Content>
       </TooltipPrimitive.Portal>
     </TooltipPrimitive.Root>
@@ -261,10 +328,11 @@ export function DropdownMenuContent({
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
+        collisionPadding={12}
         align={align}
         sideOffset={6}
         className={cn(
-          'scrollbar-premium z-[var(--z-popover)] max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height,24rem))] min-w-[12rem] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] p-1 shadow-[var(--shadow-popover)]',
+          'scrollbar-premium z-[var(--z-popover)] max-w-[var(--radix-dropdown-menu-content-available-width)] overscroll-contain max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height,24rem))] min-w-[12rem] overflow-y-auto rounded-[var(--radius-menu)] border border-[var(--border)] bg-[var(--popover)] p-1.5 shadow-[var(--shadow-popover)]',
           className,
         )}
       >
@@ -292,7 +360,7 @@ export function DropdownMenuItem({
       disabled={disabled}
       onSelect={onSelect}
       className={cn(
-        'flex cursor-pointer items-center gap-2 rounded-[var(--radius-xs)] px-2.5 py-1.5 text-[0.8125rem] outline-none select-none',
+        'flex min-h-9 cursor-pointer items-center gap-2 [overflow-wrap:anywhere] rounded-[var(--radius-icon-button)] px-2.5 py-1.5 text-[0.8125rem] outline-none select-none',
         'data-[disabled]:pointer-events-none data-[disabled]:opacity-40',
         destructive
           ? 'text-[var(--danger-foreground)] data-[highlighted]:bg-[var(--danger-bg)]'
@@ -322,8 +390,9 @@ export function ContextMenuContent({
   return (
     <ContextMenuPrimitive.Portal>
       <ContextMenuPrimitive.Content
+        collisionPadding={12}
         className={cn(
-          'z-[var(--z-popover)] min-w-[12rem] rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] p-1 shadow-[var(--shadow-popover)]',
+          'z-[var(--z-popover)] max-w-[var(--radix-context-menu-content-available-width)] max-h-[var(--radix-context-menu-content-available-height)] overflow-auto overscroll-contain min-w-[12rem] rounded-[var(--radius-menu)] border border-[var(--border)] bg-[var(--popover)] p-1.5 shadow-[var(--shadow-popover)]',
           className,
         )}
       >
@@ -346,7 +415,7 @@ export function ContextMenuItem({
     <ContextMenuPrimitive.Item
       onSelect={onSelect}
       className={cn(
-        'flex cursor-pointer items-center gap-2 rounded-[var(--radius-xs)] px-2.5 py-1.5 text-[0.8125rem] text-[var(--foreground-secondary)] outline-none select-none data-[highlighted]:bg-[var(--surface-hover)] data-[highlighted]:text-[var(--foreground)]',
+        'flex min-h-9 cursor-pointer items-center gap-2 [overflow-wrap:anywhere] rounded-[var(--radius-icon-button)] px-2.5 py-1.5 text-[0.8125rem] text-[var(--foreground-secondary)] outline-none select-none data-[highlighted]:bg-[var(--surface-hover)] data-[highlighted]:text-[var(--foreground)]',
         className,
       )}
     >
@@ -379,6 +448,7 @@ export function CommandDialog({
   items,
   placeholder = 'Search commands…',
 }: CommandDialogProps) {
+  const listId = useId();
   const [query, setQuery] = useState('');
   const normalized = query.trim().toLowerCase();
   const filtered = normalized
@@ -397,7 +467,7 @@ export function CommandDialog({
         <DialogPrimitive.Overlay className="fixed inset-0 z-[var(--z-modal)] bg-[var(--overlay-scrim)]" />
         <DialogPrimitive.Content
           aria-label="Command menu"
-          className="fixed top-[20%] left-1/2 z-[var(--z-modal)] w-[min(34rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-strong)] bg-[var(--surface)] shadow-[var(--shadow-popover)] focus:outline-none"
+          className="ui-modal fixed flex flex-col max-h-[75dvh] top-[12dvh] left-1/2 z-[var(--z-modal)] w-[min(34rem,calc(100%-2rem))] -translate-x-1/2 overflow-hidden rounded-[var(--radius-xxl)] border border-[var(--border)] bg-[var(--popover)] shadow-[var(--shadow-popover)] focus:outline-none"
         >
           <DialogPrimitive.Title className="sr-only">Command menu</DialogPrimitive.Title>
           <DialogPrimitive.Description className="sr-only">
@@ -406,6 +476,8 @@ export function CommandDialog({
           <div className="flex items-center gap-2 border-b border-[var(--border)] px-3.5">
             <Icon name="search" size={16} className="text-[var(--foreground-subtle)]" />
             <input
+              aria-label={placeholder}
+              aria-controls={listId}
               type="search"
               autoFocus
               value={query}
@@ -413,10 +485,17 @@ export function CommandDialog({
               placeholder={placeholder}
               className="h-11 w-full bg-transparent text-sm text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:outline-none"
             />
+            <DialogPrimitive.Close
+              aria-label="Close commands"
+              className="grid size-8 shrink-0 place-items-center rounded-full border border-[var(--border)] text-[var(--foreground-muted)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+            >
+              <Icon name="close" />
+            </DialogPrimitive.Close>
           </div>
           <div
-            className="scrollbar-premium max-h-72 overflow-y-auto p-1.5"
-            role="listbox"
+            id={listId}
+            className="scrollbar-premium min-h-0 max-h-72 overflow-y-auto p-1.5"
+            role="group"
             aria-label="Commands"
           >
             {filtered.length === 0 ? (
@@ -428,13 +507,13 @@ export function CommandDialog({
                 <button
                   key={item.id}
                   type="button"
-                  role="option"
-                  aria-selected={false}
+
                   onClick={() => {
+                    setQuery('');
                     item.onSelect();
                     onOpenChange(false);
                   }}
-                  className="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-[var(--foreground-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:bg-[var(--surface-hover)] focus-visible:outline-none"
+                  className="flex w-full items-center justify-between gap-2 rounded-[var(--radius-lg)] px-3 py-2 text-left text-sm text-[var(--foreground-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:bg-[var(--surface-hover)] focus-visible:outline-none"
                 >
                   <span>{item.label}</span>
                   {item.shortcut ? (

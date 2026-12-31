@@ -11,7 +11,7 @@ export function KeyboardShortcutsDialog({ open, onOpenChange }: KeyboardShortcut
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         title="Keyboard Shortcuts"
-        description="Available shortcuts in the current Phase 03 application shell. Editing fields remain unaffected."
+        description="Available shortcuts in the SyncLab application shell. Editing fields remain unaffected."
       >
         <ScrollArea className="max-h-80">
           <div className="divide-y divide-[var(--border)]">

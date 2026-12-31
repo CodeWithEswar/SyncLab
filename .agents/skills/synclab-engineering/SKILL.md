@@ -86,6 +86,16 @@ Never mark a phase complete when a mandatory acceptance criterion fails or an un
 
 | Domain | Reference | Load When |
 | :--- | :--- | :--- |
+| Design System (`DESIGN.md`, `DESIGN-001`–`020`) | [design-system.md](./references/design-system.md) | Authoritative visual governance pointing to root `DESIGN.md` |
+| Design Tokens | [design-tokens.md](./references/design-tokens.md) | Centralized light/dark tokens, fonts, radii & hero wash scope |
+| System State Design (`STATE-001`–`020`) | [system-state-design.md](./references/system-state-design.md) | System states, neutral error screens, empty/offline/recovery UX |
+| Loading Architecture | [loading-architecture.md](./references/loading-architecture.md) | HTML boot fallback, `StartupLoader`, `RouteSkeleton`, delayed loading |
+| SVG Animation Governance | [svg-animation-governance.md](./references/svg-animation-governance.md) | Theme-aware isometric SVGs, `useId()`, reduced motion |
+| Error Boundary Architecture | [error-boundary-architecture.md](./references/error-boundary-architecture.md) | `RootErrorBoundary`, `RouteErrorPage`, `PanelErrorBoundary` |
+| Refresh & Session Restoration | [refresh-and-session-restoration.md](./references/refresh-and-session-restoration.md) | Theme init, route preservation, recovery scopes |
+| Component Governance | [component-governance.md](./references/component-governance.md) | shadcn/ui reuse, radii, overlays & Shiki surfaces |
+| Responsive Design | [responsive-design.md](./references/responsive-design.md) | `320px–2560px` layouts, mobile stacking & scrollbars |
+| Icon Governance | [icon-governance.md](./references/icon-governance.md) | Centralized Hugeicons registry & accessibility |
 | Architecture & stack | [architecture.md](./references/architecture.md) | Planning phases, creating packages, changing boundaries or dependencies |
 | Code quality & TS | [code-quality.md](./references/code-quality.md) | Writing, refactoring, or reviewing any TypeScript code |
 | Frontend & Graphite UI | [frontend.md](./references/frontend.md) | Touching `apps/web`, `packages/ui`, styling, or client state |
@@ -143,6 +153,9 @@ Never mark a phase complete when a mandatory acceptance criterion fails or an un
 | Application Shell (`SHELL-001`–`015`) | [application-shell.md](./references/application-shell.md) | Independent scrolling, categorized sidebar, semantic Hugeicons, breadcrumbs |
 | Auth Routing & Scrollbars (`AUTH-ROUTE`, `SCROLL`) | [auth-and-scroll-governance.md](./references/auth-and-scroll-governance.md) | Route access policies, `returnTo` safety, `7px` scrollbars, overlay stability |
 | Public Landing Page (`LANDING-001`–`015`) | [landing-page-design.md](./references/landing-page-design.md) | Public editorial layout, SVG technical art, interactive demo, SEO & honesty |
+| Editorial Landing (`HERO-001`–`009`) | [editorial-landing-design.md](./references/editorial-landing-design.md) | Expo/Vercel-inspired 3-column hero, whitespace, mobile stacking |
+| Brand Animation | [brand-animation.md](./references/brand-animation.md) | Deterministic SVG Convergence Network, reduced-motion, visibility pause |
+| Public Navigation (`NAV-001`–`006`) | [navigation-design.md](./references/navigation-design.md) | Editorial dropdowns, semantic icons, auth-aware header, zero fake metrics |
 | Syntax Highlighting (`CODE-001`–`020`) | [syntax-highlighting.md](./references/syntax-highlighting.md) | Shiki lazy engine, Graphite syntax themes, safe JSX rendering |
 | Code Block Design | [code-block-design.md](./references/code-block-design.md) | Anatomy, typography, wrapping, copy, collapsible & expand UX |
 | Editable Editor Architecture | [editor-architecture.md](./references/editor-architecture.md) | Lazy Monaco Editor, themes, model/worker disposal, safety |
@@ -181,6 +194,10 @@ Never mark a phase complete when a mandatory acceptance criterion fails or an un
 - [privacy-audit.md](./checklists/privacy-audit.md)
 - [tenant-isolation-audit.md](./checklists/tenant-isolation-audit.md)
 - [frontend-audit.md](./checklists/frontend-audit.md)
+- [design-system-audit.md](./checklists/design-system-audit.md)
+- [system-state-audit.md](./checklists/system-state-audit.md)
+- [loading-performance-audit.md](./checklists/loading-performance-audit.md)
+- [error-recovery-audit.md](./checklists/error-recovery-audit.md)
 - [database-audit.md](./checklists/database-audit.md)
 - [database-integrity-audit.md](./checklists/database-integrity-audit.md)
 - [offline-persistence-audit.md](./checklists/offline-persistence-audit.md)
@@ -220,6 +237,8 @@ Never mark a phase complete when a mandatory acceptance criterion fails or an un
 - [application-shell-audit.md](./checklists/application-shell-audit.md)
 - [auth-and-scroll-audit.md](./checklists/auth-and-scroll-audit.md)
 - [landing-page-audit.md](./checklists/landing-page-audit.md)
+- [public-header-audit.md](./checklists/public-header-audit.md)
+- [hero-animation-audit.md](./checklists/hero-animation-audit.md)
 - [code-presentation-audit.md](./checklists/code-presentation-audit.md)
 - [editor-performance-audit.md](./checklists/editor-performance-audit.md)
 - [performance-audit.md](./checklists/performance-audit.md)
@@ -234,3 +253,92 @@ Never mark a phase complete when a mandatory acceptance criterion fails or an un
 - [threat-model.md](./templates/threat-model.md)
 - [phase-report.md](./templates/phase-report.md)
 - [audit-report.md](./templates/audit-report.md)
+
+## Shared UI component governance
+
+For every UI or frontend task, **also activate [`synclab-design-system`](../synclab-design-system/SKILL.md)** and enforce [`.agents/rules/synclab-design-governance.md`](../../rules/synclab-design-governance.md) (`UI-001`–`UI-030`) alongside root [`DESIGN.md`](../../../DESIGN.md) (Expo-inspired visual authority).
+
+- UI-001: Activate `synclab-design-system` and read `DESIGN.md` before frontend implementation.
+- UI-002: Use the supplied Expo reference (`source-design-system.md`) as visual authority.
+- UI-003: Reuse the centralized shadcn/ui (`@synclab/ui`) component system and semantic tokens.
+- UI-004: Every component must support light, dark, and system themes.
+- UI-005: Preserve responsive behavior (`320px–2560px`) and WCAG 2.2 AA accessibility.
+- UI-006: Use Inter (`400`/`700`) and JetBrains Mono / system monospace consistently.
+- UI-007: Use semantic Hugeicons and prevent overlay-induced layout shifts (`modal={false}`).
+- UI-008: Preserve independent scrolling, existing functionality, security, and honest test evidence.
+- UI-009: Document justified SyncLab-specific design exceptions explicitly (`UI-030`).
+
+## Authentication experience
+
+Use the [UI guide](./references/authentication-ui.md), [motion guide](./references/authentication-motion.md) and [experience audit](./checklists/authentication-experience-audit.md) for authentication changes.
+
+- AUTHUI-001: Authentication pages use the established design system.
+- AUTHUI-002: Reuse existing brand and SVG assets.
+- AUTHUI-003: Authentication controls must remain visually dominant.
+- AUTHUI-004: Background animations must be decorative and lightweight.
+- AUTHUI-005: Never introduce artificial authentication delays.
+- AUTHUI-006: Prevent duplicate authentication submissions.
+- AUTHUI-007: Preserve protected routing and validated return destinations.
+- AUTHUI-008: Guest access must remain isolated.
+- AUTHUI-009: Never expose sensitive authentication diagnostics.
+- AUTHUI-010: Preserve mobile responsiveness and reduced-motion support.
+- AUTHUI-011: Avoid loading heavy engineering modules on authentication pages.
+- AUTHUI-012: Verify actual session state before displaying authentication success.
+
+## Documentation governance (`DOCS-001`–`DOCS-020`, Phase 00)
+
+- **DOCS-001:** Always follow `DESIGN.md`.
+- **DOCS-002:** Use the centralized documentation registry (`apps/web/src/features/docs/docs-registry.ts`).
+- **DOCS-003:** Never duplicate sidebar navigation definitions.
+- **DOCS-004:** Reuse the shared documentation layout (`DocsLayout`).
+- **DOCS-005:** Verify technical claims against actual source code.
+- **DOCS-006:** Never fabricate API signatures, algorithms, or benchmarks.
+- **DOCS-007:** Separate documentation status (`DocsPageStatus`) from feature availability (`FeatureStatus`).
+- **DOCS-008:** Preserve existing published documentation.
+- **DOCS-009:** Maintain backward-compatible documentation URLs via route aliases.
+- **DOCS-010:** Automatically generate breadcrumbs and pagination from the registry.
+- **DOCS-011:** Generate table-of-contents entries from actual article headings.
+- **DOCS-012:** Integrate every published page with documentation search.
+- **DOCS-013:** Support light, dark, and system themes.
+- **DOCS-014:** Preserve responsive and accessible layouts (`320px–2560px`).
+- **DOCS-015:** Preserve public documentation access and protected application routing.
+- **DOCS-016:** Do not expose sensitive implementation data.
+- **DOCS-017:** Never mark unverified documentation as complete.
+- **DOCS-018:** Implement future documentation pages individually according to `docs/planning/documentation-roadmap.md`.
+- **DOCS-019:** Do not introduce a new documentation framework without explicit architectural justification.
+- **DOCS-020:** Report actual tests, blockers, and technical limitations.
+
+## Documentation MDX Rendering Governance (`MDX-001`–`MDX-025`, Phase 00.01)
+
+- **MDX-001:** Reuse the centralized MDX component map (`apps/web/src/features/docs/mdx/mdx-components.tsx`) for all Markdown and MDX documentation content.
+- **MDX-002:** Always wrap rendered documentation prose inside `DocsContent` (`.docs-prose`) so styles remain strictly scoped to documentation articles.
+- **MDX-003:** Always follow root `DESIGN.md` semantic tokens across light, dark, and system themes.
+- **MDX-004:** Never rebuild or replace the existing `@synclab/ui` Shiki `CodeBlock`; map fenced `pre > code` directly to `CodeBlock`.
+- **MDX-005:** Never apply `InlineCode` styling to fenced code blocks or duplicate `<pre>`/`<code>` elements.
+- **MDX-006:** Use `DocsImage` for documentation images with safe URL validation (`isSafeImageSrc`), intrinsic aspect preservation, lazy loading, and graceful error fallback.
+- **MDX-007:** Enable `zoomable` on diagrams or screenshots that benefit from inspection; reuse `DocsImagePreview` for lightbox zoom (`0.5x–4x`), pan, keyboard (`+`, `-`, `0`, `Escape`), and focus restoration.
+- **MDX-008:** Never automatically generate decorative SVG illustrations, architecture diagrams, or animations for documentation pages unless explicitly requested.
+- **MDX-009:** Render all documentation tables inside `DocsTable` (`role="region"`, `tabIndex={0}`, horizontal scroll) to prevent mobile viewport overflow.
+- **MDX-010:** Never truncate or hide documentation table columns; allow independent horizontal scrolling.
+- **MDX-011:** Validate every link `href` with `isSafeHref` and every image `src` with `isSafeImageSrc`; block `javascript:`, `vbscript:`, and non-image `data:` URLs.
+- **MDX-012:** Open external documentation links safely with `target="_blank"` and `rel="noopener noreferrer"`.
+- **MDX-013:** Never inject untrusted raw HTML or `dangerouslySetInnerHTML` into documentation content.
+- **MDX-014:** Auto-generate stable heading IDs (`slugifyHeading`) and accessible anchor links for H2–H6 headings; preserve H1 as page title.
+- **MDX-015:** Use `DocsCallout` (`note`, `tip`, `info`, `important`, `warning`, `danger`) as static `<aside>` landmarks without `role="alert"`.
+- **MDX-016:** Reuse existing `@synclab/ui` `Tabs`, `Accordion`, `Kbd`, `Badge`, and Hugeicons primitives inside MDX.
+- **MDX-017:** Use semantic HTML for `DocsSteps` (`<ol>` with CSS counters), `DocsFileTree`, `<figure>`/`<figcaption>`, `<blockquote>`, and `<details>`/`<summary>`.
+- **MDX-018:** Do not install MDX compiler, GFM, or visualization dependencies (`@mdx-js/rollup`, `remark-gfm`, Mermaid, D3, React Flow, Fumadocs) without explicit architectural approval.
+- **MDX-019:** Keep development-only component showcases (such as `/docs/dev/mdx-preview`) strictly gated behind `import.meta.env.DEV` and excluded from production builds, public sidebars, and search.
+- **MDX-020:** Ensure read-only task list checkboxes and interactive MDX controls meet WCAG 2.2 AA accessibility and keyboard navigation standards.
+- **MDX-021:** Keep code blocks, tables, and prose readable from `320px` to `2560px` without horizontal page overflow.
+- **MDX-022:** Prefer standard Markdown for prose, lists, links, tables, and code fences; use custom MDX components only when they improve comprehension.
+- **MDX-023:** Never use `DocsLinkCard` or documentation components to fabricate unimplemented features, APIs, or metrics.
+- **MDX-024:** Maintain automated unit and `axe-core` tests for `docsMdxComponents` and custom MDX primitives (`apps/web/src/__tests__/docs-mdx.test.tsx`).
+- **MDX-025:** Verify `typecheck`, lint, unit tests, production bundle exclusion of dev routes, boundary checks, export checks, and docs checks before completing MDX changes.
+
+## Application-to-Documentation Synchronization Rule (`APP-DOC-SYNC`)
+
+- Every application change (routes, UI actions/navigation, APIs, configuration, engine behavior, security boundaries, or guarantees) requires a documentation impact review during the same task.
+- Update only affected documentation articles using existing MDX components (`DocsContent`, `DocsTable`, `CodeBlock`, `CodeWorkspace`, `TerminalBlock`, `DocsFileTree`, `DocsImagePreview`).
+- Replace outdated screenshots only with actual updated captures; never fabricate screenshots or generate unapproved custom SVGs.
+- For purely cosmetic changes that do not alter documented workflows or behavior, explicitly note in the report that no documentation content updates were required.

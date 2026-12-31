@@ -18,3 +18,18 @@ if (!window.matchMedia) {
     }),
   });
 }
+
+if (typeof globalThis.ResizeObserver === 'undefined') {
+  class ResizeObserverStub implements ResizeObserver {
+    observe(): void {
+      // jsdom does not implement layout observation.
+    }
+    unobserve(): void {
+      // jsdom does not implement layout observation.
+    }
+    disconnect(): void {
+      // jsdom does not implement layout observation.
+    }
+  }
+  globalThis.ResizeObserver = ResizeObserverStub;
+}

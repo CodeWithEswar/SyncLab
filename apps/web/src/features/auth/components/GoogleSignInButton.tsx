@@ -1,4 +1,4 @@
-import { Button } from '@synclab/ui';
+import { Button, Icon, cn } from '@synclab/ui';
 
 export interface GoogleSignInButtonProps {
   readonly onClick: () => void;
@@ -43,13 +43,22 @@ export function GoogleSignInButton({
     <Button
       variant="outline"
       size="lg"
-      loading={loading}
-      disabled={disabled}
+      aria-busy={loading}
+      disabled={disabled || loading}
       onClick={onClick}
-      leadingIcon={<GoogleMark />}
-      className={className}
+      leadingIcon={
+        loading ? (
+          <Icon name="loading" size={18} className="motion-safe:animate-spin" />
+        ) : (
+          <GoogleMark />
+        )
+      }
+      className={cn(
+        'min-h-12 border-[var(--border-strong)] bg-[var(--card)] px-3 text-sm text-[var(--foreground)] hover:bg-[var(--surface-hover)] [&>span]:gap-2.5',
+        className,
+      )}
     >
-      Continue with Google
+      {loading ? 'Connecting to Google…' : 'Continue with Google'}
     </Button>
   );
 }

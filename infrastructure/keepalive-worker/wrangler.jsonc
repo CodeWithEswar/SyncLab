@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "synclab-api-keepalive",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-31",
+  "triggers": {
+    "crons": ["*/12 * * * *"],
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true,
+    },
+  },
+  "vars": {
+    "API_HEALTH_URL": "https://your-synclab-api.onrender.com/health",
+  },
+}

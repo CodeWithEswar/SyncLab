@@ -34,6 +34,7 @@ export function PageLayout({
 }
 
 export interface PageHeaderProps {
+  readonly leading?: ReactNode;
   readonly title: string;
   readonly description?: string;
   readonly status?: ReactNode;
@@ -44,6 +45,7 @@ export interface PageHeaderProps {
 }
 
 export function PageHeader({
+  leading,
   title,
   description,
   status,
@@ -54,20 +56,24 @@ export function PageHeader({
 }: PageHeaderProps) {
   return (
     <div
+      data-slot="page-header"
       className={cn('flex min-w-0 flex-col gap-4 border-b border-[var(--border)] pb-5', className)}
     >
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <PageTitle>{title}</PageTitle>
-            {status}
-          </div>
-          {description ? <PageDescription>{description}</PageDescription> : null}
-          {metadata ? (
-            <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-[var(--foreground-subtle)]">
-              {metadata}
+        <div className="flex min-w-0 flex-[1_1_20rem] items-start gap-3">
+          {leading ? <div className="shrink-0 pt-0.5">{leading}</div> : null}
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <PageTitle>{title}</PageTitle>
+              {status}
             </div>
-          ) : null}
+            {description ? <PageDescription>{description}</PageDescription> : null}
+            {metadata ? (
+              <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-[var(--foreground-subtle)]">
+                {metadata}
+              </div>
+            ) : null}
+          </div>
         </div>
         {actions ? <PageActions>{actions}</PageActions> : null}
       </div>
@@ -101,7 +107,9 @@ export function PageDescription({ children, className }: HTMLAttributes<HTMLPara
 
 export function PageActions({ children, className }: HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('flex shrink-0 flex-wrap items-center gap-2', className)}>{children}</div>
+    <div className={cn('flex min-w-0 max-w-full flex-wrap items-center gap-2', className)}>
+      {children}
+    </div>
   );
 }
 

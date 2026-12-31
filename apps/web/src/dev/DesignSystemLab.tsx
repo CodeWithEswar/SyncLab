@@ -1,3 +1,4 @@
+import { ProjectSettingsPreview } from './ProjectSettingsPreview';
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import {
@@ -58,7 +59,6 @@ import {
   Icon,
   IconButton,
   Inline,
-  InlineCode,
   InlineError,
   Input,
   JsonPreview,
@@ -97,7 +97,17 @@ import {
   StatCard,
   StatusCell,
   StatusIndicator,
-  StickyToolbar,
+  ICONS,
+  Accordion,
+  ToggleGroup,
+  Toggle,
+  DataTable,
+  BarChart,
+  DatePicker,
+  Combobox,
+  InputGroup,
+  InputOTP,
+  DialogClose,
   Surface,
   Switch,
   SyncLabLogo,
@@ -183,6 +193,8 @@ export default function DesignSystemLab({ onBackHome }: { readonly onBackHome: (
   const [sliderVal, setSliderVal] = useState<number[]>([40]);
   const [page, setPage] = useState(1);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [showSizes, setShowSizes] = useState(false);
+  const [showIcons, setShowIcons] = useState(true);
   const [motionKey, setMotionKey] = useState(0);
 
   const tokens = resolvedTheme === 'light' ? GRAPHITE_LIGHT_TOKENS : GRAPHITE_DARK_TOKENS;
@@ -202,49 +214,133 @@ export default function DesignSystemLab({ onBackHome }: { readonly onBackHome: (
 
   return (
     <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-      <StickyToolbar>
-        <Container size="xl" className="flex flex-wrap items-center justify-between gap-3 py-3">
-          <Inline gap={3}>
-            <SyncLabLogo size={22} />
-            <Badge tone="warning">DEV ONLY · Component Laboratory</Badge>
-          </Inline>
-          <Inline gap={2}>
-            <Button variant="ghost" size="sm" onClick={onBackHome}>
-              Back
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setCommandOpen(true)}
-              trailingIcon={<KeyboardShortcut keys={['Ctrl', 'K']} />}
-            >
-              Commands
-            </Button>
+      <Container size="xl" className="py-8 lg:py-12">
+        <Stack gap={8}>
+          <header className="flex flex-wrap items-center justify-between gap-5">
+            <div className="min-w-0 space-y-3">
+              <Inline gap={2}>
+                <Badge size="compact" tone="outline" icon="code">
+                  Development only
+                </Badge>
+                <span className="font-mono text-xs text-[var(--foreground-muted)]">
+                  @synclab/ui
+                </span>
+              </Inline>
+              <Heading as="h1" level="page">
+                Component laboratory
+              </Heading>
+              <Text tone="muted">
+                Try the shared controls. Project changes stay in this preview.
+              </Text>
+            </div>
             <SegmentedControl<ThemeMode>
               aria-label="Laboratory theme mode"
               value={mode}
               onValueChange={setMode}
               options={THEME_OPTIONS}
             />
-          </Inline>
-        </Container>
-      </StickyToolbar>
-
-      <Container size="xl" className="py-8">
-        <Stack gap={8}>
-          <header className="space-y-2 border-b border-[var(--border)] pb-6">
-            <TechnicalLabel>GRAPHITE / DESIGN SYSTEM 01</TechnicalLabel>
-            <Heading as="h1" level="page">
-              Component Laboratory
-            </Heading>
-            <Text tone="muted" className="max-w-2xl">
-              Interactive verification surface for <InlineCode>@synclab/ui</InlineCode>. All values,
-              identifiers, metrics, and log rows below are{' '}
-              <strong className="text-[var(--foreground)]">illustrative fixtures</strong>, not live
-              synchronization engine data.
-            </Text>
           </header>
-
+          <ResponsiveGrid minItemWidth="24rem">
+            <ProjectSettingsPreview />
+            <div className="space-y-4">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Badges</CardTitle>
+                  <CardDescription>Choose a size and compare status indicators.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-5">
+                  <ToggleGroup label="Badge styles">
+                    <Toggle pressed={showIcons} onPressedChange={setShowIcons}>
+                      Icons
+                    </Toggle>
+                    <Toggle pressed={showSizes} onPressedChange={setShowSizes}>
+                      Compact
+                    </Toggle>
+                  </ToggleGroup>
+                  <div className="grid grid-cols-2 justify-items-start gap-3 sm:grid-cols-3">
+                    {(
+                      [
+                        { tone: 'success', icon: 'check', label: 'Synced' },
+                        { tone: 'info', icon: 'syncArrows', label: 'Syncing' },
+                        { tone: 'warning', icon: 'clock', label: 'Pending' },
+                        { tone: 'conflict', icon: 'conflict', label: 'Conflict' },
+                        { tone: 'danger', icon: 'error', label: 'Failed' },
+                        { tone: 'neutral', icon: 'networkOff', label: 'Offline' },
+                      ] as const
+                    ).map((item) => (
+                      <Badge
+                        key={item.label}
+                        size={showSizes ? 'compact' : 'default'}
+                        tone={item.tone}
+                        {...(showIcons ? { icon: item.icon } : { dot: true })}
+                      >
+                        {item.label}
+                      </Badge>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+              <Card variant="compact">
+                <CardHeader>
+                  <CardTitle>Delivery time</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <BarChart
+                    label="Illustrative latency"
+                    unit=" ms"
+                    series={[
+                      { name: 'Phone', value: 64 },
+                      { name: 'Laptop', value: 38 },
+                      { name: 'Tablet', value: 49 },
+                    ]}
+                  />
+                </CardContent>
+              </Card>
+            </div>
+          </ResponsiveGrid>
+          <Inline gap={2}>
+            <Button
+              variant="outline"
+              size="sm"
+              leadingIcon={<Icon name="arrowLeft" />}
+              onClick={onBackHome}
+            >
+              Overview
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setCommandOpen(true)}
+              trailingIcon={<KeyboardShortcut keys={['Ctrl', 'K']} />}
+            >
+              Commands
+            </Button>
+          </Inline>
+          <Accordion title="Icon registry" variant="editorial">
+            <ResponsiveGrid minItemWidth="8rem">
+              {Object.keys(ICONS)
+                .filter((name): name is keyof typeof ICONS => Object.hasOwn(ICONS, name))
+                .map((name) => (
+                  <div key={name} className="flex min-w-0 items-center gap-2 py-1">
+                    <Icon name={name} />
+                    <span className="min-w-0 break-all font-mono text-xs">{name}</span>
+                  </div>
+                ))}
+            </ResponsiveGrid>
+          </Accordion>
+          <Accordion title="Filter, sort and paginate">
+            <DataTable
+              rows={FIXTURE_LOGS}
+              caption="Fixture logs"
+              pageSize={2}
+              getKey={(row) => row.ts}
+              columns={[
+                { label: 'Time', value: (row) => row.ts },
+                { label: 'Level', value: (row) => row.level },
+                { label: 'Message', value: (row) => row.message },
+              ]}
+            />
+          </Accordion>
           {/* 1. Brand Identity */}
           <Section
             id="brand"
@@ -309,7 +405,7 @@ export default function DesignSystemLab({ onBackHome }: { readonly onBackHome: (
           <Section
             id="typography"
             title="3. Typography"
-            description="Self-hosted Geist Sans for interface copy and Geist Mono with tabular numerals for technical data."
+            description="Self-hosted Inter for interface copy and JetBrains Mono with tabular numerals for technical data (DESIGN.md)."
           >
             <Stack gap={3}>
               <Heading level="display">Display — Infrastructure meets precision.</Heading>
@@ -513,6 +609,23 @@ export default function DesignSystemLab({ onBackHome }: { readonly onBackHome: (
             </ResponsiveGrid>
           </Section>
 
+          <ResponsiveGrid minItemWidth="14rem">
+            <FormField>
+              <FieldLabel htmlFor="lab-date">Date</FieldLabel>
+              <DatePicker id="lab-date" />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="lab-location">Device</FieldLabel>
+              <Combobox id="lab-location" suggestions={['Laptop', 'Tablet', 'Phone']} />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="lab-otp">Example code</FieldLabel>
+              <InputGroup>
+                <InputOTP id="lab-otp" placeholder="000000" />
+                <Badge size="compact">6 digits</Badge>
+              </InputGroup>
+            </FormField>
+          </ResponsiveGrid>
           {/* 7. Status Indicators */}
           <Section
             id="status"
@@ -523,6 +636,29 @@ export default function DesignSystemLab({ onBackHome }: { readonly onBackHome: (
               {ALL_SYNC_STATES.map((state) => (
                 <StatusIndicator key={state} state={state} />
               ))}
+            </Inline>
+            <Inline gap={2}>
+              <Badge size="sm">Small</Badge>
+              <Badge size="md">Medium</Badge>
+              <Badge size="lg">Large</Badge>
+              <Badge tone="outline">Outline</Badge>
+              <Badge tone="success" pill>
+                Announcement pill
+              </Badge>
+            </Inline>
+            <Inline gap={2}>
+              <Badge tone="neutral">Neutral</Badge>
+              <Badge tone="success">Success</Badge>
+              <Badge tone="warning">Warning</Badge>
+              <Badge tone="error">Error</Badge>
+              <Badge tone="info">Info</Badge>
+              <Badge tone="running">Running</Badge>
+              <Badge tone="offline">Offline</Badge>
+              <Badge tone="experimental">Experimental</Badge>
+              <Badge tone="deprecated">Deprecated</Badge>
+              <Badge tone="protected">Protected</Badge>
+              <Badge tone="local">Local</Badge>
+              <Badge tone="cloud">Cloud</Badge>
             </Inline>
             <Inline gap={4}>
               <ConnectionIndicator connected />
@@ -604,9 +740,24 @@ export default function DesignSystemLab({ onBackHome }: { readonly onBackHome: (
                 </DialogTrigger>
                 <DialogContent
                   title="Inspect Fixture Operation"
+                  footer={
+                    <DialogClose asChild>
+                      <Button>Done</Button>
+                    </DialogClose>
+                  }
                   description="Focus is trapped inside this dialog and restored to the trigger on close."
                 >
                   <JsonPreview value={FIXTURE_JSON} />
+                  <div className="mt-5">
+                    <FieldLabel htmlFor="lab-long-list">Replica</FieldLabel>
+                    <Select
+                      id="lab-long-list"
+                      options={Array.from({ length: 40 }, (_, i) => ({
+                        label: 'Replica ' + (i + 1),
+                        value: String(i),
+                      }))}
+                    />
+                  </div>
                 </DialogContent>
               </Dialog>
 
@@ -747,7 +898,7 @@ export default function DesignSystemLab({ onBackHome }: { readonly onBackHome: (
                 <Pagination page={page} totalPages={5} onPageChange={setPage} />
               </Toolbar>
               <Tabs defaultValue="tokens">
-                <TabsList>
+                <TabsList aria-label="Lab navigation" variant="compact">
                   <TabsTrigger value="tokens">Tokens</TabsTrigger>
                   <TabsTrigger value="states">States</TabsTrigger>
                   <TabsTrigger value="notes" disabled>
@@ -990,7 +1141,7 @@ export default function DesignSystemLab({ onBackHome }: { readonly onBackHome: (
                 variants={motionPresets.subtleEntrance}
                 initial="hidden"
                 animate="visible"
-                className="rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1.5 text-xs"
+                className="inline-flex h-8 items-center rounded-[var(--radius-button)] border border-[var(--border)] bg-[var(--surface)] px-3.5 text-xs text-[var(--foreground-secondary)]"
               >
                 Transition duration: 220ms standard ease
               </motion.div>

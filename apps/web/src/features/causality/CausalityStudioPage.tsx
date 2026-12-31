@@ -233,7 +233,7 @@ export default function CausalityStudioPage() {
       <Alert
         tone="info"
         title="Separation from production state (CLK-028, CLK-030)"
-        description="These laboratories use isolated in-memory replicas and never mutate production clock state or auto-resolve business conflicts. Logical clocks detect ordering and concurrency; conflict classification and resolution belong to Phases 17–18."
+        description="These laboratories use isolated in-memory replicas and never mutate production clock state or auto-resolve business conflicts. Logical clocks detect ordering and concurrency; conflict classification and resolution run in the Conflicts studio."
       />
 
       <Tabs defaultValue="vector">

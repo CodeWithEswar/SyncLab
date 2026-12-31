@@ -861,7 +861,7 @@ export default function RecoveryStudioPage() {
                   { label: 'Offline waiting', value: 'Does not consume attempt budget (RET-018)' },
                   {
                     label: 'Unknown outcomes',
-                    value: 'Reconciled via Phase 13 idempotency (RET-005, REC-007)',
+                    value: 'Reconciled via server receipt idempotency (RET-005, REC-007)',
                   },
                   {
                     label: 'Automatic DB reset',

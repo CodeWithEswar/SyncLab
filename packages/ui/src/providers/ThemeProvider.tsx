@@ -3,11 +3,13 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type ReactNode,
 } from 'react';
 import {
+  THEME_STORAGE_KEY,
   applyDocumentTheme,
   persistTheme,
   readStoredTheme,
@@ -36,47 +38,41 @@ export interface ThemeProviderProps {
  */
 export function ThemeProvider({ children, defaultMode }: ThemeProviderProps) {
   const [mode, setModeState] = useState<ThemeMode>(() => defaultMode ?? readStoredTheme());
-  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
-    resolveTheme(defaultMode ?? readStoredTheme()),
-  );
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => resolveTheme(mode));
 
   const setMode = useCallback((next: ThemeMode) => {
     setModeState(next);
-    const resolved = resolveTheme(next);
-    setResolvedTheme(resolved);
     persistTheme(next);
-    applyDocumentTheme(resolved);
   }, []);
 
   const cycleMode = useCallback(() => {
-    setModeState((current) => {
-      const next: ThemeMode =
-        current === 'dark' ? 'light' : current === 'light' ? 'system' : 'dark';
-      const resolved = resolveTheme(next);
-      setResolvedTheme(resolved);
-      persistTheme(next);
-      applyDocumentTheme(resolved);
-      return next;
-    });
-  }, []);
+    setMode(mode === 'dark' ? 'light' : mode === 'light' ? 'system' : 'dark');
+  }, [mode, setMode]);
 
   useEffect(() => {
-    const resolved = resolveTheme(mode);
-    setResolvedTheme(resolved);
-    applyDocumentTheme(resolved);
-
-    if (mode !== 'system' || typeof window === 'undefined' || !window.matchMedia) {
-      return undefined;
-    }
-
-    const media = window.matchMedia('(prefers-color-scheme: light)');
-    const handleChange = () => {
-      const nextResolved = media.matches ? 'light' : 'dark';
-      setResolvedTheme(nextResolved);
-      applyDocumentTheme(nextResolved);
+    const sync = (event: StorageEvent) => {
+      if (event.key !== THEME_STORAGE_KEY && event.key !== null) return;
+      const next = event.newValue;
+      if (next === null) setModeState(defaultMode ?? 'dark');
+      else if (next === 'dark' || next === 'light' || next === 'system') setModeState(next);
     };
-    media.addEventListener('change', handleChange);
-    return () => media.removeEventListener('change', handleChange);
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, [defaultMode]);
+
+  useLayoutEffect(() => {
+    const media =
+      mode === 'system' && window.matchMedia
+        ? window.matchMedia('(prefers-color-scheme: light)')
+        : null;
+    const update = () => {
+      const resolved = media ? (media.matches ? 'light' : 'dark') : resolveTheme(mode);
+      setResolvedTheme(resolved);
+      applyDocumentTheme(resolved);
+    };
+    update();
+    media?.addEventListener('change', update);
+    return () => media?.removeEventListener('change', update);
   }, [mode]);
 
   const value = useMemo<ThemeContextValue>(
