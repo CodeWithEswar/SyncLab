@@ -690,34 +690,47 @@ export default function StatusPage({ config }: StatusPageProps) {
         ) : null}
       </main>
 
-      <footer className="mt-12 border-t border-[var(--border)] bg-[var(--background)]">
-        <div className="mx-auto flex w-full max-w-[1080px] flex-wrap items-center justify-between gap-3 px-4 py-6 text-xs text-[var(--foreground-muted)] sm:px-6">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <Link to="/" className="hover:text-[var(--foreground)]">
+      <footer className="mt-10 border-t border-[var(--border)] bg-[var(--background)] sm:mt-12">
+        <div className="mx-auto flex w-full max-w-[1080px] flex-col items-center justify-between gap-2.5 px-4 py-6 text-center text-xs text-[var(--foreground-muted)] sm:flex-row sm:px-6 sm:text-left">
+          <nav
+            aria-label="Status footer links"
+            className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 sm:justify-start"
+          >
+            <Link to="/" className="transition-colors hover:text-[var(--foreground)]">
               SyncLab
             </Link>
-            <Link to="/docs" className="hover:text-[var(--foreground)]">
-              Documentation
+            <span aria-hidden="true" className="text-[var(--border-strong)]">
+              ·
+            </span>
+            <Link to="/docs" className="transition-colors hover:text-[var(--foreground)]">
+              Docs
             </Link>
+            <span aria-hidden="true" className="text-[var(--border-strong)]">
+              ·
+            </span>
             <a
               href={`${apiBase}/status/rss.xml`}
               target="_blank"
               rel="noreferrer"
-              className="hover:text-[var(--foreground)]"
+              className="transition-colors hover:text-[var(--foreground)]"
             >
               RSS
             </a>
+            <span aria-hidden="true" className="text-[var(--border-strong)]">
+              ·
+            </span>
             <a
               href={`${apiBase}/status/atom.xml`}
               target="_blank"
               rel="noreferrer"
-              className="hover:text-[var(--foreground)]"
+              className="transition-colors hover:text-[var(--foreground)]"
             >
               Atom
             </a>
-          </div>
-          <span className="font-mono text-[0.6875rem]">
-            Display timezone: {timezone} · Stored UTC
+          </nav>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 font-mono text-[0.6875rem] text-[var(--foreground-muted)]">
+            <Icon name="clock" size={12} />
+            <span className="truncate">{timezone} · UTC</span>
           </span>
         </div>
       </footer>

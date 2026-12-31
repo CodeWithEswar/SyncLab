@@ -13,6 +13,8 @@ export interface Env {
   readonly DOCS_URL?: string;
   /** Exact HTTPS Supabase Auth health endpoint for lightweight auth availability check. */
   readonly SUPABASE_HEALTH_URL?: string;
+  /** Optional public Supabase publishable key (`sb_publishable_...`) sent as `apikey` to `/auth/v1/health`. */
+  readonly SUPABASE_PUBLISHABLE_KEY?: string;
   /** Cloudflare Worker Secret matching Render's `KEEPALIVE_SECRET` env var. */
   readonly KEEPALIVE_SECRET?: string;
 }
@@ -67,6 +69,7 @@ async function probeHttp(
   expectedPath: string | undefined,
   runId: string,
   accept = 'text/html,application/json',
+  extraHeaders?: Readonly<Record<string, string>>,
 ): Promise<CheckObservation> {
   const checkedAt = new Date().toISOString();
   const target = parseAllowedHttpsUrl(rawUrl, expectedPath);
@@ -88,21 +91,35 @@ async function probeHttp(
   try {
     const response = await fetch(target.toString(), {
       method: 'GET',
-      headers: { Accept: accept, 'User-Agent': 'synclab-status-monitor/2.0' },
+      headers: {
+        Accept: accept,
+        'User-Agent': 'synclab-status-monitor/2.0',
+        ...(extraHeaders ?? {}),
+      },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     const latencyMs = Math.max(0, Date.now() - started);
     await response.body?.cancel();
+
+    // Supabase GoTrue /auth/v1/health requires the public `apikey` header; if omitted and it
+    // returns 401, report `unknown` (configuration needed) instead of a false outage.
+    const missingAuthApiKey =
+      serviceId === 'auth' && response.status === 401 && !extraHeaders?.['apikey'];
+    const status = missingAuthApiKey ? 'unknown' : classifyHttpStatus(response.status, latencyMs);
     return {
       serviceId,
       executionId: `${runId}-${serviceId}`,
       checkedAt,
-      status: classifyHttpStatus(response.status, latencyMs),
+      status,
       httpStatus: response.status,
       latencyMs,
       source: 'cloudflare_worker',
       region: null,
-      failureReason: response.ok ? null : `HTTP ${response.status}`,
+      failureReason: response.ok
+        ? null
+        : missingAuthApiKey
+          ? 'Missing SUPABASE_PUBLISHABLE_KEY for Auth health probe'
+          : `HTTP ${response.status}`,
     };
   } catch (err) {
     return {
@@ -347,8 +364,18 @@ export default {
         probeReadiness(apiReadyUrl, runId),
       ];
       if (env.SUPABASE_HEALTH_URL) {
+        const authHeaders = env.SUPABASE_PUBLISHABLE_KEY
+          ? { apikey: env.SUPABASE_PUBLISHABLE_KEY }
+          : undefined;
         probes.push(
-          probeHttp('auth', env.SUPABASE_HEALTH_URL, '/auth/v1/health', runId, 'application/json'),
+          probeHttp(
+            'auth',
+            env.SUPABASE_HEALTH_URL,
+            '/auth/v1/health',
+            runId,
+            'application/json',
+            authHeaders,
+          ),
         );
       }
 
