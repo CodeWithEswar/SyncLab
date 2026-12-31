@@ -369,6 +369,7 @@ export async function buildApp(
     postgresManager,
     keepaliveSecret: config.KEEPALIVE_SECRET,
     dbVerification,
+    publicSiteUrl: config.CORS_ORIGINS[0],
   });
 
   registerProfileRoutes(app, {

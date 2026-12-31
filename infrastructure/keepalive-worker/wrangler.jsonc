@@ -13,8 +13,12 @@
     },
   },
   "vars": {
+    "WEB_APP_URL": "https://synclb.vercel.app/",
+    "DOCS_URL": "https://synclb.vercel.app/docs",
     "API_HEALTH_URL": "https://synclab-api.onrender.com/health",
+    "API_READY_URL": "https://synclab-api.onrender.com/ready",
     "API_KEEPALIVE_URL": "https://synclab-api.onrender.com/internal/keepalive",
+    "API_STATUS_INGEST_URL": "https://synclab-api.onrender.com/internal/status/ingest",
     "SUPABASE_HEALTH_URL": "https://hjsiyzrakjhedsnewjjy.supabase.co/auth/v1/health",
   },
 }

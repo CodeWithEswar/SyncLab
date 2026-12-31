@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import { Badge, type SemanticTone } from '@synclab/ui';
 import type { ApiHealthState } from '../../hooks/useApiHealth';
 
@@ -60,6 +61,13 @@ export function ApplicationStatusBar({
       </div>
 
       <div className="flex shrink-0 items-center gap-3 tabular-nums">
+        <Link
+          to="/status"
+          className="font-sans text-[0.6875rem] font-medium text-[var(--foreground-muted)] transition-colors hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+        >
+          Status
+        </Link>
+        <span className="hidden text-[var(--foreground-subtle)] sm:inline">|</span>
         <span className="hidden capitalize sm:inline">{resolvedTheme}</span>
         <span>v{APP_VERSION}</span>
       </div>

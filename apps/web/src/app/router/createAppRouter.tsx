@@ -77,6 +77,8 @@ const MembersPage = lazy(() => import('../../features/members/MembersPage'));
 const InvitationsPage = lazy(() => import('../../features/invitations/InvitationsPage'));
 const AcceptInvitationPage = lazy(() => import('../../features/invitations/AcceptInvitationPage'));
 const NotificationsPage = lazy(() => import('../../features/notifications/NotificationsPage'));
+const StatusPage = lazy(() => import('../../features/status/StatusPage'));
+const IncidentDetailPage = lazy(() => import('../../features/status/IncidentDetailPage'));
 
 // Statically eliminated from production builds when import.meta.env.DEV is false.
 const LazyDesignSystemLab = import.meta.env.DEV
@@ -427,6 +429,24 @@ export function buildAppRoutes(config: WebConfig): RouteObject[] {
             <NotificationsPage config={config} />
           </Suspense>
         </ProtectedRoute>
+      ),
+      errorElement: <RouteErrorPage />,
+    },
+    {
+      path: '/status',
+      element: (
+        <Suspense fallback={<SystemLoadingState label="Loading system status…" />}>
+          <StatusPage config={config} />
+        </Suspense>
+      ),
+      errorElement: <RouteErrorPage />,
+    },
+    {
+      path: '/status/incidents/:incidentId',
+      element: (
+        <Suspense fallback={<SystemLoadingState label="Loading incident details…" />}>
+          <IncidentDetailPage config={config} />
+        </Suspense>
       ),
       errorElement: <RouteErrorPage />,
     },
