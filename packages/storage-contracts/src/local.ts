@@ -307,7 +307,18 @@ export const workerActionSchema = z.enum([
   'inspectSchema',
   'verifyIntegrity',
   'getDiagnostics',
+  'getTableCounts',
+  'listTableRows',
 ]);
+
+export interface TableRowsPage {
+  readonly tableName: string;
+  readonly columns: readonly string[];
+  readonly rows: readonly Record<string, string | number | null>[];
+  readonly totalCount: number;
+  readonly limit: number;
+  readonly offset: number;
+}
 
 export type WorkerAction = z.infer<typeof workerActionSchema>;
 

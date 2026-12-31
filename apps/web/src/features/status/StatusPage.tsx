@@ -612,8 +612,10 @@ export default function StatusPage({ config }: StatusPageProps) {
               </div>
 
               <StatusLatencyCharts
+                range={range}
                 apiLatencySeries={snapshot.apiLatencySeries}
                 dbLatencySeries={snapshot.dbLatencySeries}
+                services={snapshot.services}
               />
             </section>
 

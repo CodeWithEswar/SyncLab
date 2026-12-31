@@ -21,7 +21,10 @@ export default defineConfig(({ command }) => ({
   plugins: [tailwindcss(), react()],
   envPrefix: 'VITE_',
   optimizeDeps: {
-    exclude: ['@synclab/ui'],
+    exclude: ['@synclab/ui', '@sqlite.org/sqlite-wasm'],
+  },
+  worker: {
+    format: 'es',
   },
   server: {
     host: '127.0.0.1',

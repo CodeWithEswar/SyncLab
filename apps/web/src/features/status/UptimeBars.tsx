@@ -56,9 +56,15 @@ export function UptimeBars({ serviceName, days, uptimePercent }: UptimeBarsProps
                   {seg.totalChecks > 0 ? (
                     <>
                       <div className="tabular-nums">
-                        Availability: {formatUptime(seg.availabilityPercent)} ({seg.totalChecks}{' '}
-                        checks)
+                        Availability:{' '}
+                        {seg.availabilityPercent !== null
+                          ? formatUptime(seg.availabilityPercent)
+                          : 'Unverified'}{' '}
+                        ({seg.totalChecks} checks)
                       </div>
+                      {seg.failedChecks > 0 ? (
+                        <div className="tabular-nums">Failed checks: {seg.failedChecks}</div>
+                      ) : null}
                       <div className="tabular-nums">
                         Avg latency: {formatLatency(seg.avgLatencyMs)}
                       </div>

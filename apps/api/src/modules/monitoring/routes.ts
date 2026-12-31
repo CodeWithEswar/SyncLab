@@ -488,6 +488,7 @@ export function registerMonitoringRoutes(
 
     const touchedRollups = new Set<string>();
     let inserted = 0;
+    const ingestStarted = performance.now();
 
     for (const check of parsed.data.checks) {
       const checkedAt = check.checkedAt ?? new Date().toISOString();
@@ -526,7 +527,10 @@ export function registerMonitoringRoutes(
       `DELETE FROM public.status_checks WHERE checked_at < now() - interval '30 days'`,
     );
 
-    deps.dbVerification?.recordSuccess(0);
+    const measuredIngestMs = performance.now() - ingestStarted;
+    if (measuredIngestMs > 0) {
+      deps.dbVerification?.recordSuccess(measuredIngestMs);
+    }
 
     return {
       ok: true,

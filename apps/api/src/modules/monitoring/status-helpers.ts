@@ -101,7 +101,8 @@ export function buildDailyWindow(
       continue;
     }
     const availableCount = row.successfulChecks + row.degradedChecks;
-    const pct = Math.round((availableCount / row.totalChecks) * 10_000) / 100;
+    const knownChecks = availableCount + row.failedChecks;
+    const pct = knownChecks > 0 ? Math.round((availableCount / knownChecks) * 10_000) / 100 : null;
     result.push({
       dayUtc: dayKey,
       status: row.worstStatus,

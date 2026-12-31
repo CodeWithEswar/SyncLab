@@ -1,0 +1,184 @@
+import { useRef } from 'react';
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogContent,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Icon,
+  LoadingState,
+  SystemStateIllustration,
+  Timestamp,
+} from '@synclab/ui';
+import type { SimulationSessionRecord } from '@synclab/core';
+
+export interface SavedSessionsDialogProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly sessions: readonly SimulationSessionRecord[];
+  readonly loading: boolean;
+  readonly error: string | null;
+  readonly activeSessionId: string | null;
+  readonly onResume: (session: SimulationSessionRecord) => Promise<void>;
+  readonly onDuplicate: (session: SimulationSessionRecord) => Promise<void>;
+  readonly onExport: (session: SimulationSessionRecord) => Promise<void>;
+  readonly onDelete: (session: SimulationSessionRecord) => Promise<void>;
+  readonly onImportFile: (rawJson: string) => Promise<void>;
+}
+
+export function SavedSessionsDialog({
+  open,
+  onOpenChange,
+  sessions,
+  loading,
+  error,
+  activeSessionId,
+  onResume,
+  onDuplicate,
+  onExport,
+  onDelete,
+  onImportFile,
+}: SavedSessionsDialogProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const text = await file.text();
+    await onImportFile(text);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        title="Saved simulations"
+        description="Resume, duplicate, export, or import isolated queue experiments."
+        className="w-[calc(100vw-1.5rem)] max-w-xl"
+      >
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-[var(--foreground-muted)] tabular-nums">
+              {sessions.length} saved session{sessions.length === 1 ? '' : 's'}
+            </span>
+            <div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/json,.json"
+                className="sr-only"
+                onChange={(e) => void handleFileChange(e)}
+              />
+              <Button
+                type="button"
+                size="compact"
+                variant="outline"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Icon name="download" size={13} className="rotate-180" />
+                Import JSON
+              </Button>
+            </div>
+          </div>
+
+          {loading ? (
+            <LoadingState label="Loading saved simulations…" />
+          ) : error ? (
+            <p className="rounded-[var(--radius-panel)] border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 text-xs text-[var(--danger-foreground)]">
+              {error}
+            </p>
+          ) : sessions.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-1.5 py-6 text-center">
+              <SystemStateIllustration kind="empty-operations" size="sm" />
+              <p className="text-xs font-semibold text-[var(--foreground)]">
+                No saved simulations yet
+              </p>
+              <p className="max-w-xs text-xs text-[var(--foreground-muted)]">
+                Save your current queue experiment from the Session menu to resume it later.
+              </p>
+            </div>
+          ) : (
+            <ul className="divide-y divide-[var(--border)] rounded-[var(--radius-panel)] border border-[var(--border)]">
+              {sessions.map((session) => {
+                const isActive = session.id === activeSessionId;
+                return (
+                  <li
+                    key={session.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-3"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate text-xs font-semibold text-[var(--foreground)]">
+                          {session.name}
+                        </span>
+                        <Badge
+                          tone={session.persistenceMode === 'cloud' ? 'info' : 'outline'}
+                          size="compact"
+                        >
+                          {session.persistenceMode}
+                        </Badge>
+                        {isActive ? (
+                          <Badge tone="success" size="compact">
+                            Active
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-[0.6875rem] text-[var(--foreground-muted)]">
+                        <span className="font-mono">cp #{session.latestCheckpointSeq}</span>
+                        <span>·</span>
+                        <Timestamp value={session.updatedAt} />
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="compact"
+                        variant="outline"
+                        onClick={() => void onResume(session)}
+                      >
+                        Resume
+                      </Button>
+                      <DropdownMenu modal={false}>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="icon"
+                            size="compact"
+                            aria-label={`Actions for ${session.name}`}
+                            className="size-7 min-h-0 rounded-full p-0"
+                          >
+                            <Icon name="more" size={14} />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="min-w-[10.5rem]">
+                          <DropdownMenuItem onSelect={() => void onDuplicate(session)}>
+                            <Icon name="copy" size={14} />
+                            Duplicate
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void onExport(session)}>
+                            <Icon name="download" size={14} />
+                            Export JSON
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem destructive onSelect={() => void onDelete(session)}>
+                            <Icon name="delete" size={14} />
+                            Delete
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -177,4 +177,47 @@ export class MemoryQueueStore implements PersistentQueueStore {
   public listInboxEntries(): InboxEntryRecord[] {
     return [...this.inbox.values()].sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
   }
+
+  /**
+   * Exports a cloned snapshot of all in-memory queue tables for isolated
+   * checkpoint serialization (never mutates internal references).
+   */
+  public exportSnapshot(): {
+    readonly operations: readonly QueueOperationRecord[];
+    readonly leases: readonly QueueLeaseRecord[];
+    readonly events: readonly QueueEventRecord[];
+    readonly inbox: readonly InboxEntryRecord[];
+    readonly fencingCounter: number;
+  } {
+    return {
+      operations: this.listOperations().map((o) => ({ ...o })),
+      leases: [...this.leases.values()].map((l) => ({
+        ...l,
+        operationIds: [...l.operationIds],
+      })),
+      events: this.events.map((e) => ({ ...e })),
+      inbox: this.listInboxEntries().map((i) => ({ ...i })),
+      fencingCounter: this.fencingCounter,
+    };
+  }
+
+  /**
+   * Restores a previously exported snapshot atomically into this isolated
+   * sandbox store, preserving operation IDs, fencing counters, and history.
+   */
+  public restoreSnapshot(snapshot: {
+    readonly operations: readonly QueueOperationRecord[];
+    readonly leases: readonly QueueLeaseRecord[];
+    readonly events: readonly QueueEventRecord[];
+    readonly inbox: readonly InboxEntryRecord[];
+    readonly fencingCounter: number;
+  }): void {
+    this.operations = new Map(snapshot.operations.map((o) => [o.operationId, { ...o }]));
+    this.leases = new Map(
+      snapshot.leases.map((l) => [l.leaseId, { ...l, operationIds: [...l.operationIds] }]),
+    );
+    this.events = snapshot.events.map((e) => ({ ...e }));
+    this.inbox = new Map(snapshot.inbox.map((i) => [i.id, { ...i }]));
+    this.fencingCounter = Math.max(0, Math.floor(snapshot.fencingCounter));
+  }
 }

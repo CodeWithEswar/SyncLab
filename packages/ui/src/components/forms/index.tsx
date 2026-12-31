@@ -285,6 +285,7 @@ export interface SelectOption {
   readonly value: string;
   readonly label: string;
   readonly disabled?: boolean;
+  readonly group?: string;
 }
 
 export interface SelectProps {
@@ -342,19 +343,43 @@ export function Select({
           className="z-[var(--z-popover)] max-h-[min(20rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] max-w-[calc(100dvw-1.5rem)] overflow-hidden rounded-[var(--radius-menu)] border border-[var(--border)] bg-[var(--popover)] shadow-[var(--shadow-popover)]"
         >
           <SelectPrimitive.Viewport className="space-y-0.5 overscroll-contain p-1.5">
-            {options.map((option) => (
-              <SelectPrimitive.Item
-                key={option.value}
-                value={option.value}
-                disabled={option.disabled ?? false}
-                className="relative flex min-h-8 [overflow-wrap:anywhere] cursor-pointer items-center justify-between gap-2.5 rounded-[var(--radius-icon-button)] px-2.5 py-1.5 text-sm text-[var(--foreground-secondary)] transition-colors duration-[var(--duration-fast)] outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-40 data-[state=checked]:text-[var(--foreground)] data-[highlighted]:bg-[var(--surface-hover)] data-[highlighted]:text-[var(--foreground)]"
-              >
-                <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
-                <SelectPrimitive.ItemIndicator>
-                  <Icon name="check" size={14} />
-                </SelectPrimitive.ItemIndicator>
-              </SelectPrimitive.Item>
-            ))}
+            {(() => {
+              const hasGroups = options.some((opt) => Boolean(opt.group));
+              const renderItem = (option: SelectOption) => (
+                <SelectPrimitive.Item
+                  key={option.value}
+                  value={option.value}
+                  disabled={option.disabled ?? false}
+                  className="relative flex min-h-8 [overflow-wrap:anywhere] cursor-pointer items-center justify-between gap-2.5 rounded-[var(--radius-icon-button)] px-2.5 py-1.5 text-sm text-[var(--foreground-secondary)] transition-colors duration-[var(--duration-fast)] outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-40 data-[state=checked]:text-[var(--foreground)] data-[highlighted]:bg-[var(--surface-hover)] data-[highlighted]:text-[var(--foreground)]"
+                >
+                  <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
+                  <SelectPrimitive.ItemIndicator>
+                    <Icon name="check" size={14} />
+                  </SelectPrimitive.ItemIndicator>
+                </SelectPrimitive.Item>
+              );
+
+              if (!hasGroups) {
+                return options.map(renderItem);
+              }
+
+              const groups = new Map<string, SelectOption[]>();
+              for (const option of options) {
+                const key = option.group ?? 'Other';
+                const list = groups.get(key) ?? [];
+                list.push(option);
+                groups.set(key, list);
+              }
+
+              return [...groups.entries()].map(([groupName, groupOptions], idx) => (
+                <SelectPrimitive.Group key={groupName} className={idx > 0 ? 'mt-1.5' : undefined}>
+                  <SelectPrimitive.Label className="px-2.5 py-1 text-[0.6875rem] font-semibold tracking-wide text-[var(--foreground-subtle)] uppercase select-none">
+                    {groupName}
+                  </SelectPrimitive.Label>
+                  {groupOptions.map(renderItem)}
+                </SelectPrimitive.Group>
+              ));
+            })()}
           </SelectPrimitive.Viewport>
         </SelectPrimitive.Content>
       </SelectPrimitive.Portal>

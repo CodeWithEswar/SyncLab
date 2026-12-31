@@ -377,6 +377,76 @@ export function DropdownMenuSeparator() {
   return <DropdownMenuPrimitive.Separator className="my-1 h-px bg-[var(--border)]" />;
 }
 
+export function DropdownMenuLabel({
+  children,
+  className,
+}: {
+  readonly children: ReactNode;
+  readonly className?: string;
+}) {
+  return (
+    <DropdownMenuPrimitive.Label
+      className={cn(
+        'px-2.5 py-1 text-[0.6875rem] font-semibold tracking-wide text-[var(--foreground-subtle)] uppercase select-none',
+        className,
+      )}
+    >
+      {children}
+    </DropdownMenuPrimitive.Label>
+  );
+}
+
+export const DropdownMenuSub = DropdownMenuPrimitive.Sub;
+
+export function DropdownMenuSubTrigger({
+  children,
+  disabled = false,
+  className,
+}: {
+  readonly children: ReactNode;
+  readonly disabled?: boolean;
+  readonly className?: string;
+}) {
+  return (
+    <DropdownMenuPrimitive.SubTrigger
+      disabled={disabled}
+      className={cn(
+        'flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-icon-button)] px-2.5 py-1.5 text-[0.8125rem] text-[var(--foreground-secondary)] outline-none select-none',
+        'data-[disabled]:pointer-events-none data-[disabled]:opacity-40',
+        'data-[highlighted]:bg-[var(--surface-hover)] data-[highlighted]:text-[var(--foreground)]',
+        'data-[state=open]:bg-[var(--surface-hover)] data-[state=open]:text-[var(--foreground)]',
+        className,
+      )}
+    >
+      <span className="flex min-w-0 items-center gap-2">{children}</span>
+      <Icon name="arrowRight" size={13} className="shrink-0 text-[var(--foreground-subtle)]" />
+    </DropdownMenuPrimitive.SubTrigger>
+  );
+}
+
+export function DropdownMenuSubContent({
+  children,
+  className,
+}: {
+  readonly children: ReactNode;
+  readonly className?: string;
+}) {
+  return (
+    <DropdownMenuPrimitive.Portal>
+      <DropdownMenuPrimitive.SubContent
+        collisionPadding={12}
+        sideOffset={6}
+        className={cn(
+          'scrollbar-premium z-[var(--z-popover)] max-h-[min(20rem,var(--radix-dropdown-menu-content-available-height,20rem))] min-w-[10.5rem] overflow-y-auto overscroll-contain rounded-[var(--radius-menu)] border border-[var(--border)] bg-[var(--popover)] p-1.5 shadow-[var(--shadow-popover)]',
+          className,
+        )}
+      >
+        {children}
+      </DropdownMenuPrimitive.SubContent>
+    </DropdownMenuPrimitive.Portal>
+  );
+}
+
 export const ContextMenu = ContextMenuPrimitive.Root;
 export const ContextMenuTrigger = ContextMenuPrimitive.Trigger;
 

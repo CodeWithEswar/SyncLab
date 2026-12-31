@@ -38,7 +38,14 @@ import { registerDeviceRoutes } from './modules/devices/routes.js';
 import { registerExperimentRoutes } from './modules/experiments/routes.js';
 import { registerNetworkRoutes } from './modules/network/routes.js';
 import { registerObservabilityRoutes } from './modules/observability/routes.js';
-import { registerOperationRoutes } from './modules/operations/routes.js';
+import {
+  registerOperationRoutes,
+  type OperationQueryExecutor,
+} from './modules/operations/routes.js';
+import {
+  registerSimulationRoutes,
+  type SimulationQueryExecutor,
+} from './modules/simulations/routes.js';
 import { registerReplayRoutes } from './modules/replay/routes.js';
 import { registerProtocolRoutes } from './modules/protocol/routes.js';
 import { registerTopologyRoutes } from './modules/topology/routes.js';
@@ -83,6 +90,8 @@ export interface BuildAppOptions {
   readonly notificationsRepository?: NotificationsRepository | null;
   readonly collectionRepository?: CollectionRepository | null;
   readonly syncPushService?: SyncPushService | null;
+  readonly operationsDb?: OperationQueryExecutor | null;
+  readonly simulationsDb?: SimulationQueryExecutor | null;
   readonly eventRecorder?: SecurityEventRecorder;
 }
 
@@ -480,6 +489,14 @@ export async function buildApp(
     authenticate,
     authorization,
     governanceRepository,
+    postgresManager: options.operationsDb ?? postgresManager,
+  });
+
+  registerSimulationRoutes(app, {
+    authenticate,
+    authorization,
+    governanceRepository,
+    postgresManager: options.simulationsDb ?? postgresManager,
   });
 
   registerReplayRoutes(app, {

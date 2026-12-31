@@ -776,3 +776,37 @@ export {
   getRecruiterDemoStep,
   type RecruiterDemoStep,
 } from './portfolio/recruiter-demo.js';
+export {
+  SIMULATION_EXPORT_FORMAT_VERSION,
+  SIMULATION_MAX_EXPORT_BYTES,
+  SIMULATION_PERSISTENCE_MODES,
+  SIMULATION_SESSION_STATUSES,
+  buildSimulationNamespace,
+  computeStateChecksum,
+  contextToSimulationScope,
+  type SimulationCheckpointRecord,
+  type SimulationExportEnvelope,
+  type SimulationPersistenceMode,
+  type SimulationPersistenceResult,
+  type SimulationSaveStatus,
+  type SimulationScopeKey,
+  type SimulationSessionRecord,
+  type SimulationSessionStatus,
+} from './simulation/contracts.js';
+export {
+  SIMULATION_STUDIO_REGISTRY,
+  getSimulationStudio,
+  type SimulationStudioDescriptor,
+} from './simulation/registry.js';
+export {
+  QUEUE_SIM_ENGINE_VERSION,
+  QUEUE_SIM_STATE_SCHEMA_VERSION,
+  QUEUE_SIM_STUDIO_ID,
+  buildQueueSimulationExport,
+  parseQueueSimulationImport,
+  serializeQueueSimulationState,
+  validateQueueSimulationCheckpoint,
+  type QueueRestoreValidationResult,
+  type QueueSimulationStatePayload,
+  type SerializedQueueCheckpoint,
+} from './simulation/queue-checkpoint.js';

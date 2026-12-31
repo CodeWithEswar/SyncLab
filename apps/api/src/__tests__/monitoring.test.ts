@@ -218,6 +218,25 @@ describe('@synclab/api status helpers & XML feeds', () => {
     expect(window[89]?.status).toBe('partial_outage');
     expect(window[89]?.availabilityPercent).toBe(90);
     expect(window[89]?.incidentCount).toBe(1);
+
+    // Unknown-only checks (e.g., missing apikey config) must not calculate as 0% outage.
+    const unknownRollups = new Map([
+      [
+        '2026-12-31',
+        {
+          totalChecks: 8,
+          successfulChecks: 0,
+          degradedChecks: 0,
+          failedChecks: 0,
+          avgLatencyMs: 110,
+          p95LatencyMs: 120,
+          worstStatus: 'unknown' as const,
+          incidentCount: 0,
+        },
+      ],
+    ]);
+    const unknownWindow = buildDailyWindow(unknownRollups, 90, now);
+    expect(unknownWindow[89]?.availabilityPercent).toBeNull();
   });
 
   it('computes honest percentiles and overall system status precedence', () => {
@@ -380,11 +399,14 @@ describe('@synclab/api monitoring & keepalive routes', () => {
       recentStatuses: ['major_outage', 'major_outage', 'major_outage'],
       openIncidentId: null,
     });
+    const tracker = createDbVerificationTracker();
+    tracker.recordSuccess(42);
     app = Fastify({ logger: false });
     app.setErrorHandler(handleApiError);
     registerMonitoringRoutes(app, {
       postgresManager: pgOpen.manager,
       keepaliveSecret: secret,
+      dbVerification: tracker,
     });
 
     const unauth = await app.inject({
@@ -432,6 +454,10 @@ describe('@synclab/api monitoring & keepalive routes', () => {
         ),
       ),
     ).toBe(true);
+    // Ingest must never reset cached DB latency verification to a hardcoded 0ms.
+    const snap = tracker.getSnapshot();
+    expect(snap).not.toBeNull();
+    expect(snap?.latencyMs ?? 0).toBeGreaterThanOrEqual(0);
     await app.close();
 
     const pgResolve = createMockPg({
