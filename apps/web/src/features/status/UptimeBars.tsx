@@ -35,58 +35,56 @@ export function UptimeBars({ serviceName, days, uptimePercent }: UptimeBarsProps
 
   return (
     <div className="space-y-1.5">
-      <div className="overflow-x-auto pb-0.5">
-        <div
-          role="group"
-          aria-label={`${serviceName} 90-day uptime history. ${formatUptime(uptimePercent)} across ${monitoredDays} monitored days, ${totalFailed} failed checks.`}
-          className="flex min-w-[360px] items-center gap-[2px]"
-        >
-          {days.map((seg) => {
-            const label =
-              seg.totalChecks === 0
-                ? `${seg.dayUtc}: No monitoring data recorded`
-                : `${seg.dayUtc}: ${SERVICE_STATUS_LABEL[seg.status]} (${formatUptime(seg.availabilityPercent)}), ${seg.totalChecks} checks, avg ${formatLatency(seg.avgLatencyMs)}`;
+      <div
+        role="group"
+        aria-label={`${serviceName} 90-day uptime history. ${formatUptime(uptimePercent)} across ${monitoredDays} monitored days, ${totalFailed} failed checks.`}
+        className="flex w-full min-w-0 items-center gap-px sm:gap-[2px]"
+      >
+        {days.map((seg) => {
+          const label =
+            seg.totalChecks === 0
+              ? `${seg.dayUtc}: No monitoring data recorded`
+              : `${seg.dayUtc}: ${SERVICE_STATUS_LABEL[seg.status]} (${formatUptime(seg.availabilityPercent)}), ${seg.totalChecks} checks, avg ${formatLatency(seg.avgLatencyMs)}`;
 
-            return (
-              <Tooltip
-                key={seg.dayUtc}
-                content={
-                  <div className="space-y-0.5 text-xs">
-                    <div className="font-mono font-medium">{seg.dayUtc} (UTC)</div>
-                    <div>{SERVICE_STATUS_LABEL[seg.status]}</div>
-                    {seg.totalChecks > 0 ? (
-                      <>
-                        <div className="tabular-nums">
-                          Availability: {formatUptime(seg.availabilityPercent)} ({seg.totalChecks}{' '}
-                          checks)
-                        </div>
-                        <div className="tabular-nums">
-                          Avg latency: {formatLatency(seg.avgLatencyMs)}
-                        </div>
-                        {seg.incidentCount > 0 ? (
-                          <div className="tabular-nums">Incidents: {seg.incidentCount}</div>
-                        ) : null}
-                      </>
-                    ) : (
-                      <div className="text-[var(--foreground-muted)]">
-                        Before monitoring began or no check recorded
+          return (
+            <Tooltip
+              key={seg.dayUtc}
+              content={
+                <div className="space-y-0.5 text-xs">
+                  <div className="font-mono font-medium">{seg.dayUtc} (UTC)</div>
+                  <div>{SERVICE_STATUS_LABEL[seg.status]}</div>
+                  {seg.totalChecks > 0 ? (
+                    <>
+                      <div className="tabular-nums">
+                        Availability: {formatUptime(seg.availabilityPercent)} ({seg.totalChecks}{' '}
+                        checks)
                       </div>
-                    )}
-                  </div>
-                }
-              >
-                <button
-                  type="button"
-                  aria-label={label}
-                  className={cn(
-                    'h-7 flex-1 min-w-[2px] rounded-[2px] transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--background)]',
-                    SEGMENT_COLOR_CLASS[seg.status],
+                      <div className="tabular-nums">
+                        Avg latency: {formatLatency(seg.avgLatencyMs)}
+                      </div>
+                      {seg.incidentCount > 0 ? (
+                        <div className="tabular-nums">Incidents: {seg.incidentCount}</div>
+                      ) : null}
+                    </>
+                  ) : (
+                    <div className="text-[var(--foreground-muted)]">
+                      Before monitoring began or no check recorded
+                    </div>
                   )}
-                />
-              </Tooltip>
-            );
-          })}
-        </div>
+                </div>
+              }
+            >
+              <button
+                type="button"
+                aria-label={label}
+                className={cn(
+                  'h-6 min-w-0 flex-1 rounded-[1px] transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--background)] sm:h-7 sm:rounded-[2px]',
+                  SEGMENT_COLOR_CLASS[seg.status],
+                )}
+              />
+            </Tooltip>
+          );
+        })}
       </div>
 
       <div className="flex items-center justify-between gap-2 text-[0.6875rem] text-[var(--foreground-muted)] tabular-nums">

@@ -10,6 +10,7 @@ import {
   Skeleton,
   SyncLabMark,
   ThemeSwitcher,
+  Tooltip,
   cn,
   type SemanticTone,
 } from '@synclab/ui';
@@ -58,6 +59,20 @@ const BANNER_STYLE: Readonly<Record<OverallSystemStatus, string>> = {
   maintenance:
     'border-[var(--information-border)] bg-[var(--information-bg)] text-[var(--information-foreground)]',
   unknown: 'border-[var(--border)] bg-[var(--surface)] text-[var(--foreground)]',
+};
+
+const STATUS_ICON_PILL_STYLE: Readonly<Record<ServiceAvailabilityStatus, string>> = {
+  operational:
+    'border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success-foreground)]',
+  degraded:
+    'border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning-foreground)]',
+  partial_outage:
+    'border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning-foreground)]',
+  major_outage:
+    'border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-foreground)]',
+  maintenance:
+    'border-[var(--information-border)] bg-[var(--information-bg)] text-[var(--information-foreground)]',
+  unknown: 'border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--foreground-muted)]',
 };
 
 function statusIcon(status: ServiceAvailabilityStatus) {
@@ -308,32 +323,33 @@ export default function StatusPage({ config }: StatusPageProps) {
             <section
               aria-label="Overall system status"
               className={cn(
-                'flex flex-col gap-3 rounded-[var(--radius-card)] border px-5 py-5 sm:flex-row sm:items-center sm:justify-between',
+                'flex items-start justify-between gap-3 rounded-[var(--radius-card)] border px-4 py-4 sm:items-center sm:px-5 sm:py-5',
                 BANNER_STYLE[snapshot.overallStatus],
               )}
             >
               <div className="flex min-w-0 items-start gap-3">
                 <Icon
                   name={statusIcon(snapshot.overallStatus)}
-                  size={22}
-                  className="mt-0.5 shrink-0"
+                  size={20}
+                  className="mt-0.5 shrink-0 sm:h-[22px] sm:w-[22px]"
                 />
                 <div className="min-w-0 space-y-0.5">
-                  <h1 className="text-lg font-bold tracking-tight text-balance sm:text-xl">
+                  <h1 className="text-base font-bold tracking-tight text-balance sm:text-xl">
                     {snapshot.overallMessage}
                   </h1>
                   <p className="text-xs opacity-85">
                     Updated {formatRelativeAge(snapshot.generatedAt)} ·{' '}
-                    {snapshot.monitoringCoverage.sampledServices} of{' '}
-                    {snapshot.monitoringCoverage.totalServices} services reporting
-                    {hasAnyStale ? ' · Some checks awaiting fresh data' : ''}
+                    {snapshot.monitoringCoverage.sampledServices}/
+                    {snapshot.monitoringCoverage.totalServices} reporting
+                    {hasAnyStale ? ' · Awaiting fresh checks' : ''}
                   </p>
                 </div>
               </div>
               <Button
                 size="sm"
                 variant="outline"
-                className="self-start border-current/25 bg-[var(--background)]/70 text-[var(--foreground)] hover:bg-[var(--background)] sm:self-center"
+                aria-label="Refresh status"
+                className="h-8 w-8 shrink-0 border-current/25 bg-[var(--background)]/70 p-0 text-[var(--foreground)] hover:bg-[var(--background)] sm:h-9 sm:w-auto sm:px-3"
                 disabled={refreshing}
                 onClick={() => void loadSnapshot(range, true)}
               >
@@ -342,7 +358,7 @@ export default function StatusPage({ config }: StatusPageProps) {
                   size={14}
                   {...(refreshing ? { className: 'animate-spin' } : {})}
                 />
-                Refresh
+                <span className="hidden sm:inline">Refresh</span>
               </Button>
             </section>
 
@@ -426,7 +442,7 @@ export default function StatusPage({ config }: StatusPageProps) {
             {/* Summary KPI row */}
             <section
               aria-label="Monitoring summary metrics"
-              className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+              className="grid grid-cols-2 gap-3 lg:grid-cols-4"
             >
               {[
                 {
@@ -467,8 +483,8 @@ export default function StatusPage({ config }: StatusPageProps) {
 
             {/* Service availability groups with 90-day uptime bars */}
             <section aria-labelledby="services-heading" className="space-y-4">
-              <div className="flex flex-wrap items-end justify-between gap-2">
-                <div>
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between sm:gap-3">
+                <div className="min-w-0">
                   <h2
                     id="services-heading"
                     className="text-base font-bold tracking-tight text-[var(--foreground)]"
@@ -476,13 +492,12 @@ export default function StatusPage({ config }: StatusPageProps) {
                     Service availability
                   </h2>
                   <p className="text-xs text-[var(--foreground-muted)]">
-                    90-day sampled availability. Gray bars indicate days before monitoring began or
-                    without recorded checks.
+                    90-day availability · Gray = no recorded data.
                   </p>
                 </div>
-                <span className="font-mono text-xs text-[var(--foreground-muted)]">
-                  Every {Math.round(snapshot.monitoringCoverage.checkIntervalSeconds / 60)} min ·{' '}
-                  {snapshot.monitoringCoverage.regionScope}
+                <span className="shrink-0 font-mono text-[0.6875rem] text-[var(--foreground-muted)] sm:text-xs">
+                  Every {Math.round(snapshot.monitoringCoverage.checkIntervalSeconds / 60)} min ·
+                  Global edge
                 </span>
               </div>
 
@@ -491,16 +506,16 @@ export default function StatusPage({ config }: StatusPageProps) {
                   key={groupName}
                   className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-0"
                 >
-                  <div className="border-b border-[var(--border)] bg-[var(--surface-elevated)]/60 px-5 py-3">
+                  <div className="border-b border-[var(--border)] bg-[var(--surface-elevated)]/60 px-4 py-2.5 sm:px-5 sm:py-3">
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--foreground-muted)]">
                       {groupName}
                     </h3>
                   </div>
                   <div className="divide-y divide-[var(--border)]">
                     {groupServices.map((svc) => (
-                      <div key={svc.id} className="space-y-3 px-5 py-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="min-w-0">
+                      <div key={svc.id} className="space-y-3 px-4 py-3.5 sm:px-5 sm:py-4">
+                        <div className="flex flex-nowrap items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="text-sm font-semibold text-[var(--foreground)]">
                                 {svc.displayName}
@@ -516,16 +531,29 @@ export default function StatusPage({ config }: StatusPageProps) {
                             </p>
                           </div>
 
-                          <div className="flex shrink-0 items-center gap-3">
+                          <div className="flex shrink-0 items-center gap-2.5">
                             {svc.latestLatencyMs !== null ? (
                               <span className="hidden font-mono text-xs text-[var(--foreground-muted)] tabular-nums sm:inline">
                                 {formatLatency(svc.latestLatencyMs)}
                               </span>
                             ) : null}
+                            <Tooltip content={SERVICE_STATUS_LABEL[svc.status]}>
+                              <button
+                                type="button"
+                                aria-label={`${svc.displayName}: ${SERVICE_STATUS_LABEL[svc.status]}`}
+                                className={cn(
+                                  'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:hidden',
+                                  STATUS_ICON_PILL_STYLE[svc.status],
+                                )}
+                              >
+                                <Icon name={statusIcon(svc.status)} size={14} />
+                              </button>
+                            </Tooltip>
                             <Badge
                               tone={STATUS_TONE[svc.status]}
                               size="compact"
                               icon={statusIcon(svc.status)}
+                              className="hidden sm:inline-flex"
                             >
                               {SERVICE_STATUS_LABEL[svc.status]}
                             </Badge>
@@ -546,8 +574,8 @@ export default function StatusPage({ config }: StatusPageProps) {
 
             {/* Latency performance charts */}
             <section aria-labelledby="performance-heading" className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
                   <h2
                     id="performance-heading"
                     className="text-base font-bold tracking-tight text-[var(--foreground)]"
@@ -555,14 +583,14 @@ export default function StatusPage({ config }: StatusPageProps) {
                     Synthetic monitoring latency
                   </h2>
                   <p className="text-xs text-[var(--foreground-muted)]">
-                    Measured from automated scheduler checks, not end-user browser telemetry.
+                    Automated scheduler checks, not end-user telemetry.
                   </p>
                 </div>
 
                 <div
                   role="group"
                   aria-label="Monitoring time range"
-                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] p-1"
+                  className="grid w-full grid-cols-4 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] p-1 sm:inline-flex sm:w-auto"
                 >
                   {TIME_RANGES.map((option) => (
                     <button

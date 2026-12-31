@@ -52,12 +52,12 @@ function LatencyChartPanel({ title, description, points, strokeVar }: LatencyCha
 
   return (
     <Card className="flex min-w-0 flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-[var(--foreground)]">{title}</h3>
           <p className="text-xs text-[var(--foreground-muted)]">{description}</p>
         </div>
-        <div className="flex shrink-0 items-center gap-3 font-mono text-xs tabular-nums">
+        <div className="flex shrink-0 items-center justify-between gap-3 rounded-[var(--radius-compact)] border border-[var(--border)] bg-[var(--surface-elevated)]/60 px-2.5 py-1.5 font-mono text-xs tabular-nums sm:justify-end sm:border-0 sm:bg-transparent sm:p-0">
           <span className="text-[var(--foreground-muted)]">
             Median <strong className="text-[var(--foreground)]">{formatLatency(med)}</strong>
           </span>
@@ -184,13 +184,13 @@ export function StatusLatencyCharts({
     <div className="grid gap-4 md:grid-cols-2">
       <LatencyChartPanel
         title="API probe latency (ms)"
-        description="Synthetic HTTP liveness observations from the monitoring scheduler."
+        description="HTTP liveness probe duration."
         points={apiLatencySeries}
         strokeVar="--chart-1"
       />
       <LatencyChartPanel
         title="Database readiness latency (ms)"
-        description="Synthetic PostgreSQL connectivity check duration via API /ready."
+        description="PostgreSQL check via /ready."
         points={dbLatencySeries}
         strokeVar="--chart-2"
       />
