@@ -6,6 +6,7 @@ import {
   AlertDialogContent,
   Badge,
   Button,
+  Card,
   Dialog,
   DialogContent,
   DialogTrigger,
@@ -23,6 +24,7 @@ import {
   Icon,
   Input,
   JsonPreview,
+  SegmentedControl,
   Select,
   Skeleton,
   Table,
@@ -35,7 +37,9 @@ import {
   Timestamp,
   Tooltip,
   cn,
+  useCopyToClipboard,
   useToast,
+  type SegmentedOption,
 } from '@synclab/ui';
 import { isValidSlug, normalizeSlug, roleHasPermission } from '@synclab/permissions';
 import type { ShellOutletContext } from '../../layouts/application-shell/ApplicationShell';
@@ -109,6 +113,11 @@ const STATUS_FILTER_OPTIONS = [
   { value: 'archived', label: 'Archived' },
 ] as const;
 
+const COLLECTION_VIEW_OPTIONS: readonly SegmentedOption<'list' | 'grid'>[] = [
+  { value: 'list', label: 'Row view', icon: 'list' },
+  { value: 'grid', label: 'Grid view', icon: 'apps' },
+];
+
 function CollectionsSkeleton() {
   return (
     <div aria-busy="true" aria-label="Loading collections" className="space-y-3">
@@ -141,6 +150,7 @@ export default function DataFoundationPage() {
   }>();
   const queryClient = useQueryClient();
   const { notify } = useToast();
+  const { copy } = useCopyToClipboard();
   const { config } = useOutletContext<ShellOutletContext>();
   const { identity, accessMode, getAccessToken } = useAuth();
 
@@ -171,6 +181,25 @@ export default function DataFoundationPage() {
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'archived'>('all');
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>(() => {
+    if (typeof window === 'undefined') return 'list';
+    try {
+      return window.localStorage.getItem('synclab.collections.viewMode.v1') === 'grid'
+        ? 'grid'
+        : 'list';
+    } catch {
+      return 'list';
+    }
+  });
+
+  const handleViewChange = (next: 'list' | 'grid') => {
+    setViewMode(next);
+    try {
+      window.localStorage.setItem('synclab.collections.viewMode.v1', next);
+    } catch {
+      // Ignore storage quota or private browsing errors.
+    }
+  };
 
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<CollectionDto | null>(null);
@@ -585,19 +614,19 @@ export default function DataFoundationPage() {
         />
       ) : (
         <div className="flex min-w-0 flex-col gap-3">
-          {/* Compact toolbar */}
-          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap">
+          {/* Compact single-row toolbar */}
+          <div className="flex min-w-0 flex-nowrap items-center gap-2">
             <div className="relative min-w-0 flex-1">
               <Input
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search collections..."
+                placeholder="Search..."
                 aria-label="Search collections"
                 className="h-9"
               />
             </div>
-            <div className="w-[9.5rem] shrink-0">
+            <div className="w-[7rem] shrink-0 sm:w-[9.5rem]">
               <Select
                 aria-label="Filter collections by status"
                 value={statusFilter}
@@ -605,6 +634,13 @@ export default function DataFoundationPage() {
                 options={STATUS_FILTER_OPTIONS}
               />
             </div>
+            <SegmentedControl
+              aria-label="Collection view"
+              value={viewMode}
+              onValueChange={handleViewChange}
+              options={COLLECTION_VIEW_OPTIONS}
+              className="h-9 shrink-0"
+            />
           </div>
 
           <div className="flex items-center justify-between gap-2 text-xs text-[var(--foreground-subtle)]">
@@ -647,16 +683,130 @@ export default function DataFoundationPage() {
                 </Button>
               }
             />
+          ) : viewMode === 'grid' ? (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredCollections.map((col) => (
+                <Card
+                  key={col.id}
+                  className="flex min-w-0 flex-col justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex flex-nowrap items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <button
+                          type="button"
+                          onClick={() => setInspecting(col)}
+                          className="block max-w-full truncate text-left text-sm font-semibold text-[var(--foreground)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                        >
+                          {col.name}
+                        </button>
+                        <p className="truncate font-mono text-[0.6875rem] text-[var(--foreground-subtle)]">
+                          /{col.slug}
+                        </p>
+                      </div>
+                      <Badge
+                        tone={col.archivedAt ? 'warning' : 'success'}
+                        size="sm"
+                        className="shrink-0 capitalize whitespace-nowrap"
+                      >
+                        {col.archivedAt ? 'archived' : 'active'}
+                      </Badge>
+                    </div>
+                    {col.description ? (
+                      <p className="line-clamp-2 text-xs text-[var(--foreground-muted)]">
+                        {col.description}
+                      </p>
+                    ) : null}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-[var(--radius-inline-code)] border border-[var(--border)] bg-[var(--surface-elevated)] px-2 py-0.5 font-mono text-[0.6875rem] text-[var(--foreground-secondary)]">
+                        v{col.schemaVersion}
+                      </span>
+                      <Badge tone="neutral" size="sm" className="whitespace-nowrap">
+                        {STRATEGY_LABELS[col.conflictStrategy]}
+                      </Badge>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
+                    <span className="text-[0.6875rem] text-[var(--foreground-subtle)]">
+                      <Timestamp value={col.updatedAt} mode="relative" />
+                    </span>
+                    <div className="inline-flex shrink-0 flex-nowrap items-center gap-1 whitespace-nowrap">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setInspecting(col)}
+                        className="h-8 min-h-0 shrink-0 rounded-full px-3 text-xs whitespace-nowrap"
+                      >
+                        Schema
+                      </Button>
+                      {canUpdate || canArchive || canRestore || canDelete ? (
+                        <DropdownMenu modal={false}>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Actions for ${col.name}`}
+                              className="size-8 min-h-0 shrink-0 rounded-full p-0"
+                            >
+                              <Icon name="more" size={15} />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="min-w-[10.5rem]">
+                            {canUpdate ? (
+                              <DropdownMenuItem onSelect={() => openEdit(col)}>
+                                <Icon name="edit" size={14} />
+                                Edit details
+                              </DropdownMenuItem>
+                            ) : null}
+                            {!col.archivedAt && canArchive ? (
+                              <DropdownMenuItem
+                                onSelect={() =>
+                                  setPendingAction({ kind: 'archive', collection: col })
+                                }
+                              >
+                                <Icon name="archive" size={14} />
+                                Archive
+                              </DropdownMenuItem>
+                            ) : null}
+                            {col.archivedAt && canRestore ? (
+                              <DropdownMenuItem onSelect={() => void handleRestore(col)}>
+                                <Icon name="recovery" size={14} />
+                                Restore
+                              </DropdownMenuItem>
+                            ) : null}
+                            {canDelete ? (
+                              <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  destructive
+                                  onSelect={() =>
+                                    setPendingAction({ kind: 'delete', collection: col })
+                                  }
+                                >
+                                  <Icon name="delete" size={14} />
+                                  Delete
+                                </DropdownMenuItem>
+                              </>
+                            ) : null}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      ) : null}
+                    </div>
+                  </div>
+                </Card>
+              ))}
+            </div>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Collection</TableHead>
-                  <TableHead>Schema</TableHead>
-                  <TableHead>Conflict Strategy</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Updated</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead className="min-w-[9rem]">Collection</TableHead>
+                  <TableHead className="whitespace-nowrap">Schema</TableHead>
+                  <TableHead className="whitespace-nowrap">Conflict Strategy</TableHead>
+                  <TableHead className="whitespace-nowrap">Status</TableHead>
+                  <TableHead className="whitespace-nowrap">Updated</TableHead>
+                  <TableHead className="whitespace-nowrap text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -664,7 +814,13 @@ export default function DataFoundationPage() {
                   <TableRow key={col.id}>
                     <TableCell>
                       <div className="min-w-0">
-                        <p className="truncate font-medium text-[var(--foreground)]">{col.name}</p>
+                        <button
+                          type="button"
+                          onClick={() => setInspecting(col)}
+                          className="block max-w-full truncate text-left font-medium text-[var(--foreground)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                        >
+                          {col.name}
+                        </button>
                         <p className="font-mono text-[0.6875rem] text-[var(--foreground-subtle)]">
                           /{col.slug}
                         </p>
@@ -690,13 +846,13 @@ export default function DataFoundationPage() {
                     <TableCell className="whitespace-nowrap">
                       <Timestamp value={col.updatedAt} mode="relative" />
                     </TableCell>
-                    <TableCell className="text-right">
-                      <div className="inline-flex items-center justify-end gap-1">
+                    <TableCell className="whitespace-nowrap text-right">
+                      <div className="inline-flex shrink-0 flex-nowrap items-center justify-end gap-1.5 whitespace-nowrap">
                         <Button
                           variant="secondary"
                           size="sm"
                           onClick={() => setInspecting(col)}
-                          className="h-8 min-h-0 rounded-full px-3 text-xs"
+                          className="h-8 min-h-0 shrink-0 rounded-full px-3 text-xs whitespace-nowrap"
                         >
                           Schema
                         </Button>
@@ -708,7 +864,7 @@ export default function DataFoundationPage() {
                                 variant="ghost"
                                 size="sm"
                                 aria-label={`Actions for ${col.name}`}
-                                className="size-8 min-h-0 rounded-full p-0"
+                                className="size-8 min-h-0 shrink-0 rounded-full p-0"
                               >
                                 <Icon name="more" size={15} />
                               </Button>
@@ -763,19 +919,120 @@ export default function DataFoundationPage() {
         </div>
       )}
 
-      {/* Inspect Schema Dialog */}
+      {/* Collection Details & Schema Dialog */}
       <Dialog open={inspecting !== null} onOpenChange={(open) => !open && setInspecting(null)}>
         <DialogContent
-          title={inspecting ? `${inspecting.name} schema` : 'Schema'}
+          title={inspecting ? inspecting.name : 'Collection details'}
           {...(inspecting
             ? {
-                description: `Version v${inspecting.schemaVersion} · Conflict strategy: ${STRATEGY_LABELS[inspecting.conflictStrategy]}`,
+                description: `/${inspecting.slug} · Schema v${inspecting.schemaVersion}`,
               }
             : {})}
+          className="w-[calc(100vw-2rem)] max-w-xl"
         >
           {inspecting ? (
-            <div className="space-y-3">
-              <JsonPreview value={inspecting.schemaDefinition} className="max-h-80 overflow-auto" />
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)]/60 p-3.5 sm:grid-cols-3">
+                <div className="space-y-1">
+                  <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Status</p>
+                  <Badge
+                    tone={inspecting.archivedAt ? 'warning' : 'success'}
+                    size="sm"
+                    className="capitalize"
+                  >
+                    {inspecting.archivedAt ? 'archived' : 'active'}
+                  </Badge>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Schema</p>
+                  <p className="font-mono text-xs font-medium text-[var(--foreground)]">
+                    v{inspecting.schemaVersion}
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">
+                    Conflict strategy
+                  </p>
+                  <p className="truncate text-xs font-medium text-[var(--foreground)]">
+                    {STRATEGY_LABELS[inspecting.conflictStrategy]}
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Created</p>
+                  <p className="text-xs text-[var(--foreground-secondary)]">
+                    <Timestamp value={inspecting.createdAt} mode="relative" />
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Updated</p>
+                  <p className="text-xs text-[var(--foreground-secondary)]">
+                    <Timestamp value={inspecting.updatedAt} mode="relative" />
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Collection ID</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void copy(inspecting.id);
+                      notify({ title: 'Collection ID copied', variant: 'success' });
+                    }}
+                    className="inline-flex max-w-full items-center gap-1 font-mono text-xs text-[var(--foreground-secondary)] hover:text-[var(--foreground)]"
+                    title={inspecting.id}
+                  >
+                    <span className="truncate">{inspecting.id.slice(0, 8)}…</span>
+                    <Icon name="copy" size={12} />
+                  </button>
+                </div>
+              </div>
+
+              {inspecting.description ? (
+                <div className="space-y-1">
+                  <p className="text-xs font-medium text-[var(--foreground)]">Description</p>
+                  <p className="text-xs leading-relaxed text-[var(--foreground-muted)]">
+                    {inspecting.description}
+                  </p>
+                </div>
+              ) : null}
+
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-[var(--foreground)]">Schema definition</p>
+                {Object.keys(inspecting.schemaDefinition).length === 0 ? (
+                  <div className="rounded-[var(--radius-panel)] border border-dashed border-[var(--border)] px-3.5 py-4 text-center text-xs text-[var(--foreground-muted)]">
+                    No custom JSON schema fields defined yet.
+                  </div>
+                ) : (
+                  <JsonPreview
+                    value={inspecting.schemaDefinition}
+                    className="max-h-72 overflow-auto"
+                  />
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border)] pt-3">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setInspecting(null)}
+                >
+                  Close
+                </Button>
+                {canUpdate ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      const target = inspecting;
+                      setInspecting(null);
+                      openEdit(target);
+                    }}
+                  >
+                    <Icon name="edit" size={14} />
+                    Edit details
+                  </Button>
+                ) : null}
+              </div>
             </div>
           ) : null}
         </DialogContent>
