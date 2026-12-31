@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { ThemeProvider, TooltipProvider } from '@synclab/ui';
+import type * as EnvModule from '../env';
 import { loadWebConfig } from '../env';
 import AuthCallbackPage from '../features/auth/pages/AuthCallbackPage';
 import SignInPage from '../features/auth/pages/SignInPage';
@@ -12,18 +13,17 @@ import { AuthProvider } from '../features/auth/providers/AuthProvider';
 const fake = vi.hoisted(() => ({
   getSession: vi.fn(),
   getUser: vi.fn(),
-  onAuthStateChange:
-    vi.fn<
-      (fn: (event: string, value: ReturnType<typeof session> | null) => void) => {
-        data: { subscription: { unsubscribe: () => void } };
-      }
-    >(),
+  onAuthStateChange: vi.fn<
+    (fn: (event: string, value: ReturnType<typeof session> | null) => void) => {
+      data: { subscription: { unsubscribe: () => void } };
+    }
+  >(),
   signInWithOAuth: vi.fn(),
   unsubscribe: vi.fn(),
 }));
 vi.mock('../lib/supabase/client', () => ({ getSupabaseBrowserClient: () => ({ auth: fake }) }));
 vi.mock('../env', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../env')>()),
+  ...(await importOriginal<typeof EnvModule>()),
   isWebSupabaseConfigured: () => true,
 }));
 

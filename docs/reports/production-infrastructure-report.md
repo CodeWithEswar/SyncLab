@@ -26,21 +26,22 @@ flowchart LR
 
 ## 2. Live Verification Snapshot (`2026-12-31T08:13Z`)
 
-| Service / Endpoint | Status | Live Result |
-| :--- | :---: | :--- |
-| Frontend (`https://synclb.vercel.app`) | `PASS` | HTTP `200 OK` |
-| Render Liveness (`/health`) | `PASS` | HTTP `200 OK` · `ACAO: https://synclb.vercel.app` |
-| Render Readiness (`/ready`) | `PASS` | HTTP `200 OK` · **All 5 checks `ready`** (`database` & `postgres` verified live at **`723ms`**, `collections` via **Direct PostgreSQL**) |
-| Render Monitoring (`/status/monitoring`) | `PASS` | HTTP `200 OK` · returns `render_api` and `supabase_db` rows from `public.service_keepalive_status` |
-| CORS Preflight (`OPTIONS /v1/workspaces`) | `PASS` | HTTP `204` · `ACAO: https://synclb.vercel.app` · `ACAC: true` |
-| Auth Guard (`GET /v1/workspaces`) | `PASS` | HTTP `401 AUTH_REQUIRED` |
-| Cloudflare Worker (`synclab-api-keepalive`) | `PASS` | 2 cron triggers active, Logs `true`, Traces `true`, `workers.dev` disabled |
+| Service / Endpoint                          | Status | Live Result                                                                                                                              |
+| :------------------------------------------ | :----: | :--------------------------------------------------------------------------------------------------------------------------------------- |
+| Frontend (`https://synclb.vercel.app`)      | `PASS` | HTTP `200 OK`                                                                                                                            |
+| Render Liveness (`/health`)                 | `PASS` | HTTP `200 OK` · `ACAO: https://synclb.vercel.app`                                                                                        |
+| Render Readiness (`/ready`)                 | `PASS` | HTTP `200 OK` · **All 5 checks `ready`** (`database` & `postgres` verified live at **`723ms`**, `collections` via **Direct PostgreSQL**) |
+| Render Monitoring (`/status/monitoring`)    | `PASS` | HTTP `200 OK` · returns `render_api` and `supabase_db` rows from `public.service_keepalive_status`                                       |
+| CORS Preflight (`OPTIONS /v1/workspaces`)   | `PASS` | HTTP `204` · `ACAO: https://synclb.vercel.app` · `ACAC: true`                                                                            |
+| Auth Guard (`GET /v1/workspaces`)           | `PASS` | HTTP `401 AUTH_REQUIRED`                                                                                                                 |
+| Cloudflare Worker (`synclab-api-keepalive`) | `PASS` | 2 cron triggers active, Logs `true`, Traces `true`, `workers.dev` disabled                                                               |
 
 ---
 
 ## 3. Component-by-Component Breakdown
 
 ### A. Frontend — Vercel (`apps/web`)
+
 - **Live URL:** `https://synclb.vercel.app`
 - **Branch:** `main` (`01fe19e`)
 - **Root Directory:** `apps/web`
@@ -50,13 +51,14 @@ flowchart LR
   - `VITE_APP_URL=https://synclb.vercel.app`
   - `VITE_API_BASE_URL=https://synclab-api.onrender.com`
   - `VITE_SUPABASE_URL=https://hjsiyzrakjhedsnewjjy.supabase.co`
-  - `VITE_SUPABASE_PUBLISHABLE_KEY` *(public publishable key)*
+  - `VITE_SUPABASE_PUBLISHABLE_KEY` _(public publishable key)_
 - **Overview health updates:** `OverviewPage.tsx` reflects live-verified `Ready` (green) for `Supabase profiles` and `Direct PostgreSQL`, and **`Cloud + Local`** for `Sync engine` once Direct PostgreSQL verification succeeds.
 
 ### B. Backend API — Render (`apps/api`)
+
 - **Live URL:** `https://synclab-api.onrender.com`
 - **Plan / Region:** Free (`512 MB RAM`, `0.1 CPU`, `750 hrs/mo`) · Frankfurt (EU Central, close to Supabase `eu-west-1`)
-- **Branch:** `main` (`01fe19e`) · **Root Directory:** *(repo root)*
+- **Branch:** `main` (`01fe19e`) · **Root Directory:** _(repo root)_
 - **Build Command:** `corepack enable && pnpm install --frozen-lockfile && pnpm --filter @synclab/api... build`
 - **Start Command:** `node apps/api/dist/server.js`
 - **Health Check Path:** `/health`
@@ -73,6 +75,7 @@ flowchart LR
   - [`supabase-collection-repository.ts`](../../apps/api/src/modules/collections/supabase-collection-repository.ts) provides user-JWT PostgREST fallback when `DATABASE_URL` is absent; in production on Render, `collections` runs over **Direct PostgreSQL**.
 
 ### C. Database & Auth — Supabase (`hjsiyzrakjhedsnewjjy`, `eu-west-1`, PG 17.12)
+
 - **Connection Mode:** IPv4 Session Pooler (`:5432`) with strict TLS (`prod-ca-2021.crt` — local copy gitignored at `apps/api/certs/`).
 - **Migrations applied & recorded in `supabase_migrations.schema_migrations`:**
   - `20261231011000` — `fix_workspace_role_of_grants`
@@ -94,6 +97,7 @@ flowchart LR
   - Currently seeded (`total_pings: 0`, awaiting first scheduled `0 */6 * * *` tick at `12:00 UTC` / `17:30 IST`, or manual POST with `-ContentType 'application/json' -Body '{}'`).
 
 ### D. Keep-Alive Scheduler — Cloudflare Workers (`synclab-api-keepalive`)
+
 - **Account:** **NXTQR** (`f4ea9d850221308d2cbf9d2164778138`)
 - **Source & Config:** [`infrastructure/keepalive-worker/src/index.ts`](../../infrastructure/keepalive-worker/src/index.ts), [`wrangler.jsonc`](../../infrastructure/keepalive-worker/wrangler.jsonc), [`README.md`](../../infrastructure/keepalive-worker/README.md)
 - **Compatibility Date:** `2026-04-01`
@@ -109,6 +113,7 @@ flowchart LR
   - `0 */6 * * *` → `POST /internal/keepalive` (real PostgreSQL read+write every 6 hrs to prevent Supabase Free 7-day pause) + `GET /auth/v1/health` fallback heartbeat
 
 ### E. Repository & Git History
+
 - Remote: `https://github.com/CodeWithEswar/SyncLab.git`
 - Both `main` and `feat/phase-40-r5-editorial-landing` are fast-forwarded to **`01fe19e`**.
 - Commits pushed during deployment setup:
@@ -122,13 +127,13 @@ flowchart LR
 
 ## 4. Remaining Security Hardening & Follow-Ups
 
-| Priority | Action | Where |
-| :---: | :--- | :--- |
-| **P1** | Rotate Supabase DB password (previously shared in chat) and update `DATABASE_URL` | Supabase → Database Settings, Render Env, local `apps/api/.env` |
-| **P1** | Convert `KEEPALIVE_SECRET` on Cloudflare from `plain_text` to **`Secret` (`secret_text`)** and rotate to a fresh 64-char secret (earlier value appeared in screenshot) | Cloudflare Worker Settings + Render Env |
-| **P2** | Confirm Supabase Auth **Site URL** = `https://synclb.vercel.app` and **Redirect URLs** include `https://synclb.vercel.app/auth/callback` | Supabase → Auth → URL Configuration |
-| **P2** | Optionally enable **Enforce SSL on incoming connections** (strict TLS with `prod-ca-2021.crt` is already verified) | Supabase → Database → SSL Configuration |
-| **P2** | Run one manual `POST /internal/keepalive` check (with `-ContentType 'application/json' -Body '{}'`) or wait for `12:00 UTC` tick to confirm `total_pings` increments to `1` | PowerShell / Supabase Table Editor |
-| **P3** | Back `@fastify/rate-limit` with a shared store (e.g. Upstash Redis) before scaling Render past 1 instance | Future scaling |
-| **P3** | Add `public.collections` audit trigger + `collection.*` registry entries so collection edits appear in Project Overview Recent Activity | Future migration |
-| **P3** | Clean up local scratch files `.api-probe.err` and `.api-probe.out` (untracked) | Local workspace |
+| Priority | Action                                                                                                                                                                      | Where                                                           |
+| :------: | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------- |
+|  **P1**  | Rotate Supabase DB password (previously shared in chat) and update `DATABASE_URL`                                                                                           | Supabase → Database Settings, Render Env, local `apps/api/.env` |
+|  **P1**  | Convert `KEEPALIVE_SECRET` on Cloudflare from `plain_text` to **`Secret` (`secret_text`)** and rotate to a fresh 64-char secret (earlier value appeared in screenshot)      | Cloudflare Worker Settings + Render Env                         |
+|  **P2**  | Confirm Supabase Auth **Site URL** = `https://synclb.vercel.app` and **Redirect URLs** include `https://synclb.vercel.app/auth/callback`                                    | Supabase → Auth → URL Configuration                             |
+|  **P2**  | Optionally enable **Enforce SSL on incoming connections** (strict TLS with `prod-ca-2021.crt` is already verified)                                                          | Supabase → Database → SSL Configuration                         |
+|  **P2**  | Run one manual `POST /internal/keepalive` check (with `-ContentType 'application/json' -Body '{}'`) or wait for `12:00 UTC` tick to confirm `total_pings` increments to `1` | PowerShell / Supabase Table Editor                              |
+|  **P3**  | Back `@fastify/rate-limit` with a shared store (e.g. Upstash Redis) before scaling Render past 1 instance                                                                   | Future scaling                                                  |
+|  **P3**  | Add `public.collections` audit trigger + `collection.*` registry entries so collection edits appear in Project Overview Recent Activity                                     | Future migration                                                |
+|  **P3**  | Clean up local scratch files `.api-probe.err` and `.api-probe.out` (untracked)                                                                                              | Local workspace                                                 |

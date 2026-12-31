@@ -309,7 +309,7 @@ export function resolveAvatarPalette(
     return PALETTE_BY_ID[paletteId];
   }
   const hash = hashAvatarSeed(seed);
-  return AVATAR_PALETTES[hash % AVATAR_PALETTES.length] ?? AVATAR_PALETTES[0]!;
+  return AVATAR_PALETTES[hash % AVATAR_PALETTES.length] ?? PALETTE_BY_ID.indigo;
 }
 
 /**

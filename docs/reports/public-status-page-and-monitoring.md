@@ -8,14 +8,14 @@ All UI strictly follows root [`DESIGN.md`](../../DESIGN.md) using existing `@syn
 
 ## Service Inventory
 
-| Service ID | Display Name | Group | Probe Target | Derivation |
-| :--- | :--- | :--- | :--- | :--- |
-| `web` | Web Application | Application | `https://synclb.vercel.app/` | HTTP GET liveness & latency |
-| `docs` | Documentation | Application | `https://synclb.vercel.app/docs` | HTTP GET liveness & latency |
-| `api` | Core API | Core platform | `https://synclab-api.onrender.com/health` | HTTP GET liveness & latency |
-| `auth` | Authentication | Core platform | `https://hjsiyzrakjhedsnewjjy.supabase.co/auth/v1/health` | HTTP GET health & latency |
-| `database` | PostgreSQL Database | Core platform | `https://synclab-api.onrender.com/ready` (`checks.database`) | API dependency readiness |
-| `collections` | Collections Storage | Core platform | `https://synclab-api.onrender.com/ready` (`checks.collections`) | API dependency readiness |
+| Service ID    | Display Name        | Group         | Probe Target                                                    | Derivation                  |
+| :------------ | :------------------ | :------------ | :-------------------------------------------------------------- | :-------------------------- |
+| `web`         | Web Application     | Application   | `https://synclb.vercel.app/`                                    | HTTP GET liveness & latency |
+| `docs`        | Documentation       | Application   | `https://synclb.vercel.app/docs`                                | HTTP GET liveness & latency |
+| `api`         | Core API            | Core platform | `https://synclab-api.onrender.com/health`                       | HTTP GET liveness & latency |
+| `auth`        | Authentication      | Core platform | `https://hjsiyzrakjhedsnewjjy.supabase.co/auth/v1/health`       | HTTP GET health & latency   |
+| `database`    | PostgreSQL Database | Core platform | `https://synclab-api.onrender.com/ready` (`checks.database`)    | API dependency readiness    |
+| `collections` | Collections Storage | Core platform | `https://synclab-api.onrender.com/ready` (`checks.collections`) | API dependency readiness    |
 
 ## Database Schema & Security
 
@@ -57,18 +57,18 @@ Existing `public.service_keepalive_status` table and `POST /internal/keepalive` 
 
 ## Verification Gates
 
-| Gate | Status | Notes |
-| :--- | :--- | :--- |
-| Live DB migration (`20261231060000`) | PASS | Applied to `hjsiyzrakjhedsnewjjy`; RLS verified |
-| `@synclab/api` typecheck & lint | PASS | `tsc --noEmit` & ESLint exited `0` |
-| `@synclab/api` tests | PASS | 23 files, 58 tests passed (incl. 8 monitoring/XML/incident tests) |
-| `@synclab/web` typecheck | PASS | `tsc --noEmit` exited `0` |
-| `@synclab/web` status ESLint | PASS | Touched status files clean (0 errors) |
-| `@synclab/web` status tests + `axe-core` | PASS | 5/5 passed, 0 WCAG/ARIA violations |
-| `check:boundaries` / `check:exports` / `check:docs` | PASS | All 3 repository checks exited `0` |
-| `@synclab/web` & `@synclab/api` builds | PASS | Recorded after build task completes |
-| Cloudflare Worker deploy (`synclab-api-keepalive`) | PENDING | Deployed right after `main` rollout |
-| Live production smoke checks | PENDING | Verified after Render/Vercel rollout |
+| Gate                                                | Status  | Notes                                                             |
+| :-------------------------------------------------- | :------ | :---------------------------------------------------------------- |
+| Live DB migration (`20261231060000`)                | PASS    | Applied to `hjsiyzrakjhedsnewjjy`; RLS verified                   |
+| `@synclab/api` typecheck & lint                     | PASS    | `tsc --noEmit` & ESLint exited `0`                                |
+| `@synclab/api` tests                                | PASS    | 23 files, 58 tests passed (incl. 8 monitoring/XML/incident tests) |
+| `@synclab/web` typecheck                            | PASS    | `tsc --noEmit` exited `0`                                         |
+| `@synclab/web` status ESLint                        | PASS    | Touched status files clean (0 errors)                             |
+| `@synclab/web` status tests + `axe-core`            | PASS    | 5/5 passed, 0 WCAG/ARIA violations                                |
+| `check:boundaries` / `check:exports` / `check:docs` | PASS    | All 3 repository checks exited `0`                                |
+| `@synclab/web` & `@synclab/api` builds              | PASS    | Recorded after build task completes                               |
+| Cloudflare Worker deploy (`synclab-api-keepalive`)  | PENDING | Deployed right after `main` rollout                               |
+| Live production smoke checks                        | PENDING | Verified after Render/Vercel rollout                              |
 
 ## Remaining Security Action Items (P1 — Manual User Action)
 

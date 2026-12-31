@@ -19,20 +19,20 @@ Scanning `apps/web/src/features/projects/` and `apps/web/src/features/workspaces
 
 Audit verified against `apps/web/src/app/router/createAppRouter.tsx` (31 `/w/:workspaceSlug/p/:projectSlug/*` routes), `apps/api/src/modules/*/routes.ts`, and live PostgreSQL metadata on Supabase project `hjsiyzrakjhedsnewjjy`:
 
-| Module / Studio | Project Route | UI Uses `projectSlug`? | UI Calls `/v1/` API? | Backend API Module | Live PG Table(s) | `authenticated` SELECT + RLS | Honest Scope Classification |
-| :--- | :--- | :---: | :---: | :--- | :--- | :---: | :--- |
-| Data foundation | `/data` | Yes | Yes | `datasets` / `synchronization` | `collections`, `records` | Verified | **Cloud + Local** (project-integrated) |
-| Push synchronization | `/sync` | Yes | Yes | `synchronization` (5+ routes) | `sync_operations`, `sync_checkpoints` | Verified | **Cloud** (project-integrated) |
-| Operation inspector | `/operations` | No | Yes | `operations` (4 routes) | `sync_operations` | Verified | **Cloud** (route mounted; page lacks `projectSlug` binding) |
-| Virtual devices | `/devices` | Yes | No | `devices` (7 routes) | `devices` | Verified | **Project-scoped schema** (UI studio runs local simulation) |
-| Datasets | `/datasets` | Yes | No | `datasets` (6 routes) | `collections`, `records` | Verified | **Project-scoped schema** (UI studio runs local simulation) |
-| Conflict inspector | `/conflicts` | Yes | No | `conflicts` (4 routes) | `sync_conflicts` | Verified | **Project-scoped schema** (UI studio runs local simulation) |
-| Chaos & simulations | `/chaos` | Yes | No | `experiments` (3 routes) | `failure_scenarios`, `simulation_runs` | Verified | **Project-scoped schema** (UI studio runs local simulation) |
-| Consistency & CRDTs | `/convergence` | Yes | No | `consistency` (6 routes) | `consistency_runs`, `crdt_states` | Verified | **Project-scoped schema** (UI studio runs local simulation) |
-| Topology & network | `/playground` | Yes | No | `topology` (2), `network` (4) | `topology_layouts`, `network_condition_policies` | Verified | **Project-scoped schema** (UI studio runs local simulation) |
-| Benchmarks | `/benchmarks` | No | No | `benchmarks` (5 routes) | `benchmark_results` | Verified | **Global lab** (schema exists; UI runs standalone) |
-| Local storage | `/storage` | Yes | No | None (browser-local) | None | N/A | **Local lab** (isolated browser SQLite / OPFS) |
-| Operation queues | `/queues` | Yes | No | None (browser-local) | None | N/A | **Local lab** (isolated browser outbox/inbox) |
+| Module / Studio      | Project Route  | UI Uses `projectSlug`? | UI Calls `/v1/` API? | Backend API Module             | Live PG Table(s)                                 | `authenticated` SELECT + RLS | Honest Scope Classification                                 |
+| :------------------- | :------------- | :--------------------: | :------------------: | :----------------------------- | :----------------------------------------------- | :--------------------------: | :---------------------------------------------------------- |
+| Data foundation      | `/data`        |          Yes           |         Yes          | `datasets` / `synchronization` | `collections`, `records`                         |           Verified           | **Cloud + Local** (project-integrated)                      |
+| Push synchronization | `/sync`        |          Yes           |         Yes          | `synchronization` (5+ routes)  | `sync_operations`, `sync_checkpoints`            |           Verified           | **Cloud** (project-integrated)                              |
+| Operation inspector  | `/operations`  |           No           |         Yes          | `operations` (4 routes)        | `sync_operations`                                |           Verified           | **Cloud** (route mounted; page lacks `projectSlug` binding) |
+| Virtual devices      | `/devices`     |          Yes           |          No          | `devices` (7 routes)           | `devices`                                        |           Verified           | **Project-scoped schema** (UI studio runs local simulation) |
+| Datasets             | `/datasets`    |          Yes           |          No          | `datasets` (6 routes)          | `collections`, `records`                         |           Verified           | **Project-scoped schema** (UI studio runs local simulation) |
+| Conflict inspector   | `/conflicts`   |          Yes           |          No          | `conflicts` (4 routes)         | `sync_conflicts`                                 |           Verified           | **Project-scoped schema** (UI studio runs local simulation) |
+| Chaos & simulations  | `/chaos`       |          Yes           |          No          | `experiments` (3 routes)       | `failure_scenarios`, `simulation_runs`           |           Verified           | **Project-scoped schema** (UI studio runs local simulation) |
+| Consistency & CRDTs  | `/convergence` |          Yes           |          No          | `consistency` (6 routes)       | `consistency_runs`, `crdt_states`                |           Verified           | **Project-scoped schema** (UI studio runs local simulation) |
+| Topology & network   | `/playground`  |          Yes           |          No          | `topology` (2), `network` (4)  | `topology_layouts`, `network_condition_policies` |           Verified           | **Project-scoped schema** (UI studio runs local simulation) |
+| Benchmarks           | `/benchmarks`  |           No           |          No          | `benchmarks` (5 routes)        | `benchmark_results`                              |           Verified           | **Global lab** (schema exists; UI runs standalone)          |
+| Local storage        | `/storage`     |          Yes           |          No          | None (browser-local)           | None                                             |             N/A              | **Local lab** (isolated browser SQLite / OPFS)              |
+| Operation queues     | `/queues`      |          Yes           |          No          | None (browser-local)           | None                                             |             N/A              | **Local lab** (isolated browser outbox/inbox)               |
 
 > **Honesty note:** No guest-local or browser-local studio state is merged into cloud project metrics. All cloud counts displayed in Project Overview come exclusively from server-side RLS-scoped PostgreSQL queries.
 
@@ -76,21 +76,21 @@ No public documentation pages referenced `"Planned engineering modules"` or the 
 
 ## 5. Quality Gates
 
-| Gate | Command / Check | Status | Notes |
-| :--- | :--- | :---: | :--- |
-| Formatting | `pnpm exec prettier --write` (11 modified files) | `PASS` | Zero formatting diffs remaining |
-| API Typecheck | `pnpm --filter @synclab/api typecheck` | `PASS` | Exit 0 |
-| Web Typecheck | `pnpm --filter @synclab/web typecheck` | `PASS` | Exit 0 (after narrowing `bucket.value`) |
-| API Lint | `pnpm --filter @synclab/api lint` | `PASS` | Exit 0 |
-| Web Lint | `pnpm --filter @synclab/web lint` | `FAIL` | 0 errors in modified files; 1 pre-existing error in unrelated `src/__tests__/auth-experience.test.tsx:26:35` |
-| API Tests | `pnpm --filter @synclab/api test -- --run src/__tests__/workspace-governance.test.ts` | `PASS` | 11/11 passed (incl. project summary isolation & `audit:read` gating) |
-| Web Tests | `pnpm --filter @synclab/web test -- --run src/__tests__/project-overview.test.tsx src/__tests__/project-avatar.test.tsx` | `PASS` | 7/7 passed (incl. `axe-core` 0 violations) |
-| API Build | `pnpm --filter @synclab/api build` | `PASS` | Exit 0 |
-| Web Build | `pnpm --filter @synclab/web build` | `PASS` | Built in 38.85s (pre-existing Rollup circular-reexport & chunk-size warnings) |
-| Boundary Check | `pnpm check:boundaries` | `PASS` | 15 packages, 0 violations |
-| Export Check | `pnpm check:exports` | `PASS` | 677 source files, 12 packages |
-| Docs Check | `pnpm check:docs` | `PASS` | 340 markdown files, 372 internal links, 0 errors |
-| Live Browser E2E | Playwright visual verification | `BLOCKED` | Playwright is not configured in this repository |
+| Gate             | Command / Check                                                                                                          |  Status   | Notes                                                                                                        |
+| :--------------- | :----------------------------------------------------------------------------------------------------------------------- | :-------: | :----------------------------------------------------------------------------------------------------------- |
+| Formatting       | `pnpm exec prettier --write` (11 modified files)                                                                         |  `PASS`   | Zero formatting diffs remaining                                                                              |
+| API Typecheck    | `pnpm --filter @synclab/api typecheck`                                                                                   |  `PASS`   | Exit 0                                                                                                       |
+| Web Typecheck    | `pnpm --filter @synclab/web typecheck`                                                                                   |  `PASS`   | Exit 0 (after narrowing `bucket.value`)                                                                      |
+| API Lint         | `pnpm --filter @synclab/api lint`                                                                                        |  `PASS`   | Exit 0                                                                                                       |
+| Web Lint         | `pnpm --filter @synclab/web lint`                                                                                        |  `FAIL`   | 0 errors in modified files; 1 pre-existing error in unrelated `src/__tests__/auth-experience.test.tsx:26:35` |
+| API Tests        | `pnpm --filter @synclab/api test -- --run src/__tests__/workspace-governance.test.ts`                                    |  `PASS`   | 11/11 passed (incl. project summary isolation & `audit:read` gating)                                         |
+| Web Tests        | `pnpm --filter @synclab/web test -- --run src/__tests__/project-overview.test.tsx src/__tests__/project-avatar.test.tsx` |  `PASS`   | 7/7 passed (incl. `axe-core` 0 violations)                                                                   |
+| API Build        | `pnpm --filter @synclab/api build`                                                                                       |  `PASS`   | Exit 0                                                                                                       |
+| Web Build        | `pnpm --filter @synclab/web build`                                                                                       |  `PASS`   | Built in 38.85s (pre-existing Rollup circular-reexport & chunk-size warnings)                                |
+| Boundary Check   | `pnpm check:boundaries`                                                                                                  |  `PASS`   | 15 packages, 0 violations                                                                                    |
+| Export Check     | `pnpm check:exports`                                                                                                     |  `PASS`   | 677 source files, 12 packages                                                                                |
+| Docs Check       | `pnpm check:docs`                                                                                                        |  `PASS`   | 340 markdown files, 372 internal links, 0 errors                                                             |
+| Live Browser E2E | Playwright visual verification                                                                                           | `BLOCKED` | Playwright is not configured in this repository                                                              |
 
 ## 6. Recommended Follow-Ups (Out of Scope)
 

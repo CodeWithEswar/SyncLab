@@ -66,39 +66,39 @@ Read-only + rolled-back authenticated transaction audit verified:
   - [`AccountPage.tsx`](../../apps/web/src/features/account/AccountPage.tsx) (`Phase 04`, `Phase 05+`)
   - [`RecoveryStudioPage.tsx`](../../apps/web/src/features/recovery/RecoveryStudioPage.tsx) (`Phase 13`)
 
-*(Historical engineering reports and `QualityStudioPage.tsx`'s Phase 01–38 traceability matrix were intentionally preserved.)*
+_(Historical engineering reports and `QualityStudioPage.tsx`'s Phase 01–38 traceability matrix were intentionally preserved.)_
 
 ## 4. Engineering Integration Coverage Matrix
 
-| Module | Source | Frontend | Backend | DB / RLS | Runtime Status | Project-Integrated |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| Workspaces & Auth | `apps/api/src/modules/workspaces/` | Operational | Operational | Verified (RLS) | **Ready** (Supabase JWT) | Yes |
-| Project Overview & Summary | `ProjectOverviewPanel.tsx` | Operational | Operational | Verified (RLS) | **Ready** (Supabase JWT) | Yes |
-| Data Foundation / Collections | `DataFoundationPage.tsx`, `supabase-collection-repository.ts` | Operational (CRUD/search/filter) | Operational | Verified (`COLLECTIONS_RLS_LIFECYCLE_VERIFIED`) | **Ready** (Supabase JWT; PG optional) | Yes |
-| Notifications | `apps/api/src/modules/notifications/` | Operational | Operational | Verified (RLS + Realtime) | **Ready** (Supabase JWT) | Workspace/project-scoped |
-| Push / Pull / Snapshot Sync | `apps/api/src/modules/synchronization/` | Sandbox lab + hosted route | Implemented (`PostgresPushProcessor` / `PullRepository`) | Verified tables/RLS | **Requires `DATABASE_URL`** for live server sync | Hosted inside project shell |
-| Local Storage (SQLite/OPFS) | `LocalStorageStudioPage.tsx` | Local browser lab | N/A | N/A | **Local-only** | Hosted inside project shell |
-| Operation Queues | `QueueStudioPage.tsx` | Local sandbox lab | N/A | N/A | **Local-only** | Hosted inside project shell |
-| Devices / Datasets / Conflicts / Chaos / Convergence / Topology | Respective feature studios | Local simulation UI | Route modules present (PG/governance) | Verified tables/RLS | **Project-scoped schema; local UI lab** | Hosted inside project shell |
-| Benchmarks | `BenchmarksPage.tsx` | Standalone lab UI | Route module present | Verified table/RLS | **Global lab** | Hosted inside project shell |
+| Module                                                          | Source                                                        | Frontend                         | Backend                                                  | DB / RLS                                        | Runtime Status                                   | Project-Integrated          |
+| :-------------------------------------------------------------- | :------------------------------------------------------------ | :------------------------------- | :------------------------------------------------------- | :---------------------------------------------- | :----------------------------------------------- | :-------------------------- |
+| Workspaces & Auth                                               | `apps/api/src/modules/workspaces/`                            | Operational                      | Operational                                              | Verified (RLS)                                  | **Ready** (Supabase JWT)                         | Yes                         |
+| Project Overview & Summary                                      | `ProjectOverviewPanel.tsx`                                    | Operational                      | Operational                                              | Verified (RLS)                                  | **Ready** (Supabase JWT)                         | Yes                         |
+| Data Foundation / Collections                                   | `DataFoundationPage.tsx`, `supabase-collection-repository.ts` | Operational (CRUD/search/filter) | Operational                                              | Verified (`COLLECTIONS_RLS_LIFECYCLE_VERIFIED`) | **Ready** (Supabase JWT; PG optional)            | Yes                         |
+| Notifications                                                   | `apps/api/src/modules/notifications/`                         | Operational                      | Operational                                              | Verified (RLS + Realtime)                       | **Ready** (Supabase JWT)                         | Workspace/project-scoped    |
+| Push / Pull / Snapshot Sync                                     | `apps/api/src/modules/synchronization/`                       | Sandbox lab + hosted route       | Implemented (`PostgresPushProcessor` / `PullRepository`) | Verified tables/RLS                             | **Requires `DATABASE_URL`** for live server sync | Hosted inside project shell |
+| Local Storage (SQLite/OPFS)                                     | `LocalStorageStudioPage.tsx`                                  | Local browser lab                | N/A                                                      | N/A                                             | **Local-only**                                   | Hosted inside project shell |
+| Operation Queues                                                | `QueueStudioPage.tsx`                                         | Local sandbox lab                | N/A                                                      | N/A                                             | **Local-only**                                   | Hosted inside project shell |
+| Devices / Datasets / Conflicts / Chaos / Convergence / Topology | Respective feature studios                                    | Local simulation UI              | Route modules present (PG/governance)                    | Verified tables/RLS                             | **Project-scoped schema; local UI lab**          | Hosted inside project shell |
+| Benchmarks                                                      | `BenchmarksPage.tsx`                                          | Standalone lab UI                | Route module present                                     | Verified table/RLS                              | **Global lab**                                   | Hosted inside project shell |
 
 ## 5. Quality Gates
 
-| Gate | Command / Check | Status | Notes |
-| :--- | :--- | :---: | :--- |
-| Prettier (`--write`, 14 files) | `pnpm exec prettier --write` | `PASS` | Clean |
-| API Typecheck | `pnpm --filter @synclab/api typecheck` | `PASS` | Exit 0 (after `UNKNOWN_DATABASE_ERROR`) |
-| Web Typecheck | `pnpm --filter @synclab/web typecheck` | `PASS` | Exit 0 (after `exactOptionalPropertyTypes` + `JsonPreview` props) |
-| API Lint | `pnpm --filter @synclab/api lint` | `PASS` | Exit 0 |
-| API Tests | `collections.test.ts`, `workspace-governance.test.ts` | `PASS` | 14/14 passed (incl. `/ready` collections vs postgres check) |
-| Web Tests | `data-foundation.test.tsx`, `project-overview.test.tsx`, `overview.test.tsx`, `use-api-readiness.test.ts` | `PASS` | 14/14 passed (`axe-core`: 0 violations) |
-| API Build | `pnpm --filter @synclab/api build` | `PASS` | Exit 0 |
-| Web Build | `pnpm --filter @synclab/web build` | `PASS` | Built in 48.33s (pre-existing Rollup warnings) |
-| Live Supabase RLS Check | Rolled-back `authenticated` INSERT/SELECT/UPDATE/DELETE on `public.collections` | `PASS` | `COLLECTIONS_RLS_LIFECYCLE_VERIFIED` |
-| Boundary Check | `pnpm check:boundaries` | `PASS` | 15 packages, 0 violations |
-| Export Check | `pnpm check:exports` | `PASS` | 680 source files, 12 packages |
-| Docs Check | `pnpm check:docs` | `PASS` | 340 markdown files, 372 internal links, 0 errors |
-| Live Browser E2E (Playwright) | Not configured in repo | `BLOCKED` | Covered via RTL + `axe-core` instead |
+| Gate                           | Command / Check                                                                                           |  Status   | Notes                                                             |
+| :----------------------------- | :-------------------------------------------------------------------------------------------------------- | :-------: | :---------------------------------------------------------------- |
+| Prettier (`--write`, 14 files) | `pnpm exec prettier --write`                                                                              |  `PASS`   | Clean                                                             |
+| API Typecheck                  | `pnpm --filter @synclab/api typecheck`                                                                    |  `PASS`   | Exit 0 (after `UNKNOWN_DATABASE_ERROR`)                           |
+| Web Typecheck                  | `pnpm --filter @synclab/web typecheck`                                                                    |  `PASS`   | Exit 0 (after `exactOptionalPropertyTypes` + `JsonPreview` props) |
+| API Lint                       | `pnpm --filter @synclab/api lint`                                                                         |  `PASS`   | Exit 0                                                            |
+| API Tests                      | `collections.test.ts`, `workspace-governance.test.ts`                                                     |  `PASS`   | 14/14 passed (incl. `/ready` collections vs postgres check)       |
+| Web Tests                      | `data-foundation.test.tsx`, `project-overview.test.tsx`, `overview.test.tsx`, `use-api-readiness.test.ts` |  `PASS`   | 14/14 passed (`axe-core`: 0 violations)                           |
+| API Build                      | `pnpm --filter @synclab/api build`                                                                        |  `PASS`   | Exit 0                                                            |
+| Web Build                      | `pnpm --filter @synclab/web build`                                                                        |  `PASS`   | Built in 48.33s (pre-existing Rollup warnings)                    |
+| Live Supabase RLS Check        | Rolled-back `authenticated` INSERT/SELECT/UPDATE/DELETE on `public.collections`                           |  `PASS`   | `COLLECTIONS_RLS_LIFECYCLE_VERIFIED`                              |
+| Boundary Check                 | `pnpm check:boundaries`                                                                                   |  `PASS`   | 15 packages, 0 violations                                         |
+| Export Check                   | `pnpm check:exports`                                                                                      |  `PASS`   | 680 source files, 12 packages                                     |
+| Docs Check                     | `pnpm check:docs`                                                                                         |  `PASS`   | 340 markdown files, 372 internal links, 0 errors                  |
+| Live Browser E2E (Playwright)  | Not configured in repo                                                                                    | `BLOCKED` | Covered via RTL + `axe-core` instead                              |
 
 ## 6. Cloud Changes / Follow-Ups Requiring Approval
 
