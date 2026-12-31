@@ -22,9 +22,14 @@ export interface SavedSessionsDialogProps {
   readonly sessions: readonly SimulationSessionRecord[];
   readonly loading: boolean;
   readonly error: string | null;
+  readonly warning?: string | null;
+  readonly cloudAvailable?: boolean;
+  readonly currentUserId?: string | null;
   readonly activeSessionId: string | null;
+  readonly onRefresh?: () => Promise<void>;
   readonly onResume: (session: SimulationSessionRecord) => Promise<void>;
   readonly onDuplicate: (session: SimulationSessionRecord) => Promise<void>;
+  readonly onShareToCloud?: (session: SimulationSessionRecord) => Promise<void>;
   readonly onExport: (session: SimulationSessionRecord) => Promise<void>;
   readonly onDelete: (session: SimulationSessionRecord) => Promise<void>;
   readonly onImportFile: (rawJson: string) => Promise<void>;
@@ -36,9 +41,14 @@ export function SavedSessionsDialog({
   sessions,
   loading,
   error,
+  warning = null,
+  cloudAvailable = false,
+  currentUserId = null,
   activeSessionId,
+  onRefresh,
   onResume,
   onDuplicate,
+  onShareToCloud,
   onExport,
   onDelete,
   onImportFile,
@@ -57,15 +67,36 @@ export function SavedSessionsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         title="Saved simulations"
-        description="Resume, duplicate, export, or import isolated queue experiments."
-        className="w-[calc(100vw-1.5rem)] max-w-xl"
+        description={
+          cloudAvailable
+            ? 'Team cloud sessions are shared with everyone in this project. Local sessions stay in this browser.'
+            : 'Resume, duplicate, export, or import isolated experiments stored in this browser.'
+        }
+        className="max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-xl"
       >
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs text-[var(--foreground-muted)] tabular-nums">
+          <div className="flex flex-nowrap items-center justify-between gap-2">
+            <span className="truncate text-xs text-[var(--foreground-muted)] tabular-nums">
               {sessions.length} saved session{sessions.length === 1 ? '' : 's'}
             </span>
-            <div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {onRefresh ? (
+                <Button
+                  type="button"
+                  variant="icon"
+                  size="compact"
+                  aria-label="Refresh saved simulations"
+                  disabled={loading}
+                  onClick={() => void onRefresh()}
+                  className="size-7 min-h-0 rounded-full border border-[var(--border)] p-0"
+                >
+                  <Icon
+                    name="refresh"
+                    size={13}
+                    {...(loading ? { className: 'animate-spin' } : {})}
+                  />
+                </Button>
+              ) : null}
               <input
                 ref={fileInputRef}
                 type="file"
@@ -77,6 +108,7 @@ export function SavedSessionsDialog({
                 type="button"
                 size="compact"
                 variant="outline"
+                className="shrink-0 whitespace-nowrap"
                 onClick={() => fileInputRef.current?.click()}
               >
                 <Icon name="download" size={13} className="rotate-180" />
@@ -84,6 +116,12 @@ export function SavedSessionsDialog({
               </Button>
             </div>
           </div>
+
+          {warning ? (
+            <p className="rounded-[var(--radius-panel)] border border-[var(--warning-border)] bg-[var(--warning-bg)] px-3 py-2 text-xs text-[var(--warning-foreground)]">
+              {warning}
+            </p>
+          ) : null}
 
           {loading ? (
             <LoadingState label="Loading saved simulations…" />
@@ -98,47 +136,68 @@ export function SavedSessionsDialog({
                 No saved simulations yet
               </p>
               <p className="max-w-xs text-xs text-[var(--foreground-muted)]">
-                Save your current queue experiment from the Session menu to resume it later.
+                {cloudAvailable
+                  ? 'Save your current queue experiment to Team cloud so teammates can inspect and resume it.'
+                  : 'Save your current queue experiment from the Session menu to resume it later.'}
               </p>
             </div>
           ) : (
             <ul className="divide-y divide-[var(--border)] rounded-[var(--radius-panel)] border border-[var(--border)]">
               {sessions.map((session) => {
                 const isActive = session.id === activeSessionId;
+                const isCloud = session.persistenceMode === 'cloud';
+                const authorLabel = isCloud
+                  ? currentUserId && session.createdBy === currentUserId
+                    ? 'By you'
+                    : 'Team member'
+                  : 'This device';
                 return (
                   <li
-                    key={session.id}
-                    className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-3"
+                    key={`${session.persistenceMode}:${session.id}`}
+                    className="flex flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                         <span className="truncate text-xs font-semibold text-[var(--foreground)]">
                           {session.name}
                         </span>
                         <Badge
-                          tone={session.persistenceMode === 'cloud' ? 'info' : 'outline'}
+                          tone={isCloud ? 'info' : 'outline'}
                           size="compact"
+                          className="shrink-0 whitespace-nowrap"
                         >
-                          {session.persistenceMode}
+                          {isCloud ? 'Team' : 'Local'}
                         </Badge>
                         {isActive ? (
-                          <Badge tone="success" size="compact">
+                          <Badge
+                            tone="success"
+                            size="compact"
+                            className="shrink-0 whitespace-nowrap"
+                          >
                             Active
                           </Badge>
                         ) : null}
                       </div>
-                      <div className="flex flex-wrap items-center gap-2 text-[0.6875rem] text-[var(--foreground-muted)]">
+                      {session.description ? (
+                        <p className="truncate text-[0.6875rem] text-[var(--foreground-secondary)]">
+                          {session.description}
+                        </p>
+                      ) : null}
+                      <div className="flex flex-wrap items-center gap-1.5 text-[0.6875rem] text-[var(--foreground-muted)]">
+                        <span>{authorLabel}</span>
+                        <span>·</span>
                         <span className="font-mono">cp #{session.latestCheckpointSeq}</span>
                         <span>·</span>
                         <Timestamp value={session.updatedAt} />
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1.5">
+                    <div className="flex shrink-0 items-center justify-end gap-1.5">
                       <Button
                         type="button"
                         size="compact"
                         variant="outline"
+                        className="flex-1 whitespace-nowrap sm:flex-none"
                         onClick={() => void onResume(session)}
                       >
                         Resume
@@ -150,12 +209,21 @@ export function SavedSessionsDialog({
                             variant="icon"
                             size="compact"
                             aria-label={`Actions for ${session.name}`}
-                            className="size-7 min-h-0 rounded-full p-0"
+                            className="size-7 min-h-0 shrink-0 rounded-full border border-[var(--border)] p-0"
                           >
                             <Icon name="more" size={14} />
                           </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="min-w-[10.5rem]">
+                        <DropdownMenuContent align="end" className="min-w-[12rem]">
+                          {!isCloud && cloudAvailable && onShareToCloud ? (
+                            <>
+                              <DropdownMenuItem onSelect={() => void onShareToCloud(session)}>
+                                <Icon name="globe" size={14} />
+                                Share to team
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                            </>
+                          ) : null}
                           <DropdownMenuItem onSelect={() => void onDuplicate(session)}>
                             <Icon name="copy" size={14} />
                             Duplicate

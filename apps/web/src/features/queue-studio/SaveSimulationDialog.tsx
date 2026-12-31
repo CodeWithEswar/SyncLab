@@ -102,14 +102,14 @@ export function SaveSimulationDialog({
               value={mode}
               onValueChange={(v) => setMode(v as 'local' | 'cloud')}
               options={[
-                { value: 'local', label: 'Local browser storage (IndexedDB — isolated)' },
                 {
                   value: 'cloud',
                   label: cloudAvailable
-                    ? 'Cloud project storage (PostgreSQL)'
-                    : 'Cloud project storage (sign in & configure API)',
+                    ? 'Team cloud (shared with project · PostgreSQL)'
+                    : 'Team cloud (sign in & configure API)',
                   disabled: !cloudAvailable,
                 },
+                { value: 'local', label: 'Local only (this browser · IndexedDB)' },
               ]}
             />
           </FormField>

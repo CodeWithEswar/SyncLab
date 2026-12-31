@@ -39,6 +39,7 @@ import {
   Timestamp,
   Tooltip,
   WorkspaceAvatar,
+  cn,
   useToast,
   type SegmentedOption,
 } from '@synclab/ui';
@@ -409,6 +410,7 @@ export default function QueueStudioPage() {
   const [savedSessions, setSavedSessions] = useState<readonly SimulationSessionRecord[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
+  const [sessionsWarning, setSessionsWarning] = useState<string | null>(null);
   const [savingSim, setSavingSim] = useState(false);
   const [activeSession, setActiveSession] = useState<SimulationSessionRecord | null>(null);
   const [saveStatus, setSaveStatus] = useState<
@@ -720,12 +722,75 @@ export default function QueueStudioPage() {
   const cloudSimAvailable =
     isProjectScoped && accessMode === 'authenticated' && Boolean(workspace?.id && project?.id);
 
+  const fetchCloudSessionDetail = useCallback(
+    async (sessionId: string) => {
+      if (!cloudSimAvailable || !workspace?.id || !project?.id) {
+        throw new Error('Sign in to access team cloud simulations.');
+      }
+      const token = await getAccessToken();
+      if (!token) throw new Error('Sign in required to access team cloud simulations.');
+      return apiRequest<{
+        session: SimulationSessionRecord;
+        latestCheckpoint: {
+          id: string;
+          sessionId: string;
+          sequenceNumber: number;
+          simulationClockIso: string;
+          engineVersion: string;
+          stateSchemaVersion: number;
+          checksum: string;
+          statePayload: unknown;
+          createdAt: string;
+        } | null;
+      }>(
+        apiBaseUrl,
+        `/v1/projects/${encodeURIComponent(project.id)}/simulations/${encodeURIComponent(sessionId)}?workspaceId=${encodeURIComponent(workspace.id)}`,
+        token,
+      );
+    },
+    [apiBaseUrl, cloudSimAvailable, getAccessToken, project?.id, workspace?.id],
+  );
+
   const refreshSavedSessions = useCallback(async () => {
     setSessionsLoading(true);
     setSessionsError(null);
+    setSessionsWarning(null);
     try {
       const localList = await listLocalSimulations(simScope);
-      setSavedSessions(localList);
+      let cloudList: readonly SimulationSessionRecord[] = [];
+      let cloudWarn: string | null = null;
+
+      if (cloudSimAvailable && workspace?.id && project?.id) {
+        try {
+          const token = await getAccessToken();
+          if (token) {
+            const res = await apiRequest<{
+              sessions: readonly SimulationSessionRecord[];
+              storageStatus: 'live' | 'not_enabled_live';
+            }>(
+              apiBaseUrl,
+              `/v1/projects/${encodeURIComponent(project.id)}/simulations?workspaceId=${encodeURIComponent(workspace.id)}&studioId=${encodeURIComponent(QUEUE_SIM_STUDIO_ID)}&limit=50`,
+              token,
+            );
+            cloudList = res.sessions;
+            if (res.storageStatus === 'not_enabled_live') {
+              cloudWarn =
+                'Team cloud storage is not configured on the API server; showing local sessions only.';
+            }
+          }
+        } catch (err) {
+          cloudWarn =
+            err instanceof Error
+              ? `Could not load team cloud sessions (${err.message}). Showing local sessions.`
+              : 'Could not load team cloud sessions. Showing local sessions.';
+        }
+      }
+
+      const merged = [...cloudList, ...localList].sort(
+        (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
+      );
+      setSavedSessions(merged);
+      setSessionsWarning(cloudWarn);
     } catch (err) {
       setSessionsError(
         err instanceof Error ? err.message : 'Unable to read local simulation storage.',
@@ -733,7 +798,7 @@ export default function QueueStudioPage() {
     } finally {
       setSessionsLoading(false);
     }
-  }, [simScope]);
+  }, [apiBaseUrl, cloudSimAvailable, getAccessToken, project?.id, simScope, workspace?.id]);
 
   const applyRestoredQueueState = useCallback(
     (payload: QueueSimulationStatePayload, session: SimulationSessionRecord | null) => {
@@ -790,6 +855,70 @@ export default function QueueStudioPage() {
         if (input.mode === 'cloud' && cloudSimAvailable && workspace?.id && project?.id) {
           const token = await getAccessToken();
           if (!token) throw new Error('Sign in required to save to cloud storage.');
+
+          const appendToExisting =
+            activeSession !== null &&
+            activeSession.persistenceMode === 'cloud' &&
+            activeSession.name === input.name;
+
+          if (appendToExisting) {
+            const nextSeq = activeSession.latestCheckpointSeq + 1;
+            await apiRequest<{
+              deduplicated: boolean;
+              sequenceNumber: number;
+              checksum: string;
+            }>(
+              apiBaseUrl,
+              `/v1/projects/${encodeURIComponent(project.id)}/simulations/${encodeURIComponent(activeSession.id)}/checkpoints`,
+              token,
+              {
+                method: 'POST',
+                body: JSON.stringify({
+                  workspaceId: workspace.id,
+                  checkpoint: {
+                    sequenceNumber: nextSeq,
+                    simulationClockIso: checkpoint.payload.clockIso,
+                    engineVersion: checkpoint.engineVersion,
+                    stateSchemaVersion: checkpoint.stateSchemaVersion,
+                    checksum: checkpoint.checksum,
+                    statePayload: checkpoint.payload as unknown as Record<string, unknown>,
+                  },
+                }),
+              },
+            );
+            let updatedSession: SimulationSessionRecord = {
+              ...activeSession,
+              latestCheckpointSeq: Math.max(activeSession.latestCheckpointSeq, nextSeq),
+              updatedBy: actorId,
+              updatedAt: new Date().toISOString(),
+            };
+            if (input.description !== activeSession.description) {
+              const patched = await apiRequest<{ session: SimulationSessionRecord }>(
+                apiBaseUrl,
+                `/v1/projects/${encodeURIComponent(project.id)}/simulations/${encodeURIComponent(activeSession.id)}`,
+                token,
+                {
+                  method: 'PATCH',
+                  body: JSON.stringify({
+                    workspaceId: workspace.id,
+                    expectedRevision: activeSession.revision,
+                    description: input.description,
+                  }),
+                },
+              );
+              updatedSession = patched.session;
+            }
+            setActiveSession(updatedSession);
+            setSaveStatus('saved_cloud');
+            notify({
+              title: 'Checkpoint saved to team',
+              description: `Checkpoint #${nextSeq} verified (SHA-256) in PostgreSQL.`,
+              variant: 'success',
+            });
+            void refreshSavedSessions();
+            return;
+          }
+
           const res = await apiRequest<{ session: SimulationSessionRecord }>(
             apiBaseUrl,
             `/v1/projects/${encodeURIComponent(project.id)}/simulations`,
@@ -819,10 +948,11 @@ export default function QueueStudioPage() {
           setActiveSession(res.session);
           setSaveStatus('saved_cloud');
           notify({
-            title: 'Saved to cloud',
-            description: `Checkpoint verified (SHA-256) in PostgreSQL.`,
+            title: 'Saved to team cloud',
+            description: 'Teammates in this project can now view and resume this checkpoint.',
             variant: 'success',
           });
+          void refreshSavedSessions();
           return;
         }
 
@@ -931,33 +1061,65 @@ export default function QueueStudioPage() {
 
   const handleResumeSession = useCallback(
     async (session: SimulationSessionRecord) => {
-      const loaded = await loadLocalSimulation<QueueSimulationStatePayload>(session.id);
-      if (!loaded?.checkpoint) {
+      try {
+        let targetSession: SimulationSessionRecord;
+        let cp: {
+          stateSchemaVersion: number;
+          checksum: string;
+          statePayload: unknown;
+        } | null;
+
+        if (session.persistenceMode === 'cloud') {
+          const loaded = await fetchCloudSessionDetail(session.id);
+          targetSession = loaded.session;
+          cp = loaded.latestCheckpoint;
+        } else {
+          const loaded = await loadLocalSimulation<QueueSimulationStatePayload>(session.id);
+          if (!loaded) {
+            notify({
+              title: 'Session missing',
+              description: 'No local session data was found in this browser.',
+              variant: 'error',
+            });
+            return;
+          }
+          targetSession = loaded.session;
+          cp = loaded.checkpoint;
+        }
+
+        if (!cp) {
+          notify({
+            title: 'Checkpoint missing',
+            description: 'No restorable checkpoint found for this session.',
+            variant: 'error',
+          });
+          return;
+        }
+        const valid = await validateQueueSimulationCheckpoint({
+          stateSchemaVersion: cp.stateSchemaVersion,
+          checksum: cp.checksum,
+          statePayload: cp.statePayload,
+        });
+        if (!valid.ok) {
+          notify({ title: valid.code, description: valid.message, variant: 'error' });
+          return;
+        }
+        applyRestoredQueueState(valid.payload, targetSession);
+        setSessionsDialogOpen(false);
         notify({
-          title: 'Checkpoint missing',
-          description: 'No restorable checkpoint found for this session.',
+          title: 'Simulation restored',
+          description: `Restored "${targetSession.name}" in paused state.`,
+          variant: 'success',
+        });
+      } catch (err) {
+        notify({
+          title: 'Unable to resume simulation',
+          description: err instanceof Error ? err.message : 'Checkpoint could not be loaded.',
           variant: 'error',
         });
-        return;
       }
-      const valid = await validateQueueSimulationCheckpoint({
-        stateSchemaVersion: loaded.checkpoint.stateSchemaVersion,
-        checksum: loaded.checkpoint.checksum,
-        statePayload: loaded.checkpoint.statePayload,
-      });
-      if (!valid.ok) {
-        notify({ title: valid.code, description: valid.message, variant: 'error' });
-        return;
-      }
-      applyRestoredQueueState(valid.payload, loaded.session);
-      setSessionsDialogOpen(false);
-      notify({
-        title: 'Simulation restored',
-        description: `Restored "${loaded.session.name}" in paused state.`,
-        variant: 'success',
-      });
     },
-    [applyRestoredQueueState, notify],
+    [applyRestoredQueueState, fetchCloudSessionDetail, notify],
   );
 
   const handleImportJson = useCallback(
@@ -1539,33 +1701,69 @@ export default function QueueStudioPage() {
 
       {/* Local Browser OPFS SQLite Queue State */}
       <Card className="space-y-4 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-nowrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
-            <h2 className="text-sm font-semibold text-[var(--foreground)]">Local OPFS SQLite</h2>
-            <Badge tone={localBadge.tone} size="compact" className="shrink-0 whitespace-nowrap">
+            <h2 className="truncate text-sm font-semibold text-[var(--foreground)]">
+              Local OPFS SQLite
+            </h2>
+            <Badge
+              tone={localBadge.tone}
+              size="compact"
+              className="hidden shrink-0 whitespace-nowrap sm:inline-flex"
+            >
               {localBadge.label}
             </Badge>
+            <Tooltip content={localBadge.label}>
+              <span
+                role="img"
+                aria-label={localBadge.label}
+                className={cn(
+                  'size-2 shrink-0 rounded-full sm:hidden',
+                  localBadge.tone === 'success'
+                    ? 'bg-[var(--success)]'
+                    : localBadge.tone === 'warning'
+                      ? 'bg-[var(--warning)]'
+                      : localBadge.tone === 'danger'
+                        ? 'bg-[var(--danger)]'
+                        : 'bg-[var(--foreground-muted)]',
+                )}
+              />
+            </Tooltip>
           </div>
           {localDb.status === 'ready' ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 rounded-full px-3 text-xs whitespace-nowrap"
-              onClick={() => void navigate(`/w/${workspaceSlug}/p/${projectSlug}/storage`)}
-            >
-              Inspect database
-            </Button>
+            <Tooltip content="Inspect database">
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label="Inspect database"
+                className="size-8 shrink-0 rounded-full p-0 whitespace-nowrap sm:h-8 sm:w-auto sm:px-3 sm:text-xs"
+                onClick={() => void navigate(`/w/${workspaceSlug}/p/${projectSlug}/storage`)}
+              >
+                <Icon name="externalLink" size={14} className="sm:hidden" />
+                <span className="hidden sm:inline">Inspect database</span>
+              </Button>
+            </Tooltip>
           ) : localDb.status === 'idle' ||
             localDb.status === 'failed' ||
             localDb.status === 'locked' ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 rounded-full px-3 text-xs whitespace-nowrap"
-              onClick={() => void localDb.openDatabase(false)}
-            >
-              {localDb.status === 'idle' ? 'Open DB' : 'Retry DB'}
-            </Button>
+            <Tooltip content={localDb.status === 'idle' ? 'Open DB' : 'Retry DB'}>
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label={localDb.status === 'idle' ? 'Open DB' : 'Retry DB'}
+                className="size-8 shrink-0 rounded-full p-0 whitespace-nowrap sm:h-8 sm:w-auto sm:px-3 sm:text-xs"
+                onClick={() => void localDb.openDatabase(false)}
+              >
+                <Icon
+                  name={localDb.status === 'idle' ? 'database' : 'refresh'}
+                  size={14}
+                  className="sm:hidden"
+                />
+                <span className="hidden sm:inline">
+                  {localDb.status === 'idle' ? 'Open DB' : 'Retry DB'}
+                </span>
+              </Button>
+            </Tooltip>
           ) : null}
         </div>
 
@@ -2020,7 +2218,7 @@ export default function QueueStudioPage() {
             title={`Simulated outbox (${filteredOperations.length} of ${operations.length})`}
             description="Durable envelope remains immutable across retries, leases, and dead-letter recovery."
           >
-            <Table>
+            <Table className="min-w-[44rem]">
               <TableHeader>
                 <TableRow>
                   <TableHead className="whitespace-nowrap">Seq</TableHead>
@@ -2061,8 +2259,12 @@ export default function QueueStudioPage() {
                         {op.operationType}
                       </TableCell>
                       <TableCell className="whitespace-nowrap">
-                        <Badge tone={statusTone(op.status)} size="compact">
-                          {op.status}
+                        <Badge
+                          tone={statusTone(op.status)}
+                          size="compact"
+                          className="shrink-0 whitespace-nowrap"
+                        >
+                          {OUTBOX_STATE_META[op.status].label}
                         </Badge>
                       </TableCell>
                       <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
@@ -2294,7 +2496,11 @@ export default function QueueStudioPage() {
               <h2 className="text-sm font-semibold text-[var(--foreground)]">
                 Dependency execution order
               </h2>
-              <Badge tone={previewBatch.hasCycle ? 'danger' : 'success'} size="compact">
+              <Badge
+                tone={previewBatch.hasCycle ? 'danger' : 'success'}
+                size="compact"
+                className="shrink-0 whitespace-nowrap"
+              >
                 {previewBatch.hasCycle ? 'Cycle detected' : 'Acyclic DAG'}
               </Badge>
             </div>
@@ -2325,8 +2531,12 @@ export default function QueueStudioPage() {
                         <span className="font-semibold text-[var(--foreground)]">
                           #{op.localSequence} · {op.operationId.slice(0, 8)}
                         </span>
-                        <Badge tone={statusTone(op.status)} size="compact">
-                          {op.status}
+                        <Badge
+                          tone={statusTone(op.status)}
+                          size="compact"
+                          className="shrink-0 whitespace-nowrap"
+                        >
+                          {OUTBOX_STATE_META[op.status].label}
                         </Badge>
                         <span className="text-[var(--foreground-muted)]">
                           {op.operationType} · p{op.priority}
@@ -2558,31 +2768,37 @@ export default function QueueStudioPage() {
       <Dialog open={inspectOp !== null} onOpenChange={(open) => !open && setInspectOp(null)}>
         <DialogContent
           title="Immutable Outbox Envelope"
-          description="Operation contents stay immutable and separate from delivery metadata."
-          className="w-[calc(100vw-1.5rem)] max-w-2xl"
+          className="max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-2xl"
         >
           {inspectOp ? (
-            <Tabs defaultValue="envelope" className="min-w-0 space-y-4">
+            <Tabs defaultValue="envelope" className="min-w-0 space-y-3.5">
               <TabsList className="grid w-full grid-cols-3">
-                <TabsTrigger value="envelope" className="whitespace-nowrap">
+                <TabsTrigger value="envelope" className="px-2 text-xs whitespace-nowrap sm:px-3">
                   Envelope
                 </TabsTrigger>
-                <TabsTrigger value="details" className="whitespace-nowrap">
+                <TabsTrigger value="details" className="px-2 text-xs whitespace-nowrap sm:px-3">
                   Metadata
                 </TabsTrigger>
-                <TabsTrigger value="timeline" className="whitespace-nowrap">
+                <TabsTrigger value="timeline" className="px-2 text-xs whitespace-nowrap sm:px-3">
                   Timeline ({inspectOpEvents.length})
                 </TabsTrigger>
               </TabsList>
 
               <TabsContent value="envelope" className="min-w-0 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <CopyableValue
-                    value={inspectOp.fingerprint}
-                    displayValue={`SHA-256: ${truncateId(inspectOp.fingerprint)}`}
-                    label="Copy SHA-256 fingerprint"
-                  />
-                  <Badge tone={statusTone(inspectOp.status)} size="compact" className="shrink-0">
+                <div className="flex min-w-0 flex-nowrap items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <CopyableValue
+                      value={inspectOp.fingerprint}
+                      displayValue={`SHA-256: ${truncateId(inspectOp.fingerprint)}`}
+                      label="Copy SHA-256 fingerprint"
+                      className="max-w-full"
+                    />
+                  </div>
+                  <Badge
+                    tone={statusTone(inspectOp.status)}
+                    size="compact"
+                    className="shrink-0 whitespace-nowrap"
+                  >
                     {OUTBOX_STATE_META[inspectOp.status].label}
                   </Badge>
                 </div>
@@ -2706,42 +2922,198 @@ export default function QueueStudioPage() {
         sessions={savedSessions}
         loading={sessionsLoading}
         error={sessionsError}
+        warning={sessionsWarning}
+        cloudAvailable={cloudSimAvailable}
+        currentUserId={identity?.userId ?? null}
         activeSessionId={activeSession?.id ?? null}
+        onRefresh={refreshSavedSessions}
         onResume={handleResumeSession}
+        onShareToCloud={async (session) => {
+          if (!cloudSimAvailable || !workspace?.id || !project?.id) return;
+          try {
+            const loaded = await loadLocalSimulation<QueueSimulationStatePayload>(session.id);
+            if (!loaded?.checkpoint) {
+              notify({
+                title: 'Checkpoint missing',
+                description: 'Cannot share a local session with no checkpoint.',
+                variant: 'error',
+              });
+              return;
+            }
+            const token = await getAccessToken();
+            if (!token) throw new Error('Sign in required to share to team cloud.');
+            await apiRequest<{ session: SimulationSessionRecord }>(
+              apiBaseUrl,
+              `/v1/projects/${encodeURIComponent(project.id)}/simulations`,
+              token,
+              {
+                method: 'POST',
+                body: JSON.stringify({
+                  workspaceId: workspace.id,
+                  studioId: QUEUE_SIM_STUDIO_ID,
+                  name: loaded.session.name,
+                  description: loaded.session.description,
+                  scenarioId: loaded.session.scenarioId,
+                  status: 'paused',
+                  engineVersion: loaded.checkpoint.engineVersion,
+                  stateSchemaVersion: loaded.checkpoint.stateSchemaVersion,
+                  initialCheckpoint: {
+                    sequenceNumber: 1,
+                    simulationClockIso: loaded.checkpoint.simulationClockIso,
+                    engineVersion: loaded.checkpoint.engineVersion,
+                    stateSchemaVersion: loaded.checkpoint.stateSchemaVersion,
+                    checksum: loaded.checkpoint.checksum,
+                    statePayload: loaded.checkpoint.statePayload as unknown as Record<
+                      string,
+                      unknown
+                    >,
+                  },
+                }),
+              },
+            );
+            await refreshSavedSessions();
+            notify({
+              title: 'Shared to team',
+              description: `"${loaded.session.name}" is now visible to everyone in this project.`,
+              variant: 'success',
+            });
+          } catch (err) {
+            notify({
+              title: 'Share failed',
+              description: err instanceof Error ? err.message : 'Unable to upload to team cloud.',
+              variant: 'error',
+            });
+          }
+        }}
         onDuplicate={async (session) => {
-          await duplicateLocalSimulation(session.id, simScope.accountId);
-          await refreshSavedSessions();
-          notify({ title: 'Simulation duplicated', variant: 'success' });
+          try {
+            if (
+              session.persistenceMode === 'cloud' &&
+              cloudSimAvailable &&
+              workspace?.id &&
+              project?.id
+            ) {
+              const loaded = await fetchCloudSessionDetail(session.id);
+              if (!loaded.latestCheckpoint) {
+                notify({ title: 'Checkpoint missing', variant: 'error' });
+                return;
+              }
+              const token = await getAccessToken();
+              if (!token) throw new Error('Sign in required to duplicate team simulation.');
+              await apiRequest<{ session: SimulationSessionRecord }>(
+                apiBaseUrl,
+                `/v1/projects/${encodeURIComponent(project.id)}/simulations`,
+                token,
+                {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    workspaceId: workspace.id,
+                    studioId: QUEUE_SIM_STUDIO_ID,
+                    name: `${loaded.session.name} (copy)`.slice(0, 120),
+                    description: loaded.session.description,
+                    scenarioId: loaded.session.scenarioId,
+                    status: 'paused',
+                    engineVersion: loaded.latestCheckpoint.engineVersion,
+                    stateSchemaVersion: loaded.latestCheckpoint.stateSchemaVersion,
+                    initialCheckpoint: {
+                      sequenceNumber: 1,
+                      simulationClockIso: loaded.latestCheckpoint.simulationClockIso,
+                      engineVersion: loaded.latestCheckpoint.engineVersion,
+                      stateSchemaVersion: loaded.latestCheckpoint.stateSchemaVersion,
+                      checksum: loaded.latestCheckpoint.checksum,
+                      statePayload: loaded.latestCheckpoint.statePayload as Record<string, unknown>,
+                    },
+                  }),
+                },
+              );
+            } else {
+              await duplicateLocalSimulation(session.id, simScope.accountId);
+            }
+            await refreshSavedSessions();
+            notify({ title: 'Simulation duplicated', variant: 'success' });
+          } catch (err) {
+            notify({
+              title: 'Duplicate failed',
+              description: err instanceof Error ? err.message : 'Unable to duplicate simulation.',
+              variant: 'error',
+            });
+          }
         }}
         onExport={async (session) => {
-          const loaded = await loadLocalSimulation<QueueSimulationStatePayload>(session.id);
-          if (!loaded?.checkpoint) return;
-          const env = await buildQueueSimulationExport({
-            name: loaded.session.name,
-            description: loaded.session.description,
-            checkpoint: {
-              payload: loaded.checkpoint.statePayload,
-              checksum: loaded.checkpoint.checksum,
-              engineVersion: loaded.checkpoint.engineVersion,
-              stateSchemaVersion: loaded.checkpoint.stateSchemaVersion,
-            },
-          });
-          const blob = new Blob([JSON.stringify(env, null, 2)], { type: 'application/json' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `synclab-${session.id.slice(0, 8)}.json`;
-          a.click();
-          URL.revokeObjectURL(url);
+          try {
+            const loaded =
+              session.persistenceMode === 'cloud'
+                ? await fetchCloudSessionDetail(session.id).then((d) => ({
+                    session: d.session,
+                    checkpoint: d.latestCheckpoint
+                      ? {
+                          statePayload: d.latestCheckpoint
+                            .statePayload as QueueSimulationStatePayload,
+                          checksum: d.latestCheckpoint.checksum,
+                          engineVersion: d.latestCheckpoint.engineVersion,
+                          stateSchemaVersion: d.latestCheckpoint.stateSchemaVersion,
+                        }
+                      : null,
+                  }))
+                : await loadLocalSimulation<QueueSimulationStatePayload>(session.id);
+            if (!loaded?.checkpoint) return;
+            const env = await buildQueueSimulationExport({
+              name: loaded.session.name,
+              description: loaded.session.description,
+              checkpoint: {
+                payload: loaded.checkpoint.statePayload,
+                checksum: loaded.checkpoint.checksum,
+                engineVersion: loaded.checkpoint.engineVersion,
+                stateSchemaVersion: loaded.checkpoint.stateSchemaVersion,
+              },
+            });
+            const blob = new Blob([JSON.stringify(env, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `synclab-${session.id.slice(0, 8)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+          } catch (err) {
+            notify({
+              title: 'Export failed',
+              description: err instanceof Error ? err.message : 'Unable to export simulation.',
+              variant: 'error',
+            });
+          }
         }}
         onDelete={async (session) => {
-          await deleteLocalSimulation(session.id);
-          if (activeSession?.id === session.id) {
-            setActiveSession(null);
-            setSaveStatus('temporary');
+          try {
+            if (
+              session.persistenceMode === 'cloud' &&
+              cloudSimAvailable &&
+              workspace?.id &&
+              project?.id
+            ) {
+              const token = await getAccessToken();
+              if (!token) throw new Error('Sign in required to delete team simulation.');
+              await apiRequest<{ deleted: boolean }>(
+                apiBaseUrl,
+                `/v1/projects/${encodeURIComponent(project.id)}/simulations/${encodeURIComponent(session.id)}?workspaceId=${encodeURIComponent(workspace.id)}`,
+                token,
+                { method: 'DELETE' },
+              );
+            } else {
+              await deleteLocalSimulation(session.id);
+            }
+            if (activeSession?.id === session.id) {
+              setActiveSession(null);
+              setSaveStatus('temporary');
+            }
+            await refreshSavedSessions();
+            notify({ title: 'Simulation deleted', variant: 'info' });
+          } catch (err) {
+            notify({
+              title: 'Delete failed',
+              description: err instanceof Error ? err.message : 'Unable to delete simulation.',
+              variant: 'error',
+            });
           }
-          await refreshSavedSessions();
-          notify({ title: 'Simulation deleted', variant: 'info' });
         }}
         onImportFile={handleImportJson}
       />

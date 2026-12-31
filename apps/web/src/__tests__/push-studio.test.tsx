@@ -9,6 +9,21 @@ import { createTestRouter } from '../app/router/createAppRouter';
 import { loadWebConfig } from '../env';
 import { AuthProvider } from '../features/auth/providers/AuthProvider';
 
+if (typeof Element !== 'undefined') {
+  if (!Element.prototype.hasPointerCapture) {
+    Element.prototype.hasPointerCapture = () => false;
+  }
+  if (!Element.prototype.setPointerCapture) {
+    Element.prototype.setPointerCapture = () => undefined;
+  }
+  if (!Element.prototype.releasePointerCapture) {
+    Element.prototype.releasePointerCapture = () => undefined;
+  }
+  if (!Element.prototype.scrollIntoView) {
+    Element.prototype.scrollIntoView = () => undefined;
+  }
+}
+
 const TEST_CONFIG = loadWebConfig({
   VITE_APP_NAME: 'SyncLab',
   VITE_API_BASE_URL: 'http://localhost:4000',
@@ -36,31 +51,79 @@ function renderPushStudio() {
 }
 
 describe('Push Synchronization Studio (Phase 11)', () => {
-  it('queues an operation, runs push synchronization, inspects receipts, and passes axe-core', async () => {
+  it('queues an operation via Actions menu, runs Sync now, inspects receipts, and passes axe-core', async () => {
     const user = userEvent.setup();
     const { container } = renderPushStudio();
 
     expect(
       await screen.findByRole('heading', { name: 'Synchronization Studio' }, { timeout: 8000 }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Interactive laboratory mode/i)).toBeInTheDocument();
+    expect(screen.getByText('Simulation')).toBeInTheDocument();
+    expect(screen.queryByText(/live PostgreSQL sync requires DATABASE_URL/i)).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Queue local record' }));
+    // Queue via consolidated Actions menu
+    await user.click(screen.getByRole('button', { name: 'More sync actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Queue local record' }));
     await waitFor(() => expect(screen.getByText('Pending: 1')).toBeInTheDocument());
 
-    await user.click(screen.getByRole('button', { name: /Push Changes/i }));
+    // Primary Sync now runs push + pull consistently
+    await user.click(screen.getByRole('button', { name: 'Sync now' }));
     await waitFor(() =>
       expect(screen.getByRole('tab', { name: 'Receipts (1)' })).toBeInTheDocument(),
     );
+    expect(screen.getByRole('tab', { name: 'Operations (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Requests (1)' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Change Log (1)' })).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Pull Changes' }));
-    await waitFor(() => expect(screen.getByText('Cursor: #1')).toBeInTheDocument());
+    expect(screen.getAllByText('Cursor: #1').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Checking server receipts')).toBeInTheDocument();
+    expect(screen.getAllByText('Completed').length).toBeGreaterThanOrEqual(1);
 
     const results = await axe.run(container, {
       rules: { 'color-contrast': { enabled: false } },
     });
     expect(results.violations).toEqual([]);
     vi.unstubAllGlobals();
-  });
+  }, 30_000);
+
+  it('keeps counters consistent on lost response after commit and deduplicates on replay', async () => {
+    const user = userEvent.setup();
+    renderPushStudio();
+
+    expect(
+      await screen.findByRole('heading', { name: 'Synchronization Studio' }, { timeout: 8000 }),
+    ).toBeInTheDocument();
+
+    // Switch network behavior to Lose response after commit
+    await user.click(screen.getByRole('combobox', { name: 'Laboratory network behavior' }));
+    await user.click(await screen.findByRole('option', { name: 'Lose response after commit' }));
+
+    // Queue local record via Actions menu
+    await user.click(screen.getByRole('button', { name: 'More sync actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Queue local record' }));
+    await waitFor(() => expect(screen.getByText('Pending: 1')).toBeInTheDocument());
+
+    // Push under lost-response fault
+    await user.click(screen.getByRole('button', { name: 'Sync now' }));
+    await waitFor(() =>
+      expect(screen.getByText('Confirmation pending — response interrupted')).toBeInTheDocument(),
+    );
+    // Every single counter matches the real engine & single authoritative server ledger!
+    expect(screen.getByRole('tab', { name: 'Operations (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Requests (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Receipts (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Change Log (1)' })).toBeInTheDocument();
+    expect(screen.getByText('Unknown: 1')).toBeInTheDocument();
+
+    // Restore network and click Recover outcome (primary button switches automatically!)
+    await user.click(screen.getByRole('combobox', { name: 'Laboratory network behavior' }));
+    await user.click(await screen.findByRole('option', { name: 'Normal delivery' }));
+    await user.click(screen.getByRole('button', { name: 'Recover outcome' }));
+
+    await waitFor(() => expect(screen.getByText('Unknown: 0')).toBeInTheDocument());
+    expect(screen.getByRole('tab', { name: 'Receipts (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Change Log (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Requests (2)' })).toBeInTheDocument();
+    expect(screen.queryByText('Confirmation pending — response interrupted')).toBeNull();
+    vi.unstubAllGlobals();
+  }, 30_000);
 });

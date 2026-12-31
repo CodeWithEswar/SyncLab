@@ -5,6 +5,7 @@ import {
   formatUptime,
   type DailySegmentStatus,
   type DailyUptimeSegment,
+  type StatusTimeRange,
 } from './status-api';
 
 const SEGMENT_COLOR_CLASS: Readonly<Record<DailySegmentStatus, string>> = {
@@ -17,27 +18,41 @@ const SEGMENT_COLOR_CLASS: Readonly<Record<DailySegmentStatus, string>> = {
   no_data: 'bg-[var(--border)]',
 };
 
+function rangeDayLabel(range: StatusTimeRange): string {
+  switch (range) {
+    case '24h':
+      return '24-hour';
+    case '7d':
+      return '7-day';
+    case '30d':
+      return '30-day';
+    case '90d':
+      return '90-day';
+  }
+}
+
 export interface UptimeBarsProps {
   readonly serviceName: string;
   readonly days: readonly DailyUptimeSegment[];
   readonly uptimePercent: number | null;
+  readonly range?: StatusTimeRange;
 }
 
 /**
- * Accessible 90-day uptime segment strip. Unmonitored days render neutrally as `no_data`
- * and are never fabricated as operational green bars.
+ * Accessible uptime segment strip for the selected window (24h/7d/30d/90d).
+ * Unmonitored days render neutrally as `no_data` and are never fabricated as operational green bars.
  */
-export function UptimeBars({ serviceName, days, uptimePercent }: UptimeBarsProps) {
+export function UptimeBars({ serviceName, days, uptimePercent, range = '90d' }: UptimeBarsProps) {
   const monitoredDays = days.filter((d) => d.totalChecks > 0).length;
   const totalFailed = days.reduce((sum, d) => sum + d.failedChecks, 0);
-  const firstDay = days[0]?.dayUtc ?? '90 days ago';
+  const firstDay = days[0]?.dayUtc ?? `${rangeDayLabel(range)} start`;
   const lastDay = days[days.length - 1]?.dayUtc ?? 'Today';
 
   return (
     <div className="space-y-1.5">
       <div
         role="group"
-        aria-label={`${serviceName} 90-day uptime history. ${formatUptime(uptimePercent)} across ${monitoredDays} monitored days, ${totalFailed} failed checks.`}
+        aria-label={`${serviceName} ${rangeDayLabel(range)} uptime history. ${formatUptime(uptimePercent)} across ${monitoredDays} monitored days, ${totalFailed} failed checks.`}
         className="flex w-full min-w-0 items-center gap-px sm:gap-[2px]"
       >
         {days.map((seg) => {

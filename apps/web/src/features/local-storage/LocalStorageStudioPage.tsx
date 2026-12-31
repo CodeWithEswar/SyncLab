@@ -559,12 +559,12 @@ export default function LocalStorageStudioPage() {
 
               {/* Storage utilization */}
               <Card className="space-y-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
-                <div className="flex flex-nowrap items-start justify-between gap-3">
-                  <div className="min-w-0">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                  <div className="min-w-0 space-y-0.5">
                     <h2 className="text-sm font-semibold text-[var(--foreground)]">
                       Origin storage utilization
                     </h2>
-                    <p className="text-xs text-[var(--foreground-muted)]">
+                    <p className="text-xs text-pretty text-[var(--foreground-muted)]">
                       Estimate covers all storage on this browser origin, not per-database file
                       size.
                     </p>
@@ -574,14 +574,18 @@ export default function LocalStorageStudioPage() {
                       size="sm"
                       variant="outline"
                       loading={requestingPersist}
-                      className="shrink-0 whitespace-nowrap"
+                      className="w-full shrink-0 whitespace-nowrap sm:w-auto"
                       onClick={() => void handleRequestPersist()}
                     >
                       Request persistent
                     </Button>
                   ) : (
                     <Tooltip content="Browser granted best-effort persistent storage permission">
-                      <Badge tone="success" size="compact" className="shrink-0 whitespace-nowrap">
+                      <Badge
+                        tone="success"
+                        size="compact"
+                        className="shrink-0 self-start whitespace-nowrap sm:self-center"
+                      >
                         Persistent
                       </Badge>
                     </Tooltip>
@@ -591,7 +595,7 @@ export default function LocalStorageStudioPage() {
                 {utilizationPct !== null ? (
                   <div className="space-y-1.5">
                     <Progress value={utilizationPct} max={100} label="Origin storage utilization" />
-                    <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[0.6875rem] text-[var(--foreground-muted)] tabular-nums">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[0.6875rem] text-[var(--foreground-muted)] tabular-nums">
                       <span>
                         {formatReadableBytes(quota?.usageBytes ?? null)} used ({utilizationPct}%)
                       </span>
@@ -929,10 +933,10 @@ export default function LocalStorageStudioPage() {
                     title={`Expected columns (${selectedExplorerTable.columns.length})`}
                     description={`${selectedExplorerTable.name} · v${selectedExplorerTable.introducedInVersion} schema definition`}
                   >
-                    <Table>
+                    <Table className="min-w-[28rem]">
                       <TableHeader>
                         <TableRow>
-                          <TableHead>Column</TableHead>
+                          <TableHead className="whitespace-nowrap">Column</TableHead>
                           <TableHead className="whitespace-nowrap">Type</TableHead>
                           <TableHead className="whitespace-nowrap">Constraints</TableHead>
                           <TableHead className="whitespace-nowrap">Default</TableHead>
@@ -941,37 +945,53 @@ export default function LocalStorageStudioPage() {
                       <TableBody>
                         {selectedExplorerTable.columns.map((col) => (
                           <TableRow key={col.name}>
-                            <TableCell className="font-mono text-xs text-[var(--foreground)]">
+                            <TableCell className="font-mono text-xs whitespace-nowrap text-[var(--foreground)]">
                               {col.name}
                             </TableCell>
                             <TableCell className="font-mono text-xs whitespace-nowrap">
                               {col.type}
                             </TableCell>
-                            <TableCell>
-                              <div className="flex flex-wrap gap-1">
+                            <TableCell className="whitespace-nowrap">
+                              <div className="flex flex-nowrap items-center gap-1">
                                 {col.primaryKey ? (
-                                  <Badge tone="info" size="compact">
+                                  <Badge
+                                    tone="info"
+                                    size="compact"
+                                    className="shrink-0 whitespace-nowrap"
+                                  >
                                     PK
                                   </Badge>
                                 ) : null}
                                 {col.unique ? (
-                                  <Badge tone="neutral" size="compact">
+                                  <Badge
+                                    tone="neutral"
+                                    size="compact"
+                                    className="shrink-0 whitespace-nowrap"
+                                  >
                                     UNIQUE
                                   </Badge>
                                 ) : null}
                                 {col.notNull ? (
-                                  <Badge tone="neutral" size="compact">
+                                  <Badge
+                                    tone="neutral"
+                                    size="compact"
+                                    className="shrink-0 whitespace-nowrap"
+                                  >
                                     NOT NULL
                                   </Badge>
                                 ) : null}
                                 {col.references ? (
-                                  <Badge tone="neutral" size="compact">
+                                  <Badge
+                                    tone="neutral"
+                                    size="compact"
+                                    className="shrink-0 whitespace-nowrap"
+                                  >
                                     FK
                                   </Badge>
                                 ) : null}
                               </div>
                             </TableCell>
-                            <TableCell className="font-mono text-xs text-[var(--foreground-muted)] whitespace-nowrap">
+                            <TableCell className="font-mono text-xs whitespace-nowrap text-[var(--foreground-muted)]">
                               {col.defaultValue ?? '—'}
                             </TableCell>
                           </TableRow>
@@ -1060,12 +1080,12 @@ export default function LocalStorageStudioPage() {
             title={`Migrations (${LOCAL_MIGRATIONS.length})`}
             description={`Ordered SQLite migration registry · target v${LOCAL_SCHEMA_VERSION}`}
           >
-            <Table>
+            <Table className="min-w-[34rem]">
               <TableHeader>
                 <TableRow>
                   <TableHead className="whitespace-nowrap">Version</TableHead>
-                  <TableHead>Migration ID</TableHead>
-                  <TableHead>Description</TableHead>
+                  <TableHead className="whitespace-nowrap">Migration ID</TableHead>
+                  <TableHead className="min-w-[10rem] whitespace-nowrap">Description</TableHead>
                   <TableHead className="whitespace-nowrap">Browser status</TableHead>
                   <TableHead className="whitespace-nowrap text-right">SQL</TableHead>
                 </TableRow>
@@ -1082,16 +1102,24 @@ export default function LocalStorageStudioPage() {
                       <TableCell className="font-mono text-xs text-[var(--foreground)] whitespace-nowrap">
                         {mig.id}
                       </TableCell>
-                      <TableCell className="text-xs">{mig.name}</TableCell>
+                      <TableCell className="text-xs whitespace-nowrap">{mig.name}</TableCell>
                       <TableCell className="whitespace-nowrap">
                         {appliedAt ? (
                           <Tooltip content={`Applied ${appliedAt}`}>
-                            <Badge tone="success" size="compact">
+                            <Badge
+                              tone="success"
+                              size="compact"
+                              className="shrink-0 whitespace-nowrap"
+                            >
                               Applied
                             </Badge>
                           </Tooltip>
                         ) : (
-                          <Badge tone="neutral" size="compact">
+                          <Badge
+                            tone="neutral"
+                            size="compact"
+                            className="shrink-0 whitespace-nowrap"
+                          >
                             Defined only
                           </Badge>
                         )}

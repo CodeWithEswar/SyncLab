@@ -47,9 +47,9 @@ export function DialogContent({
           className,
         )}
       >
-        <div className="flex shrink-0 items-start justify-between gap-4">
-          <div className="min-w-0">
-            <DialogPrimitive.Title className="text-base font-semibold tracking-[-0.015em] text-[var(--foreground)]">
+        <div className="flex shrink-0 items-start justify-between gap-3 sm:gap-4">
+          <div className="min-w-0 flex-1">
+            <DialogPrimitive.Title className="min-w-0 text-base font-semibold tracking-[-0.015em] text-[var(--foreground)]">
               {title}
             </DialogPrimitive.Title>
             {description ? (

@@ -183,7 +183,13 @@ describe('Public StatusPage & IncidentDetailPage', () => {
     const user = userEvent.setup();
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
-      const range = url.includes('range=7d') ? '7d' : '90d';
+      const range = url.includes('range=7d')
+        ? '7d'
+        : url.includes('range=30d')
+          ? '30d'
+          : url.includes('range=24h')
+            ? '24h'
+            : '90d';
       return new Response(JSON.stringify({ ...SAMPLE_SNAPSHOT, range }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -201,6 +207,20 @@ describe('Public StatusPage & IncidentDetailPage', () => {
         expect.stringContaining('/status/public?range=7d'),
         expect.anything(),
       );
+      expect(screen.getByText(/7-day availability/i)).toBeInTheDocument();
+      expect(screen.getAllByText('Hourly averages · Since Dec 31')).toHaveLength(2);
+      expect(screen.getAllByRole('group', { name: /7-day uptime history/i })).toHaveLength(2);
+    });
+
+    await user.click(screen.getByRole('button', { name: '30d' }));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/status/public?range=30d'),
+        expect.anything(),
+      );
+      expect(screen.getByText(/30-day availability/i)).toBeInTheDocument();
+      expect(screen.getAllByText('6-hour averages · Since Dec 31')).toHaveLength(2);
+      expect(screen.getAllByRole('group', { name: /30-day uptime history/i })).toHaveLength(2);
     });
 
     await user.click(screen.getByRole('button', { name: /Subscribe/i }));

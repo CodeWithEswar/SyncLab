@@ -556,6 +556,79 @@ export function registerMonitoringRoutes(
     const rangeHours = rangeToHours(range);
     const now = new Date();
 
+    const latencyQuery =
+      range === '24h'
+        ? deps.postgresManager.query<Record<string, unknown>>(
+            `SELECT service_id, checked_at, latency_ms, status
+             FROM (
+               SELECT service_id, checked_at, latency_ms, status
+               FROM public.status_checks
+               WHERE service_id IN ('api', 'database')
+                 AND latency_ms IS NOT NULL
+                 AND checked_at >= now() - make_interval(hours => $1::int)
+               ORDER BY checked_at DESC
+               LIMIT 600
+             ) recent
+             ORDER BY checked_at ASC`,
+            [rangeHours],
+          )
+        : range === '7d'
+          ? deps.postgresManager.query<Record<string, unknown>>(
+              `SELECT
+                 service_id,
+                 date_trunc('hour', checked_at) AS checked_at,
+                 ROUND(AVG(latency_ms))::int AS latency_ms,
+                 CASE
+                   WHEN BOOL_OR(status = 'major_outage') THEN 'major_outage'
+                   WHEN BOOL_OR(status = 'partial_outage') THEN 'partial_outage'
+                   WHEN BOOL_OR(status = 'degraded') THEN 'degraded'
+                   WHEN BOOL_OR(status = 'maintenance') THEN 'maintenance'
+                   WHEN BOOL_OR(status = 'operational') THEN 'operational'
+                   ELSE 'unknown'
+                 END AS status
+               FROM public.status_checks
+               WHERE service_id IN ('api', 'database')
+                 AND latency_ms IS NOT NULL
+                 AND checked_at >= now() - make_interval(hours => $1::int)
+               GROUP BY service_id, date_trunc('hour', checked_at)
+               ORDER BY checked_at ASC`,
+              [rangeHours],
+            )
+          : range === '30d'
+            ? deps.postgresManager.query<Record<string, unknown>>(
+                `SELECT
+                   service_id,
+                   to_timestamp(floor(extract(epoch from checked_at) / 21600) * 21600) AS checked_at,
+                   ROUND(AVG(latency_ms))::int AS latency_ms,
+                   CASE
+                     WHEN BOOL_OR(status = 'major_outage') THEN 'major_outage'
+                     WHEN BOOL_OR(status = 'partial_outage') THEN 'partial_outage'
+                     WHEN BOOL_OR(status = 'degraded') THEN 'degraded'
+                     WHEN BOOL_OR(status = 'maintenance') THEN 'maintenance'
+                     WHEN BOOL_OR(status = 'operational') THEN 'operational'
+                     ELSE 'unknown'
+                   END AS status
+                 FROM public.status_checks
+                 WHERE service_id IN ('api', 'database')
+                   AND latency_ms IS NOT NULL
+                   AND checked_at >= now() - make_interval(hours => $1::int)
+                 GROUP BY service_id, to_timestamp(floor(extract(epoch from checked_at) / 21600) * 21600)
+                 ORDER BY checked_at ASC`,
+                [rangeHours],
+              )
+            : deps.postgresManager.query<Record<string, unknown>>(
+                `SELECT
+                   service_id,
+                   (day_utc::text || 'T12:00:00.000Z')::timestamptz AS checked_at,
+                   avg_latency_ms AS latency_ms,
+                   worst_status AS status
+                 FROM public.status_daily_rollups
+                 WHERE service_id IN ('api', 'database')
+                   AND avg_latency_ms IS NOT NULL
+                   AND day_utc >= (now() AT TIME ZONE 'UTC')::date - interval '90 days'
+                 ORDER BY day_utc ASC`,
+              );
+
     const started = performance.now();
     const [svcRes, latestRes, healthyRes, rollupRes, latencyRes, allIncidents] = await Promise.all([
       deps.postgresManager.query<Record<string, unknown>>(
@@ -586,16 +659,7 @@ export function registerMonitoringRoutes(
          WHERE day_utc >= (now() AT TIME ZONE 'UTC')::date - interval '90 days'
          ORDER BY day_utc ASC`,
       ),
-      deps.postgresManager.query<Record<string, unknown>>(
-        `SELECT service_id, checked_at, latency_ms, status
-         FROM public.status_checks
-         WHERE service_id IN ('api', 'database')
-           AND latency_ms IS NOT NULL
-           AND checked_at >= now() - make_interval(hours => $1::int)
-         ORDER BY checked_at ASC
-         LIMIT 400`,
-        [Math.min(rangeHours, 24 * 30)],
-      ),
+      latencyQuery,
       fetchPublishedIncidents(deps.postgresManager, 40),
     ]);
     deps.dbVerification?.recordSuccess(performance.now() - started);

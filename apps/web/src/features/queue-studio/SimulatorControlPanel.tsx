@@ -178,15 +178,15 @@ export function SimulatorControlPanel({
         </div>
 
         {/* Execution controls: primary CTA + Step icon + readable Speed + Actions menu + Reset + More */}
-        <div className="flex flex-wrap items-center justify-between gap-2 sm:flex-nowrap lg:justify-end">
-          <div className="flex items-center gap-1.5">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-between lg:justify-end">
+          <div className="flex w-full items-center gap-1.5 sm:w-auto">
             {isRunning ? (
               <Button
                 type="button"
                 size="sm"
                 variant="secondary"
                 onClick={onPause}
-                className="h-9 rounded-full px-3.5 text-xs whitespace-nowrap"
+                className="h-9 flex-1 rounded-full px-3.5 text-xs whitespace-nowrap sm:flex-none"
               >
                 <Icon name="pause" size={13} />
                 Pause
@@ -197,7 +197,7 @@ export function SimulatorControlPanel({
                 size="sm"
                 disabled={busy}
                 onClick={onRunOrResume}
-                className="h-9 rounded-full px-3.5 text-xs whitespace-nowrap"
+                className="h-9 flex-1 rounded-full px-3.5 text-xs whitespace-nowrap sm:flex-none"
               >
                 <Icon name="play" size={13} />
                 {primaryLabel}
@@ -216,13 +216,13 @@ export function SimulatorControlPanel({
                 disabled={busy || isRunning || isCompleted}
                 aria-label="Step forward"
                 onClick={onStep}
-                className="size-9 min-h-0 rounded-full border border-[var(--border)] bg-transparent text-[var(--foreground)] hover:bg-[var(--surface-hover)]"
+                className="size-9 min-h-0 shrink-0 rounded-full border border-[var(--border)] bg-transparent text-[var(--foreground)] hover:bg-[var(--surface-hover)]"
               >
                 <Icon name="arrowRight" size={15} />
               </Button>
             </Tooltip>
 
-            <div className="w-[5.75rem] shrink-0">
+            <div className="w-[5.25rem] shrink-0 sm:w-[5.75rem]">
               <Select
                 aria-label="Simulation speed"
                 value={speedMs}
@@ -232,7 +232,7 @@ export function SimulatorControlPanel({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex w-full shrink-0 items-center justify-between gap-2 sm:w-auto sm:justify-end sm:gap-1.5">
             {/* Progressive-disclosure manual queue operations */}
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
@@ -241,7 +241,7 @@ export function SimulatorControlPanel({
                   size="sm"
                   variant="secondary"
                   aria-label="Manual queue actions"
-                  className="h-9 rounded-full px-3 text-xs whitespace-nowrap"
+                  className="h-9 rounded-full px-3.5 text-xs whitespace-nowrap"
                 >
                   Actions
                   <Icon name="chevronDown" size={13} />
@@ -305,73 +305,75 @@ export function SimulatorControlPanel({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            <Tooltip content="Reset isolated simulator state">
-              <Button
-                type="button"
-                variant="icon"
-                size="sm"
-                aria-label="Reset simulation"
-                disabled={busy && !isRunning}
-                onClick={onReset}
-                className="size-9 min-h-0 rounded-full text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
-              >
-                <Icon name="recovery" size={15} />
-              </Button>
-            </Tooltip>
-
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Tooltip content="Reset isolated simulator state">
                 <Button
                   type="button"
                   variant="icon"
                   size="sm"
-                  aria-label="More simulation options"
-                  className="size-9 min-h-0 rounded-full text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+                  aria-label="Reset simulation"
+                  disabled={busy && !isRunning}
+                  onClick={onReset}
+                  className="size-9 min-h-0 rounded-full border border-[var(--border)] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
                 >
-                  <Icon name="more" size={15} />
+                  <Icon name="recovery" size={15} />
                 </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-[14rem]">
-                {onSaveSession ? (
-                  <DropdownMenuItem onSelect={onSaveSession}>
-                    <Icon name="storage" size={14} />
-                    {activeSessionName ? 'Save checkpoint…' : 'Save simulation…'}
+              </Tooltip>
+
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="icon"
+                    size="sm"
+                    aria-label="More simulation options"
+                    className="size-9 min-h-0 rounded-full border border-[var(--border)] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+                  >
+                    <Icon name="more" size={15} />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-[14rem]">
+                  {onSaveSession ? (
+                    <DropdownMenuItem onSelect={onSaveSession}>
+                      <Icon name="storage" size={14} />
+                      {activeSessionName ? 'Save checkpoint…' : 'Save simulation…'}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {onOpenSavedSessions ? (
+                    <DropdownMenuItem onSelect={onOpenSavedSessions}>
+                      <Icon name="folder" size={14} />
+                      Saved simulations…
+                    </DropdownMenuItem>
+                  ) : null}
+                  {onExportCurrent ? (
+                    <DropdownMenuItem onSelect={onExportCurrent}>
+                      <Icon name="download" size={14} />
+                      Export JSON
+                    </DropdownMenuItem>
+                  ) : null}
+                  {onSaveSession || onOpenSavedSessions || onExportCurrent ? (
+                    <DropdownMenuSeparator />
+                  ) : null}
+                  <DropdownMenuItem onSelect={onOpenEngineInfo}>
+                    <Icon name="info" size={14} />
+                    Engine details
                   </DropdownMenuItem>
-                ) : null}
-                {onOpenSavedSessions ? (
-                  <DropdownMenuItem onSelect={onOpenSavedSessions}>
-                    <Icon name="folder" size={14} />
-                    Saved simulations…
+                  <DropdownMenuItem onSelect={onInspectDiagnostics}>
+                    <Icon name="shield" size={14} />
+                    Inspect diagnostics
                   </DropdownMenuItem>
-                ) : null}
-                {onExportCurrent ? (
-                  <DropdownMenuItem onSelect={onExportCurrent}>
-                    <Icon name="download" size={14} />
-                    Export JSON
+                  <DropdownMenuItem onSelect={onCopyState}>
+                    <Icon name="copy" size={14} />
+                    Copy simulation state
                   </DropdownMenuItem>
-                ) : null}
-                {onSaveSession || onOpenSavedSessions || onExportCurrent ? (
                   <DropdownMenuSeparator />
-                ) : null}
-                <DropdownMenuItem onSelect={onOpenEngineInfo}>
-                  <Icon name="info" size={14} />
-                  Engine details
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={onInspectDiagnostics}>
-                  <Icon name="shield" size={14} />
-                  Inspect diagnostics
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={onCopyState}>
-                  <Icon name="copy" size={14} />
-                  Copy simulation state
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem destructive onSelect={onReset}>
-                  <Icon name="delete" size={14} />
-                  Reset simulation
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                  <DropdownMenuItem destructive onSelect={onReset}>
+                    <Icon name="delete" size={14} />
+                    Reset simulation
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
         </div>
       </div>

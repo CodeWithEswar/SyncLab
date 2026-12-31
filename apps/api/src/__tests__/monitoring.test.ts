@@ -551,6 +551,20 @@ describe('@synclab/api monitoring & keepalive routes', () => {
     expect(body.dbLatencySeries).toHaveLength(1);
     expect(body.incidentHistory).toHaveLength(1);
     expect(body.services[0].days).toHaveLength(90);
+    expect(pg.insertedSql.some((s) => s.includes("date_trunc('hour', checked_at)"))).toBe(true);
+
+    const res30d = await app.inject({ method: 'GET', url: '/status/public?range=30d' });
+    expect(res30d.statusCode).toBe(200);
+    expect(res30d.json().range).toBe('30d');
+    expect(pg.insertedSql.some((s) => s.includes('/ 21600'))).toBe(true);
+
+    const res24h = await app.inject({ method: 'GET', url: '/status/public?range=24h' });
+    expect(res24h.statusCode).toBe(200);
+    expect(pg.insertedSql.some((s) => s.includes('ORDER BY checked_at DESC'))).toBe(true);
+
+    const res90d = await app.inject({ method: 'GET', url: '/status/public?range=90d' });
+    expect(res90d.statusCode).toBe(200);
+    expect(pg.insertedSql.some((s) => s.includes('avg_latency_ms IS NOT NULL'))).toBe(true);
 
     const badId = await app.inject({ method: 'GET', url: '/status/incidents/not-a-uuid' });
     expect(badId.statusCode).toBe(404);

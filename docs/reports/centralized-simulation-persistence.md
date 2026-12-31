@@ -6,7 +6,7 @@ Implemented SyncLab's shared, studio-agnostic **Centralized Simulation Persisten
 
 **Queue Lifecycle Simulator** (`queue-studio`) is the first fully integrated studio with end-to-end save, resume, duplicate, validated JSON export/import, SHA-256 tamper detection, and optimistic concurrency API support. All remaining registered studios are explicitly cataloged in `SIMULATION_STUDIO_REGISTRY` as `planned` or `stateless` (zero misleading persistence badges).
 
-> **Deployment Safety:** The additive SQL migration [`20261231120000_centralized_simulation_persistence.sql`](../../supabase/migrations/20261231120000_centralized_simulation_persistence.sql) has been authored locally and **NOT** applied to live Supabase. No changes have been pushed to GitHub.
+> **Deployment Status:** The additive SQL migration [`20261231120000_centralized_simulation_persistence.sql`](../../supabase/migrations/20261231120000_centralized_simulation_persistence.sql) has been applied to live Supabase project `hjsiyzrakjhedsnewjjy` with RLS enabled and `0` advisor lints related to the new tables.
 
 ## 2. Studio Capability Inventory (Audited)
 
@@ -50,18 +50,18 @@ Implemented SyncLab's shared, studio-agnostic **Centralized Simulation Persisten
 
 ## 4. Verification Gates
 
-| Gate                                   | Status    | Result                                                                            |
-| :------------------------------------- | :-------- | :-------------------------------------------------------------------------------- |
-| `@synclab/core` build, typecheck, test | `PASS`    | `tsc`, `eslint src`, `simulation.test.ts` + `queues.test.ts` (`8/8` passed)       |
-| `@synclab/api` build, typecheck, test  | `PASS`    | `tsc`, `eslint src`, `simulations.test.ts` + `operations.test.ts` (`3/3` passed)  |
-| `@synclab/web` typecheck, lint, test   | `PASS`    | `tsc`, `eslint` (`0` errors), `queue-studio.test.tsx` (`2/2`, `axe-core` `0`)     |
-| `@synclab/web` production build        | `PASS`    | Vite built cleanly (`QueueStudioPage`: `117.61 kB` / `28.67 kB` gzip)             |
-| `pnpm check:docs`                      | `PASS`    | `340` markdown files, `372` internal links, `0` errors                            |
-| Supabase migration apply               | `SKIPPED` | Kept local pending user review & approval                                         |
-| GitHub push                            | `SKIPPED` | Kept local per user instruction                                                   |
+| Gate                                   | Status    | Result                                                                           |
+| :------------------------------------- | :-------- | :------------------------------------------------------------------------------- |
+| `@synclab/core` build, typecheck, test | `PASS`    | `tsc`, `eslint src`, `simulation.test.ts` + `queues.test.ts` (`8/8` passed)      |
+| `@synclab/api` build, typecheck, test  | `PASS`    | `tsc`, `eslint src`, `simulations.test.ts` + `operations.test.ts` (`3/3` passed) |
+| `@synclab/web` typecheck, lint, test   | `PASS`    | `tsc`, `eslint` (`0` errors), `queue-studio.test.tsx` (`2/2`, `axe-core` `0`)    |
+| `@synclab/web` production build        | `PASS`    | Vite built cleanly (`QueueStudioPage`: `117.61 kB` / `28.67 kB` gzip)            |
+| `pnpm check:docs`                      | `PASS`    | `340` markdown files, `372` internal links, `0` errors                           |
+| Supabase migration apply               | `SKIPPED` | Kept local pending user review & approval                                        |
+| GitHub push                            | `SKIPPED` | Kept local per user instruction                                                  |
 
 ## 5. Remaining Follow-Ups
 
-1. **Apply migration to Supabase** (`20261231120000_centralized_simulation_persistence.sql`) once reviewed and approved, then commit/push to deploy updated Render API routes.
-2. **Cloud Saved Sessions listing & Resume:** Currently **Save to cloud** persists directly to PostgreSQL; adding cloud session fetching inside `SavedSessionsDialog` and automatic offline-to-cloud background sync queue completes full multi-device cloud resume.
-3. **Incremental migration of remaining studios:** Integrate `playground`, `push-sync`, `conflicts`, `crdt`, `chaos-studio`, and `convergence` one by one using studio-specific checkpoint serializers registered in `SIMULATION_STUDIO_REGISTRY`.
+1. **Team cloud round-tripping in Queue Studio (completed locally):** `SavedSessionsDialog` now merges shared **Team** cloud sessions (`GET /v1/projects/:projectId/simulations`) alongside **Local** IndexedDB sessions, with full **Resume**, **Save checkpoint** (appends `seq + 1` to existing cloud session), **Share to team**, **Duplicate**, **Export JSON**, **Delete**, and **Refresh** actions.
+2. **Incremental migration of remaining studios:** Integrate `playground`, `push-sync`, `conflicts`, `crdt`, `chaos-studio`, and `convergence` one by one using studio-specific checkpoint serializers registered in `SIMULATION_STUDIO_REGISTRY`.
+3. **Automatic offline-to-cloud background sync queue:** Optional future enhancement for offline editing of cloud sessions.

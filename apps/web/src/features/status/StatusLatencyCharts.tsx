@@ -31,25 +31,64 @@ function percentile(values: readonly number[], p: number): number | null {
   return sorted[idx] ?? null;
 }
 
+function rangeWindowMs(range: StatusTimeRange): number {
+  switch (range) {
+    case '24h':
+      return 24 * 3_600_000;
+    case '7d':
+      return 7 * 86_400_000;
+    case '30d':
+      return 30 * 86_400_000;
+    case '90d':
+      return 90 * 86_400_000;
+  }
+}
+
+function formatShortDate(ms: number): string {
+  const dt = new Date(ms);
+  if (Number.isNaN(dt.getTime())) return '';
+  return dt.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
 function formatAxisTime(ms: number, range: StatusTimeRange): string {
   const dt = new Date(ms);
   if (Number.isNaN(dt.getTime())) return '';
   if (range === '24h') {
     return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
-  return dt.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return formatShortDate(ms);
 }
 
-function formatFullTimestamp(iso: string): string {
+function formatFullTimestamp(iso: string, range: StatusTimeRange): string {
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) return iso;
+  if (range === '90d') {
+    return dt.toLocaleDateString(undefined, {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+  }
   return dt.toLocaleString(undefined, {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-    second: '2-digit',
+    ...(range === '24h' ? { second: '2-digit' as const } : {}),
   });
+}
+
+function rangeBucketLabel(range: StatusTimeRange): string | null {
+  switch (range) {
+    case '24h':
+      return null;
+    case '7d':
+      return 'Hourly averages';
+    case '30d':
+      return '6-hour averages';
+    case '90d':
+      return 'Daily averages (UTC)';
+  }
 }
 
 function formatAxisTick(value: number): string {
@@ -57,31 +96,15 @@ function formatAxisTick(value: number): string {
   return `${Math.round(value)}`;
 }
 
-function buildDailySeriesFromService(
-  service: PublicServiceStatus | undefined,
-  rangeDays: number,
-): readonly LatencyPoint[] {
-  if (!service) return [];
-  const slice = service.days.slice(Math.max(0, service.days.length - rangeDays));
-  const pts: LatencyPoint[] = [];
-  for (const d of slice) {
-    if (d.totalChecks > 0 && d.avgLatencyMs !== null) {
-      pts.push({
-        timestamp: `${d.dayUtc}T12:00:00.000Z`,
-        latencyMs: d.avgLatencyMs,
-        status: d.status === 'no_data' ? 'unknown' : d.status,
-      });
-    }
-  }
-  return pts;
-}
-
 /**
  * Inserts explicit `null` gap points whenever consecutive observations are separated
- * by more than 3× the median sampling interval so Recharts leaves visible gaps
- * instead of drawing misleading lines across missed runs.
+ * by more than 3× the expected sampling interval for the selected range so Recharts
+ * leaves visible gaps instead of drawing misleading lines across missed runs.
  */
-function buildSeriesWithGaps(points: readonly LatencyPoint[]): readonly ChartDatum[] {
+function buildSeriesWithGaps(
+  points: readonly LatencyPoint[],
+  range: StatusTimeRange,
+): readonly ChartDatum[] {
   const sorted = points
     .map((pt) => ({ pt, ts: Date.parse(pt.timestamp) }))
     .filter((x) => !Number.isNaN(x.ts))
@@ -89,14 +112,23 @@ function buildSeriesWithGaps(points: readonly LatencyPoint[]): readonly ChartDat
 
   if (sorted.length === 0) return [];
 
+  const minExpectedGapMs =
+    range === '90d'
+      ? 36 * 3_600_000
+      : range === '30d'
+        ? 12 * 3_600_000
+        : range === '7d'
+          ? 2.5 * 3_600_000
+          : 45 * 60_000;
+
   const deltas: number[] = [];
   for (let i = 1; i < sorted.length; i += 1) {
     const prev = sorted[i - 1];
     const curr = sorted[i];
     if (prev && curr) deltas.push(curr.ts - prev.ts);
   }
-  const medDelta = percentile(deltas, 50) ?? 720_000;
-  const gapThresholdMs = Math.max(medDelta * 3, 45 * 60_000);
+  const medDelta = percentile(deltas, 50) ?? minExpectedGapMs / 3;
+  const gapThresholdMs = Math.max(medDelta * 3, minExpectedGapMs);
 
   const out: ChartDatum[] = [];
   for (let i = 0; i < sorted.length; i += 1) {
@@ -125,9 +157,10 @@ interface CustomTooltipProps {
   readonly active?: boolean;
   readonly payload?: readonly { readonly payload?: ChartDatum }[];
   readonly checkType: string;
+  readonly range: StatusTimeRange;
 }
 
-function LatencyChartTooltip({ active, payload, checkType }: CustomTooltipProps) {
+function LatencyChartTooltip({ active, payload, checkType, range }: CustomTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
   const datum = payload[0]?.payload;
   if (!datum || datum.latencyMs === null || datum.status === null) return null;
@@ -135,7 +168,7 @@ function LatencyChartTooltip({ active, payload, checkType }: CustomTooltipProps)
   return (
     <div className="space-y-1 rounded-[var(--radius-menu)] border border-[var(--border)] bg-[var(--popover)] px-3 py-2 text-[0.6875rem] shadow-[var(--shadow-popover)]">
       <div className="font-mono text-[var(--foreground-muted)]">
-        {formatFullTimestamp(datum.timestamp)}
+        {formatFullTimestamp(datum.timestamp, range)}
       </div>
       <div className="flex items-center justify-between gap-3">
         <span className="font-mono text-xs font-bold text-[var(--foreground)] tabular-nums">
@@ -155,6 +188,8 @@ interface LatencyChartPanelProps {
   readonly metricHint: string;
   readonly checkType: string;
   readonly range: StatusTimeRange;
+  readonly windowStartMs: number;
+  readonly windowEndMs: number;
   readonly points: readonly LatencyPoint[];
   readonly strokeVar: '--chart-1' | '--chart-2';
   readonly showZeroCaveat?: boolean;
@@ -166,18 +201,27 @@ function LatencyChartPanel({
   metricHint,
   checkType,
   range,
+  windowStartMs,
+  windowEndMs,
   points,
   strokeVar,
   showZeroCaveat = false,
   aggregatedLabel = null,
 }: LatencyChartPanelProps) {
   const gradId = useId().replace(/:/g, '');
-  const data = useMemo(() => buildSeriesWithGaps(points), [points]);
+  const data = useMemo(() => buildSeriesWithGaps(points, range), [points, range]);
 
   const rawValues = useMemo(
     () => data.map((d) => d.latencyMs).filter((v): v is number => typeof v === 'number' && v >= 0),
     [data],
   );
+  const firstPointTs = useMemo(() => {
+    const first = data.find((d) => d.latencyMs !== null);
+    return first ? first.ts : null;
+  }, [data]);
+  const windowSpanMs = windowEndMs - windowStartMs;
+  const isPartialCoverage =
+    firstPointTs !== null && firstPointTs - windowStartMs > windowSpanMs * 0.25;
   const hasSuspiciousZero = showZeroCaveat && rawValues.some((v) => v === 0);
   // Exclude cached 0 ms readings from median/P95/min statistics so real latency stays readable.
   const validValues = useMemo(
@@ -189,6 +233,7 @@ function LatencyChartPanel({
   const med = percentile(validValues, 50);
   const p95 = percentile(validValues, 95);
   const latest = [...data].reverse().find((d) => d.latencyMs !== null)?.latencyMs ?? null;
+  const dotRadius = rawValues.length <= 3 ? 3.5 : 2.5;
 
   return (
     <Card className="flex min-w-0 flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
@@ -245,6 +290,10 @@ function LatencyChartPanel({
           </div>
           {hasSuspiciousZero ? (
             <span className="text-[var(--warning-foreground)]">Includes cached 0 ms readings</span>
+          ) : isPartialCoverage && firstPointTs !== null ? (
+            <span className="text-[var(--foreground-subtle)]">
+              {aggregatedLabel ? `${aggregatedLabel} · ` : ''}Since {formatShortDate(firstPointTs)}
+            </span>
           ) : aggregatedLabel ? (
             <span className="text-[var(--foreground-subtle)]">{aggregatedLabel}</span>
           ) : null}
@@ -278,7 +327,7 @@ function LatencyChartPanel({
                 dataKey="ts"
                 type="number"
                 scale="time"
-                domain={['dataMin', 'dataMax']}
+                domain={[windowStartMs, windowEndMs]}
                 tickFormatter={(ms: number) => formatAxisTime(ms, range)}
                 tick={{ fontSize: 10, fill: 'var(--foreground-muted)' }}
                 tickLine={false}
@@ -295,7 +344,7 @@ function LatencyChartPanel({
               />
               <RechartsTooltip
                 cursor={{ stroke: 'var(--border-strong)', strokeWidth: 1, strokeDasharray: '3 3' }}
-                content={<LatencyChartTooltip checkType={checkType} />}
+                content={<LatencyChartTooltip checkType={checkType} range={range} />}
               />
               <Area
                 type="monotone"
@@ -306,7 +355,7 @@ function LatencyChartPanel({
                 fill={`url(#${gradId})`}
                 connectNulls={false}
                 isAnimationActive={false}
-                dot={{ r: 2.5, fill: `var(${strokeVar})`, strokeWidth: 0 }}
+                dot={{ r: dotRadius, fill: `var(${strokeVar})`, strokeWidth: 0 }}
                 activeDot={{
                   r: 4.5,
                   fill: `var(${strokeVar})`,
@@ -322,8 +371,28 @@ function LatencyChartPanel({
   );
 }
 
+function buildDailySeriesFromService(
+  service: PublicServiceStatus | undefined,
+  rangeDays: number,
+): readonly LatencyPoint[] {
+  if (!service) return [];
+  const slice = service.days.slice(Math.max(0, service.days.length - rangeDays));
+  const pts: LatencyPoint[] = [];
+  for (const d of slice) {
+    if (d.totalChecks > 0 && d.avgLatencyMs !== null) {
+      pts.push({
+        timestamp: `${d.dayUtc}T12:00:00.000Z`,
+        latencyMs: d.avgLatencyMs,
+        status: d.status === 'no_data' ? 'unknown' : d.status,
+      });
+    }
+  }
+  return pts;
+}
+
 export interface StatusLatencyChartsProps {
   readonly range?: StatusTimeRange;
+  readonly generatedAt?: string;
   readonly apiLatencySeries: readonly LatencyPoint[];
   readonly dbLatencySeries: readonly LatencyPoint[];
   readonly services?: readonly PublicServiceStatus[];
@@ -331,12 +400,23 @@ export interface StatusLatencyChartsProps {
 
 export function StatusLatencyCharts({
   range = '24h',
+  generatedAt,
   apiLatencySeries,
   dbLatencySeries,
   services = [],
 }: StatusLatencyChartsProps) {
   const apiService = services.find((s) => s.id === 'api');
   const dbService = services.find((s) => s.id === 'database');
+
+  const windowEndMs = useMemo(() => {
+    const parsed = generatedAt ? Date.parse(generatedAt) : NaN;
+    if (!Number.isNaN(parsed)) return parsed;
+    const allTs = [...apiLatencySeries, ...dbLatencySeries]
+      .map((p) => Date.parse(p.timestamp))
+      .filter((t) => !Number.isNaN(t));
+    return allTs.length > 0 ? Math.max(...allTs) : Date.now();
+  }, [apiLatencySeries, dbLatencySeries, generatedAt]);
+  const windowStartMs = windowEndMs - rangeWindowMs(range);
 
   // For 90d, use daily rollup averages when available so the entire window is covered.
   const effectiveApi = useMemo(() => {
@@ -355,7 +435,7 @@ export function StatusLatencyCharts({
     return dbLatencySeries;
   }, [dbLatencySeries, dbService, range]);
 
-  const aggregatedLabel = range === '90d' ? 'Daily averages (UTC)' : null;
+  const aggregatedLabel = rangeBucketLabel(range);
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
@@ -364,6 +444,8 @@ export function StatusLatencyCharts({
         checkType="HTTP liveness (/health)"
         metricHint="Round-trip duration of scheduled Cloudflare Worker probes hitting the Fastify /health endpoint."
         range={range}
+        windowStartMs={windowStartMs}
+        windowEndMs={windowEndMs}
         points={effectiveApi}
         strokeVar="--chart-1"
         aggregatedLabel={aggregatedLabel}
@@ -373,6 +455,8 @@ export function StatusLatencyCharts({
         checkType="PostgreSQL readiness (/ready)"
         metricHint="Server-reported PostgreSQL query verification duration returned by /ready. Does not represent total HTTP RTT."
         range={range}
+        windowStartMs={windowStartMs}
+        windowEndMs={windowEndMs}
         points={effectiveDb}
         strokeVar="--chart-2"
         showZeroCaveat

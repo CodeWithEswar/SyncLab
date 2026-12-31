@@ -302,11 +302,11 @@ export function CodeBlock({
                 </DialogTrigger>
                 <DialogContent
                   title={
-                    <span className="inline-flex min-w-0 items-center gap-2.5">
+                    <span className="flex w-full min-w-0 items-center gap-2.5">
                       <span className="grid size-7 shrink-0 place-items-center rounded-[var(--radius-compact)] border border-[var(--border)] bg-[var(--sidebar)] text-[var(--foreground-muted)]">
                         <Icon name={langMeta.icon} size={14} />
                       </span>
-                      <span className="truncate font-mono text-sm font-semibold">
+                      <span className="min-w-0 flex-1 truncate font-mono text-sm font-semibold">
                         {displayTitle}
                       </span>
                     </span>

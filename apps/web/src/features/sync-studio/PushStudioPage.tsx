@@ -1,12 +1,24 @@
 import { useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
 import {
   Alert,
+  AlertDialog,
+  AlertDialogContent,
   Badge,
   Button,
-  KeyValueList,
-  PanelBody,
-  PanelHeader,
+  Card,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Icon,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  SegmentedControl,
   Select,
   Table,
   TableBody,
@@ -20,6 +32,7 @@ import {
   TabsTrigger,
   Timestamp,
   useToast,
+  type SegmentedOption,
 } from '@synclab/ui';
 import {
   LocalMutationEngine,
@@ -33,9 +46,19 @@ import {
   type PushTransportAdapter,
 } from '@synclab/core';
 import { generateOperationId } from '@synclab/protocol';
-import { ContentPanel, PageHeader, PageLayout } from '../../layouts/page-layout/PageLayout';
+import { PageHeader, PageLayout } from '../../layouts/page-layout/PageLayout';
+import { ExpandableTable } from '../local-storage/ExpandableTable';
 import { ProjectDetailsShell } from '../projects/ProjectDetailsShell';
 import { useProjectQuery, useWorkspaceQuery } from '../workspaces/useWorkspaceQueries';
+import { ExecutionTimeline } from './ExecutionTimeline';
+import { PushSyncLiveView } from './PushSyncLiveView';
+import {
+  fetchApiReadiness,
+  humanizeSyncLifecycle,
+  outcomeBadgeTone,
+  truncateSyncId,
+  type SyncStudioMode,
+} from './sync-types';
 
 const SANDBOX_CONTEXT: MutationContext = {
   accountId: '00000000-0000-4000-8000-0000000000a0',
@@ -50,9 +73,14 @@ type LabNetworkMode = 'normal' | 'lose-response' | 'offline';
 
 const NETWORK_MODE_OPTIONS = [
   { value: 'normal', label: 'Normal delivery' },
-  { value: 'lose-response', label: 'Lose response after server commit' },
-  { value: 'offline', label: 'Disconnected before request' },
+  { value: 'lose-response', label: 'Lose response after commit' },
+  { value: 'offline', label: 'Offline before request' },
 ] as const;
+
+const STUDIO_MODE_OPTIONS: readonly SegmentedOption<SyncStudioMode>[] = [
+  { value: 'live', label: 'Live project', icon: 'network' },
+  { value: 'simulation', label: 'Simulation', icon: 'testTube' },
+];
 
 interface LabServerReceipt {
   readonly receiptId: string;
@@ -63,6 +91,13 @@ interface LabServerReceipt {
   readonly committedAt: string;
   readonly recordId: string;
   readonly opType: 'create' | 'update' | 'delete';
+}
+
+interface LabServerLedger {
+  receipts: Map<string, LabServerReceipt>;
+  revisions: Map<string, number>;
+  changeSeq: number;
+  changeLog: LabServerReceipt[];
 }
 
 export default function PushStudioPage() {
@@ -79,20 +114,35 @@ export default function PushStudioPage() {
   const workspace = workspaceQuery.data;
   const project = projectQuery.data;
   const { notify } = useToast();
-  const networkModeRef = useRef<LabNetworkMode>('normal');
-  const serverRef = useRef<{
-    receipts: Map<string, LabServerReceipt>;
-    revisions: Map<string, number>;
-    changeSeq: number;
-    changeLog: LabServerReceipt[];
-  }>({
-    receipts: new Map(),
-    revisions: new Map(),
-    changeSeq: 0,
-    changeLog: [],
-  });
 
+  const apiBaseUrl =
+    (import.meta.env['VITE_API_BASE_URL'] as string | undefined)?.replace(/\/+$/, '') ??
+    'http://localhost:4000';
+
+  const [mode, setViewMode] = useState<SyncStudioMode>(isProjectScoped ? 'live' : 'simulation');
+  const activeMode: SyncStudioMode = isProjectScoped ? mode : 'simulation';
+
+  const readinessQuery = useQuery({
+    queryKey: ['api-readiness', apiBaseUrl],
+    enabled: activeMode === 'simulation',
+    queryFn: ({ signal }) => fetchApiReadiness(apiBaseUrl, signal),
+    staleTime: 30_000,
+  });
+  const livePgReady = readinessQuery.data?.checks.postgres?.status === 'ready';
+
+  const networkModeRef = useRef<LabNetworkMode>('normal');
+  const [instanceKey, setInstanceKey] = useState(0);
+
+  // Single authoritative engine + server ledger lifecycle: eliminates HMR/remount
+  // desync where server receipts outlived operations, requests, or run metrics.
   const engines = useMemo(() => {
+    void instanceKey;
+    const serverLedger: LabServerLedger = {
+      receipts: new Map(),
+      revisions: new Map(),
+      changeSeq: 0,
+      changeLog: [],
+    };
     const mutStore = new MemoryMutationStore(SANDBOX_CONTEXT, [
       {
         id: COL_ID,
@@ -120,8 +170,8 @@ export default function PushStudioPage() {
     const labTransport: PushTransportAdapter = {
       push: async (request) => {
         const started = performance.now();
-        const mode = networkModeRef.current;
-        if (mode === 'offline') {
+        const curMode = networkModeRef.current;
+        if (curMode === 'offline') {
           return {
             ok: false,
             httpStatus: null,
@@ -138,10 +188,8 @@ export default function PushStudioPage() {
           };
         }
 
-        // Process operations idempotently in the isolated sandbox server ledger
-        const srv = serverRef.current;
         const results = request.operations.map((op) => {
-          const existing = srv.receipts.get(op.operationId);
+          const existing = serverLedger.receipts.get(op.operationId);
           if (existing) {
             return {
               operationId: op.operationId,
@@ -151,21 +199,21 @@ export default function PushStudioPage() {
               changeLogSequence: existing.changeLogSequence,
             };
           }
-          const nextRev = (srv.revisions.get(op.recordId) ?? 0) + 1;
-          srv.revisions.set(op.recordId, nextRev);
-          srv.changeSeq += 1;
+          const nextRev = (serverLedger.revisions.get(op.recordId) ?? 0) + 1;
+          serverLedger.revisions.set(op.recordId, nextRev);
+          serverLedger.changeSeq += 1;
           const receipt: LabServerReceipt = {
             receiptId: generateOperationId(),
             operationId: op.operationId,
             fingerprint: qStore.getOperation(op.operationId)?.fingerprint ?? 'a'.repeat(64),
             resultRevision: String(nextRev),
-            changeLogSequence: String(srv.changeSeq),
+            changeLogSequence: String(serverLedger.changeSeq),
             committedAt: new Date().toISOString(),
             recordId: op.recordId,
             opType: op.operation.type,
           };
-          srv.receipts.set(op.operationId, receipt);
-          srv.changeLog.push(receipt);
+          serverLedger.receipts.set(op.operationId, receipt);
+          serverLedger.changeLog.push(receipt);
           return {
             operationId: op.operationId,
             status: 'applied' as const,
@@ -175,7 +223,7 @@ export default function PushStudioPage() {
           };
         });
 
-        if (mode === 'lose-response') {
+        if (curMode === 'lose-response') {
           return {
             ok: false,
             httpStatus: null,
@@ -188,7 +236,7 @@ export default function PushStudioPage() {
               category: 'outcome_unknown',
               code: 'RESPONSE_LOST_AFTER_COMMIT',
               message:
-                'Authoritative receipt committed, but HTTP response was lost. Replay preserves idempotency.',
+                'Authoritative receipt committed, but response was lost. Replay preserves idempotency.',
             },
           };
         }
@@ -218,45 +266,75 @@ export default function PushStudioPage() {
       isOnline: () => networkModeRef.current !== 'offline',
     });
 
-    return { mutStore, mutEngine, qStore, qEngine, recStore, pushEngine };
-  }, []);
+    return {
+      serverLedger,
+      mutStore,
+      mutEngine,
+      qStore,
+      qEngine,
+      recStore,
+      pushEngine,
+      runs: [] as PushExecutionSummary[],
+      pullCursor: '0',
+      lastPullCount: 0,
+      lastSyncMode: 'idle' as 'idle' | 'push' | 'pull' | 'bidirectional',
+    };
+  }, [instanceKey]);
 
   const [tick, setTick] = useState(0);
   const [networkMode, setNetworkMode] = useState<LabNetworkMode>('normal');
   const [pushing, setPushing] = useState(false);
-  const [lastSummary, setLastSummary] = useState<PushExecutionSummary | null>(null);
-  const [pullCursor, setPullCursor] = useState('0');
-  const [lastPullCount, setLastPullCount] = useState(0);
-  const [lastSyncMode, setLastSyncMode] = useState<'idle' | 'push' | 'pull' | 'bidirectional'>(
-    'idle',
-  );
+  const [activeTab, setActiveTab] = useState('overview');
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [resetOpen, setResetOpen] = useState(false);
 
   const bump = () => setTick((t) => t + 1);
-  const setMode = (mode: LabNetworkMode) => {
-    networkModeRef.current = mode;
-    setNetworkMode(mode);
+  const setNetMode = (next: LabNetworkMode) => {
+    networkModeRef.current = next;
+    setNetworkMode(next);
   };
 
   const queueSnapshot = useMemo(() => {
     void tick;
     return engines.qEngine.getSnapshot();
-  }, [engines.qEngine, tick]);
+  }, [engines, tick]);
   const operations = useMemo(() => {
     void tick;
     return engines.qStore.listOperations();
-  }, [engines.qStore, tick]);
+  }, [engines, tick]);
   const requestHistory = useMemo(() => {
     void tick;
     return engines.pushEngine.getRequestHistory();
-  }, [engines.pushEngine, tick]);
+  }, [engines, tick]);
   const localReceipts = useMemo(() => {
     void tick;
     return engines.recStore.listReceipts();
-  }, [engines.recStore, tick]);
+  }, [engines, tick]);
   const metrics = useMemo(() => {
     void tick;
     return engines.pushEngine.getMetrics();
-  }, [engines.pushEngine, tick]);
+  }, [engines, tick]);
+  const srvReceipts = useMemo(() => {
+    void tick;
+    return [...engines.serverLedger.receipts.values()];
+  }, [engines, tick]);
+  const srvChangeLog = useMemo(() => {
+    void tick;
+    return [...engines.serverLedger.changeLog];
+  }, [engines, tick]);
+  const runs = useMemo(() => {
+    void tick;
+    return [...engines.runs];
+  }, [engines, tick]);
+
+  const latestSummary = runs[0] ?? null;
+  const pendingCount = queueSnapshot.countsByStatus.pending;
+  const ackCount = queueSnapshot.countsByStatus.acknowledged;
+  const unknownCount = queueSnapshot.outcomeUnknownCount;
+
+  const statusMeta = latestSummary
+    ? humanizeSyncLifecycle(latestSummary.lifecycle, unknownCount > 0)
+    : humanizeSyncLifecycle('idle');
 
   const handleQueueCreate = async () => {
     const opId = generateOperationId();
@@ -292,13 +370,10 @@ export default function PushStudioPage() {
         ownerId: 'studio-push-runner',
         maxBatches: 3,
       });
-      setLastSummary(summary);
+      engines.runs = [summary, ...engines.runs].slice(0, 20);
+      setSelectedRunId(summary.runId);
+      engines.lastSyncMode = 'push';
       bump();
-      notify({
-        title: `Push lifecycle: ${summary.lifecycle}`,
-        description: `${summary.appliedCount} applied · ${summary.duplicateCount} duplicate · ${summary.unknownCount} unknown`,
-        variant: summary.unknownCount > 0 || summary.lifecycle === 'failed' ? 'warning' : 'success',
-      });
     } finally {
       setPushing(false);
     }
@@ -309,441 +384,661 @@ export default function PushStudioPage() {
       operationId,
       toStatus: 'pending',
       actor: 'studio-operator',
-      reason: 'Operator replaying same operationId to reconcile unknown outcome',
+      reason: 'Replaying original operationId to reconcile unknown outcome',
     });
     bump();
     notify({
-      title: 'Requeued with original operationId',
-      description: 'Safe to replay against authoritative receipt ledger.',
+      title: 'Queued for safe replay',
+      description: 'Original operationId preserved for idempotent receipt verification.',
       variant: 'info',
     });
+  };
+
+  const handleRecoverAllUnknown = async () => {
+    const unknownOps = engines.qStore
+      .listOperations()
+      .filter((op) => op.status === 'outcome_unknown');
+    if (unknownOps.length === 0) return;
+    for (const op of unknownOps) {
+      engines.qEngine.transitionOperation({
+        operationId: op.operationId,
+        toStatus: 'pending',
+        actor: 'studio-operator',
+        reason: 'Reconciling unknown outcome via idempotent replay',
+      });
+    }
+    bump();
+    await handlePush();
   };
 
   const handlePullSandbox = () => {
-    const after = BigInt(pullCursor);
-    const unseen = serverRef.current.changeLog.filter((c) => BigInt(c.changeLogSequence) > after);
+    const after = BigInt(engines.pullCursor);
+    const unseen = engines.serverLedger.changeLog.filter(
+      (c) => BigInt(c.changeLogSequence) > after,
+    );
     if (unseen.length > 0) {
-      const next = unseen[unseen.length - 1]?.changeLogSequence ?? pullCursor;
-      setPullCursor(next);
-      setLastPullCount((prev) => prev + unseen.length);
+      const next = unseen[unseen.length - 1]?.changeLogSequence ?? engines.pullCursor;
+      engines.pullCursor = next;
+      engines.lastPullCount += unseen.length;
     }
-    setLastSyncMode('pull');
+    engines.lastSyncMode = 'pull';
     bump();
     notify({
-      title: `Pull complete: ${unseen.length} new change(s)`,
-      description: `Durable checkpoint at seq #${
-        unseen.length > 0 ? unseen[unseen.length - 1]?.changeLogSequence : pullCursor
-      }`,
+      title: `Pull complete: ${unseen.length} change(s)`,
+      description: `Checkpoint at seq #${engines.pullCursor}`,
       variant: 'info',
     });
   };
 
-  const handleSyncBoth = async () => {
+  const handleSyncNow = async () => {
+    if (unknownCount > 0 && pendingCount === 0) {
+      await handleRecoverAllUnknown();
+      handlePullSandbox();
+      engines.lastSyncMode = 'bidirectional';
+      bump();
+      return;
+    }
     await handlePush();
     handlePullSandbox();
-    setLastSyncMode('bidirectional');
+    engines.lastSyncMode = 'bidirectional';
+    bump();
   };
 
-  const srvReceipts = [...serverRef.current.receipts.values()];
-  const srvChangeLog = [...serverRef.current.changeLog];
+  const handleClearTimeline = () => {
+    engines.runs = [];
+    setSelectedRunId(null);
+    bump();
+  };
 
-  const studioBody = (
-    <>
-      <Alert
-        tone="warning"
-        title="Interactive laboratory mode — live PostgreSQL sync requires DATABASE_URL"
-        description="Runs the real @synclab/core PushSyncEngine, ack validator, and reconciliation logic against an isolated in-memory receipt ledger. Fastify push, pull, snapshot bootstrap, and checkpoint routes are implemented in apps/api and @synclab/postgres-adapter and activate when DATABASE_URL is configured (PUSH-025: push alone does not imply replica convergence)."
-      />
+  const handleResetSandbox = () => {
+    setResetOpen(false);
+    setSelectedRunId(null);
+    setActiveTab('overview');
+    setInstanceKey((k) => k + 1);
+    bump();
+    notify({
+      title: 'Simulation reset',
+      description: 'Isolated in-memory state cleared. Real project records untouched.',
+      variant: 'info',
+    });
+  };
 
-      <ContentPanel>
-        <PanelBody className="flex flex-wrap items-end gap-3">
-          <div className="w-64">
-            <label
-              htmlFor="push-network-mode"
-              className="mb-1 block text-xs font-medium text-[var(--foreground)]"
-            >
-              Laboratory network behavior
-            </label>
+  const simulationBody = (
+    <div className="space-y-4">
+      {/* Compact unified synchronization toolbar */}
+      <Card className="flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-between sm:p-3.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1">
+            <Badge tone="neutral" size="compact" className="shrink-0 whitespace-nowrap">
+              Simulation
+            </Badge>
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant="icon"
+                  size="compact"
+                  aria-label="Simulation environment details"
+                  className="size-6 min-h-0 shrink-0 rounded-full p-0 text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+                >
+                  <Icon name="info" size={13} />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-72 space-y-2 p-3.5 text-xs">
+                <p className="font-semibold text-[var(--foreground)]">Isolated sync sandbox</p>
+                <p className="leading-relaxed text-[var(--foreground-muted)]">
+                  Runs the real <code className="font-mono">PushSyncEngine</code>, ack validator,
+                  and in-memory receipt ledger. Faults injected here never modify project records.
+                </p>
+                <div className="flex items-center justify-between border-t border-[var(--border)] pt-2 text-[0.6875rem]">
+                  <span className="text-[var(--foreground-muted)]">Live PostgreSQL API</span>
+                  <span className="font-mono text-[var(--foreground)]">
+                    {readinessQuery.isLoading
+                      ? 'checking…'
+                      : livePgReady
+                        ? 'ready'
+                        : readinessQuery.isError
+                          ? 'unreachable'
+                          : 'not configured'}
+                  </span>
+                </div>
+              </PopoverContent>
+            </Popover>
+          </div>
+
+          <div className="min-w-0 flex-1 sm:max-w-[16rem]">
             <Select
-              id="push-network-mode"
+              aria-label="Laboratory network behavior"
               value={networkMode}
-              onValueChange={(v) => setMode(v as LabNetworkMode)}
+              onValueChange={(v) => setNetMode(v as LabNetworkMode)}
               options={NETWORK_MODE_OPTIONS}
             />
           </div>
-          <Button variant="outline" size="sm" onClick={() => void handleQueueCreate()}>
-            Queue local record
-          </Button>
-          <Button size="sm" loading={pushing} disabled={pushing} onClick={() => void handlePush()}>
-            Push Changes ({queueSnapshot.countsByStatus.pending})
-          </Button>
-          <Button size="sm" variant="outline" onClick={handlePullSandbox}>
-            Pull Changes
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            loading={pushing}
-            onClick={() => void handleSyncBoth()}
-          >
-            Sync now
-          </Button>
-        </PanelBody>
-      </ContentPanel>
+        </div>
 
-      <Tabs defaultValue="overview">
-        <TabsList>
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="operations">Operations ({operations.length})</TabsTrigger>
-          <TabsTrigger value="requests">Requests ({requestHistory.length})</TabsTrigger>
-          <TabsTrigger value="receipts">Receipts ({srvReceipts.length})</TabsTrigger>
-          <TabsTrigger value="change-log">Change Log ({srvChangeLog.length})</TabsTrigger>
-          <TabsTrigger value="checkpoints">Checkpoints</TabsTrigger>
-          <TabsTrigger value="idempotency">Idempotency</TabsTrigger>
-        </TabsList>
+        <div className="flex w-full shrink-0 items-center justify-between gap-2 sm:w-auto sm:justify-end">
+          <Button
+            type="button"
+            size="sm"
+            loading={pushing}
+            disabled={pushing}
+            className="h-9 flex-1 rounded-full px-4 text-xs whitespace-nowrap sm:flex-none"
+            onClick={() => void handleSyncNow()}
+          >
+            {pushing
+              ? 'Synchronizing…'
+              : unknownCount > 0 && pendingCount === 0
+                ? 'Recover outcome'
+                : 'Sync now'}
+          </Button>
+
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-label="More sync actions"
+                className="h-9 shrink-0 rounded-full px-3 text-xs whitespace-nowrap"
+              >
+                Actions
+                <Icon name="chevronDown" size={13} />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-[14rem]">
+              <DropdownMenuLabel>Operations</DropdownMenuLabel>
+              <DropdownMenuItem onSelect={() => void handleQueueCreate()}>
+                <Icon name="add" size={14} />
+                Queue local record
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={pushing} onSelect={() => void handlePush()}>
+                <Icon name="syncArrows" size={14} />
+                Push changes ({pendingCount})
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={handlePullSandbox}>
+                <Icon name="download" size={14} />
+                Pull changes
+              </DropdownMenuItem>
+
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>Recovery</DropdownMenuLabel>
+              <DropdownMenuItem
+                disabled={unknownCount === 0 || pushing}
+                onSelect={() => void handleRecoverAllUnknown()}
+              >
+                <Icon name="recovery" size={14} />
+                Reconcile unknown ({unknownCount})
+              </DropdownMenuItem>
+
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>Simulation</DropdownMenuLabel>
+              <DropdownMenuItem destructive onSelect={() => setResetOpen(true)}>
+                <Icon name="delete" size={14} />
+                Reset simulation
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </Card>
+
+      {/* Actionable recovery alert ONLY when unresolved unknown outcome exists */}
+      {unknownCount > 0 ? (
+        <Alert
+          tone="warning"
+          title="Confirmation pending — response interrupted"
+          description={`${unknownCount} operation(s) were sent, but the response was lost. Server receipt ledger may already hold the commit; replay safely with the original operation ID to reconcile without duplicates.`}
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={pushing}
+                onClick={() => void handleRecoverAllUnknown()}
+              >
+                Reconcile receipts
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setActiveTab('operations')}>
+                Inspect
+              </Button>
+            </div>
+          }
+        />
+      ) : null}
+
+      {/* 4 clean neutral KPI cards (zero duplicate/unrelated helper subtitles) */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Card className="flex flex-col gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4">
+          <span className="text-xs text-[var(--foreground-muted)]">Pending</span>
+          <span className="font-mono text-2xl font-bold tracking-tight text-[var(--foreground)] tabular-nums">
+            {pendingCount}
+          </span>
+        </Card>
+        <Card className="flex flex-col gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4">
+          <span className="text-xs text-[var(--foreground-muted)]">Acknowledged</span>
+          <span className="font-mono text-2xl font-bold tracking-tight text-[var(--foreground)] tabular-nums">
+            {ackCount}
+          </span>
+        </Card>
+        <Card className="flex flex-col gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4">
+          <span className="text-xs text-[var(--foreground-muted)]">Duplicate replays</span>
+          <span className="font-mono text-2xl font-bold tracking-tight text-[var(--foreground)] tabular-nums">
+            {metrics.totalDuplicates}
+          </span>
+        </Card>
+        <Card
+          className={`flex flex-col gap-1 rounded-[var(--radius-card)] border p-4 ${
+            unknownCount > 0
+              ? 'border-[var(--warning-border)] bg-[var(--warning-bg)]'
+              : 'border-[var(--border)] bg-[var(--surface)]'
+          }`}
+        >
+          <span
+            className={`text-xs ${
+              unknownCount > 0
+                ? 'text-[var(--warning-foreground)]'
+                : 'text-[var(--foreground-muted)]'
+            }`}
+          >
+            Unknown outcomes
+          </span>
+          <span
+            className={`font-mono text-2xl font-bold tracking-tight tabular-nums ${
+              unknownCount > 0 ? 'text-[var(--warning-foreground)]' : 'text-[var(--foreground)]'
+            }`}
+          >
+            {unknownCount}
+          </span>
+        </Card>
+      </div>
+
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <div className="overflow-x-auto pb-1">
+          <TabsList className="inline-flex w-max min-w-full flex-nowrap sm:w-auto sm:min-w-0">
+            <TabsTrigger value="overview" className="whitespace-nowrap">
+              Overview
+            </TabsTrigger>
+            <TabsTrigger value="operations" className="whitespace-nowrap">
+              Operations ({operations.length})
+            </TabsTrigger>
+            <TabsTrigger value="requests" className="whitespace-nowrap">
+              Requests ({requestHistory.length})
+            </TabsTrigger>
+            <TabsTrigger value="receipts" className="whitespace-nowrap">
+              Receipts ({srvReceipts.length})
+            </TabsTrigger>
+            <TabsTrigger value="change-log" className="whitespace-nowrap">
+              Change Log ({srvChangeLog.length})
+            </TabsTrigger>
+            <TabsTrigger value="checkpoints" className="whitespace-nowrap">
+              Checkpoints
+            </TabsTrigger>
+            <TabsTrigger value="idempotency" className="whitespace-nowrap">
+              Idempotency
+            </TabsTrigger>
+          </TabsList>
+        </div>
 
         <TabsContent value="overview" className="space-y-4">
-          <ContentPanel>
-            <PanelHeader>
-              <span className="text-xs font-medium text-[var(--foreground)]">
-                Measured synchronization metrics
-              </span>
-            </PanelHeader>
-            <PanelBody>
-              <KeyValueList
-                items={[
-                  { label: 'Lifecycle state', value: lastSummary?.lifecycle ?? 'idle', mono: true },
-                  { label: 'Total push runs', value: String(metrics.totalRuns), mono: true },
-                  { label: 'Applied operations', value: String(metrics.totalApplied), mono: true },
-                  {
-                    label: 'Duplicate replays caught',
-                    value: String(metrics.totalDuplicates),
-                    mono: true,
-                  },
-                  {
-                    label: 'Conflicts detected',
-                    value: String(metrics.totalConflicts),
-                    mono: true,
-                  },
-                  { label: 'Unknown outcomes', value: String(metrics.totalUnknown), mono: true },
-                  {
-                    label: 'Last request duration',
-                    value:
-                      metrics.lastRequestDurationMs !== null
-                        ? `${metrics.lastRequestDurationMs} ms`
-                        : '—',
-                    mono: true,
-                  },
-                  {
-                    label: 'Pull checkpoint position',
-                    value: `seq #${pullCursor} (mode: ${lastSyncMode})`,
-                    mono: true,
-                  },
-                  {
-                    label: 'Pulled changes (sandbox)',
-                    value: String(lastPullCount),
-                    mono: true,
-                  },
-                ]}
-              />
-            </PanelBody>
-          </ContentPanel>
+          <Card className="grid grid-cols-2 gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 text-xs sm:grid-cols-4">
+            <div>
+              <p className="text-[var(--foreground-muted)]">Status</p>
+              <p className="font-medium text-[var(--foreground)]">{statusMeta.label}</p>
+            </div>
+            <div>
+              <p className="text-[var(--foreground-muted)]">Last run type</p>
+              <p className="font-medium text-[var(--foreground)] capitalize">
+                {engines.lastSyncMode === 'idle' ? '—' : engines.lastSyncMode}
+              </p>
+            </div>
+            <div>
+              <p className="text-[var(--foreground-muted)]">Last request RTT</p>
+              <p className="font-mono font-semibold text-[var(--foreground)] tabular-nums">
+                {metrics.lastRequestDurationMs !== null
+                  ? `${metrics.lastRequestDurationMs} ms`
+                  : '—'}
+              </p>
+            </div>
+            <div>
+              <p className="text-[var(--foreground-muted)]">Checkpoint cursor</p>
+              <p className="font-mono font-semibold text-[var(--foreground)] tabular-nums">
+                seq #{engines.pullCursor}
+              </p>
+            </div>
+          </Card>
 
-          {lastSummary ? (
-            <ContentPanel>
-              <PanelHeader>
-                <span className="text-xs font-medium text-[var(--foreground)]">
-                  Execution timeline ({lastSummary.totalDurationMs} ms)
-                </span>
-              </PanelHeader>
-              <PanelBody>
-                <ol className="space-y-1.5 font-mono text-xs text-[var(--foreground-muted)]">
-                  {lastSummary.timeline.map((step) => (
-                    <li key={step.id} className="flex items-center justify-between gap-2">
-                      <span>
-                        [{step.stage}] {step.message}
-                      </span>
-                      <span className="text-[var(--foreground-subtle)]">
-                        {step.durationMs !== undefined ? `${step.durationMs} ms` : ''}
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              </PanelBody>
-            </ContentPanel>
-          ) : null}
+          <ExecutionTimeline
+            runs={runs}
+            selectedRunId={selectedRunId}
+            onSelectRun={setSelectedRunId}
+            onClearHistory={handleClearTimeline}
+          />
         </TabsContent>
 
         <TabsContent value="operations">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Seq</TableHead>
-                <TableHead>Operation ID</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Queue Status</TableHead>
-                <TableHead className="text-right">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {operations.length === 0 ? (
+          <ExpandableTable title={`Operations (${operations.length})`}>
+            <Table className="min-w-[34rem]">
+              <TableHeader>
                 <TableRow>
-                  <TableCell
-                    colSpan={5}
-                    className="py-6 text-center text-xs text-[var(--foreground-muted)]"
-                  >
-                    No local operations queued yet.
-                  </TableCell>
+                  <TableHead className="whitespace-nowrap">Seq</TableHead>
+                  <TableHead className="whitespace-nowrap">Operation ID</TableHead>
+                  <TableHead className="whitespace-nowrap">Type</TableHead>
+                  <TableHead className="whitespace-nowrap">Status</TableHead>
+                  <TableHead className="whitespace-nowrap text-right">Action</TableHead>
                 </TableRow>
-              ) : (
-                operations.map((op) => (
-                  <TableRow key={op.operationId}>
-                    <TableCell className="font-mono text-xs">{op.localSequence}</TableCell>
-                    <TableCell className="font-mono text-xs">
-                      {op.operationId.slice(0, 8)}
-                    </TableCell>
-                    <TableCell className="font-mono text-xs">{op.operationType}</TableCell>
-                    <TableCell>
-                      <Badge
-                        tone={
-                          op.status === 'acknowledged'
-                            ? 'success'
-                            : op.status === 'outcome_unknown'
-                              ? 'warning'
-                              : 'outline'
-                        }
-                      >
-                        {op.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {op.status === 'outcome_unknown' ? (
-                        <Button
-                          size="compact"
-                          variant="outline"
-                          onClick={() => handleRequeueUnknown(op.operationId)}
-                        >
-                          Replay same ID
-                        </Button>
-                      ) : null}
+              </TableHeader>
+              <TableBody>
+                {operations.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={5}
+                      className="py-6 text-center text-xs text-[var(--foreground-muted)]"
+                    >
+                      No local operations queued yet.
                     </TableCell>
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
+                ) : (
+                  operations.map((op) => (
+                    <TableRow key={op.operationId}>
+                      <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                        {op.localSequence}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs whitespace-nowrap">
+                        {truncateSyncId(op.operationId)}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs whitespace-nowrap">
+                        {op.operationType}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <Badge
+                          tone={outcomeBadgeTone(op.status)}
+                          size="compact"
+                          className="shrink-0 whitespace-nowrap"
+                        >
+                          {op.status}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-right">
+                        {op.status === 'outcome_unknown' ? (
+                          <Button
+                            size="compact"
+                            variant="outline"
+                            onClick={() => handleRequeueUnknown(op.operationId)}
+                          >
+                            Replay same ID
+                          </Button>
+                        ) : null}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </ExpandableTable>
         </TabsContent>
 
         <TabsContent value="requests">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Request ID</TableHead>
-                <TableHead>Endpoint</TableHead>
-                <TableHead>Ops</TableHead>
-                <TableHead>Bytes</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Duration</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {requestHistory.length === 0 ? (
+          <ExpandableTable title={`Requests (${requestHistory.length})`}>
+            <Table className="min-w-[38rem]">
+              <TableHeader>
                 <TableRow>
-                  <TableCell
-                    colSpan={6}
-                    className="py-6 text-center text-xs text-[var(--foreground-muted)]"
-                  >
-                    No push requests executed yet. Authorization headers and tokens are never
-                    recorded.
-                  </TableCell>
+                  <TableHead className="whitespace-nowrap">Request ID</TableHead>
+                  <TableHead className="whitespace-nowrap">Endpoint</TableHead>
+                  <TableHead className="whitespace-nowrap">Ops</TableHead>
+                  <TableHead className="whitespace-nowrap">Bytes</TableHead>
+                  <TableHead className="whitespace-nowrap">Status</TableHead>
+                  <TableHead className="whitespace-nowrap">Duration</TableHead>
                 </TableRow>
-              ) : (
-                requestHistory.map((req) => (
-                  <TableRow key={req.requestId}>
-                    <TableCell className="font-mono text-xs">
-                      {req.requestId.slice(0, 12)}
+              </TableHeader>
+              <TableBody>
+                {requestHistory.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={6}
+                      className="py-6 text-center text-xs text-[var(--foreground-muted)]"
+                    >
+                      No push requests executed yet. Authorization headers and tokens are never
+                      recorded.
                     </TableCell>
-                    <TableCell className="font-mono text-xs">
-                      {req.method} {req.path}
-                    </TableCell>
-                    <TableCell className="font-mono text-xs">{req.operationCount}</TableCell>
-                    <TableCell className="font-mono text-xs">{req.encodedRequestBytes} B</TableCell>
-                    <TableCell>
-                      <Badge tone={req.outcome === 'ok' ? 'success' : 'warning'}>
-                        {req.httpStatus ?? req.outcome}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="font-mono text-xs">{req.durationMs} ms</TableCell>
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
+                ) : (
+                  requestHistory.map((req) => (
+                    <TableRow key={req.requestId}>
+                      <TableCell className="font-mono text-xs whitespace-nowrap">
+                        {truncateSyncId(req.requestId)}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs whitespace-nowrap">
+                        {req.method} {req.path}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                        {req.operationCount}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                        {req.encodedRequestBytes} B
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <Badge
+                          tone={req.outcome === 'ok' ? 'success' : 'warning'}
+                          size="compact"
+                          className="shrink-0 whitespace-nowrap"
+                        >
+                          {req.httpStatus ?? req.outcome}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                        {req.durationMs} ms
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </ExpandableTable>
         </TabsContent>
 
         <TabsContent value="receipts">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Operation ID</TableHead>
-                <TableHead>Server Revision</TableHead>
-                <TableHead>Change Seq</TableHead>
-                <TableHead>Local Reconciled</TableHead>
-                <TableHead>Committed</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {srvReceipts.length === 0 ? (
+          <ExpandableTable title={`Simulated receipts (${srvReceipts.length})`}>
+            <Table className="min-w-[36rem]">
+              <TableHeader>
                 <TableRow>
-                  <TableCell
-                    colSpan={5}
-                    className="py-6 text-center text-xs text-[var(--foreground-muted)]"
-                  >
-                    No authoritative receipts recorded yet.
-                  </TableCell>
+                  <TableHead className="whitespace-nowrap">Operation ID</TableHead>
+                  <TableHead className="whitespace-nowrap">Revision</TableHead>
+                  <TableHead className="whitespace-nowrap">Change Seq</TableHead>
+                  <TableHead className="whitespace-nowrap">Reconciled</TableHead>
+                  <TableHead className="whitespace-nowrap">Committed</TableHead>
                 </TableRow>
-              ) : (
-                srvReceipts.map((r) => {
-                  const local = localReceipts.find((l) => l.operationId === r.operationId);
-                  return (
-                    <TableRow key={r.receiptId}>
-                      <TableCell className="font-mono text-xs">
-                        {r.operationId.slice(0, 8)}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">v{r.resultRevision}</TableCell>
-                      <TableCell className="font-mono text-xs">#{r.changeLogSequence}</TableCell>
-                      <TableCell>
-                        <Badge tone={local?.appliedToQueue ? 'success' : 'warning'}>
-                          {local?.appliedToQueue ? 'reconciled' : 'pending replay'}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        <Timestamp value={r.committedAt} />
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {srvReceipts.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={5}
+                      className="py-6 text-center text-xs text-[var(--foreground-muted)]"
+                    >
+                      No receipts recorded yet.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  srvReceipts.map((r) => {
+                    const local = localReceipts.find((l) => l.operationId === r.operationId);
+                    return (
+                      <TableRow key={r.receiptId}>
+                        <TableCell className="font-mono text-xs whitespace-nowrap">
+                          {truncateSyncId(r.operationId)}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                          v{r.resultRevision}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                          #{r.changeLogSequence}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          <Badge
+                            tone={local?.appliedToQueue ? 'success' : 'warning'}
+                            size="compact"
+                            className="shrink-0 whitespace-nowrap"
+                          >
+                            {local?.appliedToQueue && local.outcome !== 'unknown'
+                              ? 'reconciled'
+                              : 'awaiting replay'}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          <Timestamp value={r.committedAt} />
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </ExpandableTable>
         </TabsContent>
 
         <TabsContent value="change-log">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Seq</TableHead>
-                <TableHead>Record ID</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Rev</TableHead>
-                <TableHead>Operation</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {srvChangeLog.length === 0 ? (
+          <ExpandableTable title={`Simulated change log (${srvChangeLog.length})`}>
+            <Table className="min-w-[32rem]">
+              <TableHeader>
                 <TableRow>
-                  <TableCell
-                    colSpan={5}
-                    className="py-6 text-center text-xs text-[var(--foreground-muted)]"
-                  >
-                    Read-only change log is empty.
-                  </TableCell>
+                  <TableHead className="whitespace-nowrap">Seq</TableHead>
+                  <TableHead className="whitespace-nowrap">Record ID</TableHead>
+                  <TableHead className="whitespace-nowrap">Type</TableHead>
+                  <TableHead className="whitespace-nowrap">Rev</TableHead>
+                  <TableHead className="whitespace-nowrap">Operation</TableHead>
                 </TableRow>
-              ) : (
-                srvChangeLog.map((c) => (
-                  <TableRow key={c.changeLogSequence}>
-                    <TableCell className="font-mono text-xs">#{c.changeLogSequence}</TableCell>
-                    <TableCell className="font-mono text-xs">{c.recordId.slice(0, 8)}</TableCell>
-                    <TableCell className="font-mono text-xs">{c.opType}</TableCell>
-                    <TableCell className="font-mono text-xs">v{c.resultRevision}</TableCell>
-                    <TableCell className="font-mono text-xs">{c.operationId.slice(0, 8)}</TableCell>
+              </TableHeader>
+              <TableBody>
+                {srvChangeLog.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={5}
+                      className="py-6 text-center text-xs text-[var(--foreground-muted)]"
+                    >
+                      Read-only change log is empty.
+                    </TableCell>
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
+                ) : (
+                  srvChangeLog.map((c) => (
+                    <TableRow key={c.changeLogSequence}>
+                      <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                        #{c.changeLogSequence}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs whitespace-nowrap">
+                        {truncateSyncId(c.recordId)}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs whitespace-nowrap">
+                        {c.opType}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                        v{c.resultRevision}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs whitespace-nowrap">
+                        {truncateSyncId(c.operationId)}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </ExpandableTable>
         </TabsContent>
 
         <TabsContent value="checkpoints">
-          <ContentPanel>
-            <PanelHeader>
-              <span className="text-xs font-medium text-[var(--foreground)]">
-                Read-only checkpoint &amp; recovery inspector
-              </span>
-            </PanelHeader>
-            <PanelBody>
-              <KeyValueList
-                items={[
-                  { label: 'Stream ID', value: 'default', mono: true },
-                  { label: 'Durable local cursor', value: `seq #${pullCursor}`, mono: true },
-                  {
-                    label: 'Server high-water mark',
-                    value: `seq #${serverRef.current.changeSeq}`,
-                    mono: true,
-                  },
-                  { label: 'Arbitrary cursor editing', value: 'Disabled (PULL-007, PULL-015)' },
-                  {
-                    label: 'Pending outbox preservation',
-                    value: 'Guaranteed on resync (PULL-016)',
-                  },
-                ]}
-              />
-            </PanelBody>
-          </ContentPanel>
+          <Card className="grid gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 text-xs sm:grid-cols-3">
+            <div>
+              <p className="text-[var(--foreground-muted)]">Stream ID</p>
+              <p className="font-mono font-semibold text-[var(--foreground)]">default</p>
+            </div>
+            <div>
+              <p className="text-[var(--foreground-muted)]">Durable local cursor</p>
+              <p className="font-mono font-semibold text-[var(--foreground)] tabular-nums">
+                seq #{engines.pullCursor}
+              </p>
+            </div>
+            <div>
+              <p className="text-[var(--foreground-muted)]">Server high-water mark</p>
+              <p className="font-mono font-semibold text-[var(--foreground)] tabular-nums">
+                seq #{engines.serverLedger.changeSeq}
+              </p>
+            </div>
+          </Card>
         </TabsContent>
 
         <TabsContent value="idempotency">
-          <ContentPanel>
-            <PanelHeader>
-              <span className="text-xs font-medium text-[var(--foreground)]">
-                Idempotency guarantees, fingerprinting &amp; retention policy
-              </span>
-            </PanelHeader>
-            <PanelBody className="space-y-3">
-              <KeyValueList
-                items={[
-                  { label: 'Canonicalization & hash', value: 'jcs-sha256-v1', mono: true },
-                  {
-                    label: 'Authoritative uniqueness scope',
-                    value: '(workspace_id, project_id, operation_id)',
-                    mono: true,
-                  },
-                  {
-                    label: 'Duplicate replays caught (session)',
-                    value: String(metrics.totalDuplicates),
-                    mono: true,
-                  },
-                  {
-                    label: 'Unknown outcomes preserved',
-                    value: String(metrics.totalUnknown),
-                    mono: true,
-                  },
-                  {
-                    label: 'Full receipt retention window',
-                    value: '90 days (compact identity tombstones retained)',
-                  },
-                  {
-                    label: 'Automated receipt cleanup',
-                    value: 'Disabled (dry-run only — IDEM-022)',
-                  },
-                ]}
-              />
-              <p className="text-xs text-[var(--foreground-muted)]">
-                Fingerprint equality verifies the canonical immutable operation representation, not
-                actor identity or authorization. SyncLab guarantees retryable at-least-once delivery
-                with duplicate-safe authoritative processing — never exactly-once network delivery.
-              </p>
-            </PanelBody>
-          </ContentPanel>
+          <Card className="space-y-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 text-xs">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <p className="text-[var(--foreground-muted)]">Canonical hash</p>
+                <p className="font-mono font-semibold text-[var(--foreground)]">jcs-sha256-v1</p>
+              </div>
+              <div>
+                <p className="text-[var(--foreground-muted)]">Total push runs</p>
+                <p className="font-mono font-semibold text-[var(--foreground)] tabular-nums">
+                  {metrics.totalRuns}
+                </p>
+              </div>
+              <div>
+                <p className="text-[var(--foreground-muted)]">Unknown events (cumulative)</p>
+                <p className="font-mono font-semibold text-[var(--foreground)] tabular-nums">
+                  {metrics.totalUnknown}
+                </p>
+              </div>
+            </div>
+            <p className="text-[var(--foreground-muted)]">
+              SyncLab guarantees retryable at-least-once delivery with duplicate-safe authoritative
+              processing — never exactly-once network delivery.
+            </p>
+          </Card>
         </TabsContent>
       </Tabs>
-    </>
+
+      <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
+        <AlertDialogContent
+          title="Reset simulation state?"
+          description="Clears all simulated operations, requests, receipts, change-log entries, and checkpoints in memory. Real project data is never touched."
+          confirmLabel="Reset simulation"
+          cancelLabel="Cancel"
+          destructive
+          onConfirm={handleResetSandbox}
+        />
+      </AlertDialog>
+    </div>
   );
 
   if (isProjectScoped && workspace && project) {
     return (
-      <ProjectDetailsShell workspace={workspace} project={project} active="sync">
-        {studioBody}
+      <ProjectDetailsShell
+        workspace={workspace}
+        project={project}
+        active="sync"
+        actions={
+          <SegmentedControl
+            aria-label="Push Sync execution mode"
+            value={activeMode}
+            onValueChange={setViewMode}
+            options={STUDIO_MODE_OPTIONS}
+            className="hidden h-9 shrink-0 sm:inline-flex"
+          />
+        }
+      >
+        <div className="space-y-4">
+          <SegmentedControl
+            aria-label="Push Sync execution mode"
+            value={activeMode}
+            onValueChange={setViewMode}
+            options={STUDIO_MODE_OPTIONS}
+            className="flex w-full flex-nowrap sm:hidden [&>button]:flex-1 [&>button]:justify-center"
+          />
+          {activeMode === 'live' ? (
+            <PushSyncLiveView
+              apiBaseUrl={apiBaseUrl}
+              workspace={workspace}
+              project={project}
+              onSwitchToSimulation={() => setViewMode('simulation')}
+            />
+          ) : (
+            simulationBody
+          )}
+        </div>
       </ProjectDetailsShell>
     );
   }
@@ -752,17 +1047,22 @@ export default function PushStudioPage() {
     <PageLayout variant="wide">
       <PageHeader
         title="Synchronization Studio"
-        description="Unified bidirectional push/pull execution, redacted request history, authoritative receipts, change-log ordering, checkpoints, and lost-response laboratory."
+        description="Bidirectional push/pull execution, redacted request history, authoritative receipts, change-log ordering, and lost-response simulation."
         status={
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="warning">Isolated sync sandbox</Badge>
-            <Badge tone="outline">Pending: {queueSnapshot.countsByStatus.pending}</Badge>
-            <Badge tone="outline">Cursor: #{pullCursor}</Badge>
-            <Badge tone="outline">Unknown: {queueSnapshot.outcomeUnknownCount}</Badge>
+            <Badge tone="outline" size="compact" className="shrink-0 whitespace-nowrap">
+              Pending: {pendingCount}
+            </Badge>
+            <Badge tone="outline" size="compact" className="shrink-0 whitespace-nowrap">
+              Cursor: #{engines.pullCursor}
+            </Badge>
+            <Badge tone="outline" size="compact" className="shrink-0 whitespace-nowrap">
+              Unknown: {unknownCount}
+            </Badge>
           </div>
         }
       />
-      {studioBody}
+      {simulationBody}
     </PageLayout>
   );
 }

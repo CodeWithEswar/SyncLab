@@ -38,6 +38,32 @@ import {
 const POLL_INTERVAL_MS = 60_000;
 const TIME_RANGES: readonly StatusTimeRange[] = ['24h', '7d', '30d', '90d'];
 
+function rangeToDays(range: StatusTimeRange): number {
+  switch (range) {
+    case '24h':
+      return 1;
+    case '7d':
+      return 7;
+    case '30d':
+      return 30;
+    case '90d':
+      return 90;
+  }
+}
+
+function rangeSubtitle(range: StatusTimeRange): string {
+  switch (range) {
+    case '24h':
+      return 'Last 24 hours availability · Gray = no recorded data.';
+    case '7d':
+      return '7-day availability · Gray = no recorded data.';
+    case '30d':
+      return '30-day availability · Gray = no recorded data.';
+    case '90d':
+      return '90-day availability · Gray = no recorded data.';
+  }
+}
+
 const STATUS_TONE: Readonly<Record<ServiceAvailabilityStatus, SemanticTone>> = {
   operational: 'success',
   degraded: 'warning',
@@ -166,12 +192,12 @@ export default function StatusPage({ config }: StatusPageProps) {
   }, [apiBase]);
 
   const loadSnapshot = useCallback(
-    async (selectedRange: StatusTimeRange, isManualRefresh = false) => {
+    async (selectedRange: StatusTimeRange, _isManualRefresh = false) => {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
 
-      if (isManualRefresh) setRefreshing(true);
+      setRefreshing(true);
       try {
         const next = await fetchPublicStatusSnapshot(apiBase, selectedRange, controller.signal);
         if (controller.signal.aborted) return;
@@ -491,9 +517,7 @@ export default function StatusPage({ config }: StatusPageProps) {
                   >
                     Service availability
                   </h2>
-                  <p className="text-xs text-[var(--foreground-muted)]">
-                    90-day availability · Gray = no recorded data.
-                  </p>
+                  <p className="text-xs text-[var(--foreground-muted)]">{rangeSubtitle(range)}</p>
                 </div>
                 <span className="shrink-0 font-mono text-[0.6875rem] text-[var(--foreground-muted)] sm:text-xs">
                   Every {Math.round(snapshot.monitoringCoverage.checkIntervalSeconds / 60)} min ·
@@ -562,8 +586,9 @@ export default function StatusPage({ config }: StatusPageProps) {
 
                         <UptimeBars
                           serviceName={svc.displayName}
-                          days={svc.days}
+                          days={svc.days.slice(-rangeToDays(range))}
                           uptimePercent={svc.uptimePercent}
+                          range={range}
                         />
                       </div>
                     ))}
@@ -611,12 +636,18 @@ export default function StatusPage({ config }: StatusPageProps) {
                 </div>
               </div>
 
-              <StatusLatencyCharts
-                range={range}
-                apiLatencySeries={snapshot.apiLatencySeries}
-                dbLatencySeries={snapshot.dbLatencySeries}
-                services={snapshot.services}
-              />
+              <div
+                aria-busy={refreshing}
+                className={cn(refreshing ? 'opacity-70 transition-opacity' : 'transition-opacity')}
+              >
+                <StatusLatencyCharts
+                  range={range}
+                  generatedAt={snapshot.generatedAt}
+                  apiLatencySeries={snapshot.apiLatencySeries}
+                  dbLatencySeries={snapshot.dbLatencySeries}
+                  services={snapshot.services}
+                />
+              </div>
             </section>
 
             {/* Incident history */}
