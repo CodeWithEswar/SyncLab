@@ -1065,7 +1065,6 @@ export function ApplicationShell({ config }: { readonly config: WebConfig }) {
             apiHealth={apiHealth.state}
             resolvedTheme={resolvedTheme}
             isDev={isDev}
-            onRefreshHealth={apiHealth.check}
           />
         </SidebarInset>
       </SidebarProvider>

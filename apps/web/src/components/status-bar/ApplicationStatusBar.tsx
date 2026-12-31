@@ -4,31 +4,30 @@ import type { ApiHealthState } from '../../hooks/useApiHealth';
 
 export const APP_VERSION = '0.1.0';
 
-const HEALTH_LABEL: Readonly<Record<ApiHealthState, { text: string; tone: SemanticTone }>> = {
-  idle: { text: 'API unknown', tone: 'neutral' },
-  checking: { text: 'API checking…', tone: 'info' },
-  reachable: { text: 'API reachable', tone: 'success' },
-  unreachable: { text: 'API unreachable', tone: 'warning' },
-  unknown: { text: 'API unknown', tone: 'neutral' },
+const HEALTH_META: Readonly<Record<ApiHealthState, { title: string; tone: SemanticTone }>> = {
+  idle: { title: 'View system status (API unknown)', tone: 'neutral' },
+  checking: { title: 'View system status (API checking…)', tone: 'info' },
+  reachable: { title: 'View system status (API reachable)', tone: 'success' },
+  unreachable: { title: 'View system status (API unreachable)', tone: 'warning' },
+  unknown: { title: 'View system status (API unknown)', tone: 'neutral' },
 };
 
 export interface ApplicationStatusBarProps {
   readonly apiHealth: ApiHealthState;
   readonly resolvedTheme: 'dark' | 'light';
   readonly isDev: boolean;
-  readonly onRefreshHealth: () => void;
 }
 
 /**
  * Compact 40px developer status bar aligned pixel-for-pixel with SidebarFooter.
+ * Clicking the live status badge navigates to the public `/status` portal.
  */
 export function ApplicationStatusBar({
   apiHealth,
   resolvedTheme,
   isDev,
-  onRefreshHealth,
 }: ApplicationStatusBarProps) {
-  const healthMeta = HEALTH_LABEL[apiHealth];
+  const healthMeta = HEALTH_META[apiHealth];
 
   return (
     <footer
@@ -36,11 +35,11 @@ export function ApplicationStatusBar({
       className="flex h-10 shrink-0 items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--sidebar)] px-3 font-mono text-[0.6875rem] text-[var(--foreground-muted)]"
     >
       <div className="flex min-w-0 items-center gap-3 overflow-hidden">
-        <button
-          type="button"
-          onClick={onRefreshHealth}
-          title="Recheck API /health endpoint"
-          className="inline-flex min-h-7 shrink-0 items-center rounded-full font-sans hover:bg-[var(--surface-hover)]"
+        <Link
+          to="/status"
+          title={healthMeta.title}
+          aria-label={healthMeta.title}
+          className="inline-flex min-h-7 shrink-0 items-center rounded-full font-sans hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
         >
           <Badge
             size="compact"
@@ -53,21 +52,14 @@ export function ApplicationStatusBar({
                   : 'networkOff'
             }
           >
-            {healthMeta.text}
+            Status
           </Badge>
-        </button>
+        </Link>
         <span className="hidden text-[var(--foreground-subtle)] sm:inline">|</span>
         <span className="hidden truncate sm:inline">{isDev ? 'Development' : 'Production'}</span>
       </div>
 
       <div className="flex shrink-0 items-center gap-3 tabular-nums">
-        <Link
-          to="/status"
-          className="font-sans text-[0.6875rem] font-medium text-[var(--foreground-muted)] transition-colors hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-        >
-          Status
-        </Link>
-        <span className="hidden text-[var(--foreground-subtle)] sm:inline">|</span>
         <span className="hidden capitalize sm:inline">{resolvedTheme}</span>
         <span>v{APP_VERSION}</span>
       </div>
