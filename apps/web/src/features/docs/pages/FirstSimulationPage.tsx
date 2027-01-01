@@ -32,14 +32,14 @@ const PAGE_PATH = '/docs/getting-started/first-simulation';
 const PAGE_MARKDOWN = `# Your first simulation
 
 Run a realistic distributed systems experiment across SyncLab's isolated laboratory studios:
-1. \`/devices\` — Isolate \`Device Alpha\`, record offline mutations, observe \`DEV-020\`, reconnect, and sync \`Device Beta\`.
+1. Register Device Alpha in /devices, start it, isolate transport and restore it.
 2. \`/sync\` — Switch network mode to **Lose response after server commit** (\`RESPONSE_LOST_AFTER_COMMIT\`) and replay to observe idempotent \`duplicate\` receipt handling.
 3. \`/conflicts\` — Compare concurrent inventory edits (base \`100\`, deltas \`-10\` and \`-20\`) across \`operation-based-merge\`, \`last-write-wins\`, and \`manual-resolution\`.
 4. \`/convergence\` — Inspect real SHA-256 fingerprints and Merkle tree comparisons across replicas.
 `;
 
 const CAPABILITY_ROWS = [
-  { capability: 'Device isolation & manual sync', route: '/devices', status: 'Implemented' },
+  { capability: 'Device transport isolation', route: '/devices', status: 'Implemented' },
   { capability: 'Lost-response & duplicate replay', route: '/sync', status: 'Implemented' },
   { capability: 'Seeded network fault probes', route: '/network', status: 'Implemented' },
   { capability: 'Three-way diff & conflict preview', route: '/conflicts', status: 'Implemented' },
@@ -63,7 +63,7 @@ const SCENARIO_ROWS = [
   },
   {
     setting: 'Replicas',
-    value: 'Device Alpha & Device Beta (/devices); inventory record (/conflicts)',
+    value: 'Device Alpha (/devices); inventory record (/conflicts)',
   },
   {
     setting: 'Initial state',
@@ -111,7 +111,7 @@ const OPERATION_FIELDS_ROWS = [
 const VERIFICATION_ROWS = [
   {
     check: 'Transport recovery (/devices)',
-    expected: 'transport returns to enabled; Outbox drains to 0 after Sync now.',
+    expected: 'Transport returns to enabled while runtime remains running.',
   },
   {
     check: 'Duplicate replay (/sync)',
@@ -160,8 +160,8 @@ const SEQUENCE_ROWS = [
 
 const TROUBLESHOOTING_ROWS = [
   {
-    problem: 'Sync now fails with DEV-020',
-    check: 'Expected while Device Alpha is isolated. Click Enable transport before retrying.',
+    problem: 'Transport shows isolated',
+    check: 'Expected while Device Alpha is isolated. Choose Restore transport to reconnect.',
   },
   {
     problem: 'Response lost after server commit looks like a failure',
@@ -453,18 +453,10 @@ export function FirstSimulationPage() {
                 >
                   Device Studio
                 </Link>{' '}
-                (<InlineCode>/devices</InlineCode>). Confirm <strong>Device Alpha</strong> and{' '}
-                <strong>Device Beta</strong> are both <InlineCode>running</InlineCode> with{' '}
-                <InlineCode>transport: enabled</InlineCode>. Click <strong>Add record</strong> on{' '}
-                <strong>Device Alpha</strong>, click <strong>Sync now</strong> on both devices to
-                establish matching counts, then click <strong>Isolate</strong> on{' '}
-                <strong>Device Alpha</strong> and add an offline record.
-              </p>
-              <p>
-                Attempting <strong>Sync now</strong> while isolated raises{' '}
-                <strong>Action blocked</strong> (<InlineCode>DEV-020</InlineCode>). Click{' '}
-                <strong>Enable transport</strong> and manually click <strong>Sync now</strong> on
-                both replicas to reconcile.
+                (<InlineCode>/devices</InlineCode>). Register <strong>Device Alpha</strong> and
+                start it. Choose Isolate transport from its actions menu. Verify that the runtime
+                stays running. Choose Restore transport and check Activity. This step changes the
+                gate only.
               </p>
             </DocsStep>
 
@@ -615,7 +607,7 @@ export function FirstSimulationPage() {
                 </MdxTBody>
               </MdxTable>
               <p>
-                Reload any laboratory route (<InlineCode>/devices</InlineCode>,{' '}
+                Reloading Devices preserves registrations. Reload a simulator ({' '}
                 <InlineCode>/sync</InlineCode>, <InlineCode>/conflicts</InlineCode>,{' '}
                 <InlineCode>/convergence</InlineCode>) to reset its in-memory state cleanly.
               </p>

@@ -92,6 +92,8 @@ export interface AlertDialogContentProps {
   readonly title: string;
   readonly description: string;
   readonly confirmLabel?: string;
+  /** Optional concise pending label shown while `loading` is true (e.g. `Archiving…`). */
+  readonly loadingText?: string;
   readonly cancelLabel?: string;
   readonly destructive?: boolean;
   readonly loading?: boolean;
@@ -103,6 +105,7 @@ export function AlertDialogContent({
   title,
   description,
   confirmLabel = 'Confirm',
+  loadingText,
   cancelLabel = 'Cancel',
   destructive = false,
   loading = false,
@@ -135,6 +138,7 @@ export function AlertDialogContent({
               variant={destructive ? 'destructive' : 'primary'}
               size="sm"
               loading={loading}
+              {...(loadingText ? { loadingText } : {})}
               onClick={(event) => {
                 if (preventCloseOnConfirm) {
                   event.preventDefault();

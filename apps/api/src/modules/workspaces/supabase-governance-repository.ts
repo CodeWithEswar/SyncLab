@@ -890,8 +890,11 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
     ] = await Promise.all([
       safeCount('collections'),
       safeCount('records'),
-      safeCount('devices'),
-      safeCount('devices', [['status', 'active']]),
+      safeCount('devices', [['device_type', 'virtual']]),
+      safeCount('devices', [
+        ['device_type', 'virtual'],
+        ['status', 'active'],
+      ]),
       safeCount('failure_scenarios'),
       safeCount('simulation_runs'),
       safeCount('simulation_runs', [['status', 'failed']]),

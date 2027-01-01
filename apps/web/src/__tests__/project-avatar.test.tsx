@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -171,18 +171,19 @@ describe('ProjectAvatar & slug-gated project editing', () => {
       </ThemeProvider>,
     );
 
-    const nameInput = await screen.findByLabelText(/^Name/i);
+    const nameInput = await screen.findByLabelText(/^Name/i, {}, { timeout: 10000 });
     const slugInput = screen.getByLabelText(/^Slug$/i);
     const saveBtn = screen.getByRole('button', { name: 'Save changes' });
 
     expect(slugInput).toHaveAttribute('readonly');
     expect(saveBtn).toBeDisabled();
-    expect(screen.getByText(/Project avatars are not editable/i)).toBeInTheDocument();
+    expect(screen.getByText(/Auto-generated 3D avatar from project initials/i)).toBeInTheDocument();
 
     // Taken slug blocks rename
+    const dialog = screen.getByRole('dialog');
     await user.clear(nameInput);
     await user.type(nameInput, 'Taken Project');
-    expect(await screen.findByText('Unavailable')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Unavailable')).toBeInTheDocument();
     expect(saveBtn).toBeDisabled();
 
     // Available slug enables rename and sends only name + description

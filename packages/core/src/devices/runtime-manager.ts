@@ -56,6 +56,7 @@ export class VirtualDeviceRuntimeManager {
   public registerDevice(
     rawConfig: DeviceConfigurationV1,
     explicitIdentity?: VirtualDeviceIdentity,
+    registeredAt?: string,
   ): ManagedDeviceRecord {
     const registeredCount = Array.from(this.devices.values()).filter(
       (d) => d.dimensions.registration === 'registered',
@@ -84,7 +85,9 @@ export class VirtualDeviceRuntimeManager {
       throw new Error(`Device ID "${identity.deviceId}" already registered.`);
     }
 
-    const now = this.nowIso();
+    if (Array.from(this.devices.values()).some((d) => d.identity.replicaId === identity.replicaId))
+      throw new Error('Replica already registered.');
+    const now = registeredAt ?? this.nowIso();
     const record: ManagedDeviceRecord = {
       identity,
       config,
@@ -110,13 +113,47 @@ export class VirtualDeviceRuntimeManager {
     };
 
     this.devices.set(identity.deviceId, record);
-    this.emit(
-      'device.registered',
-      identity.deviceId,
-      1,
-      `Registered "${config.displayName}" (${identity.replicaId}).`,
-    );
+    if (!registeredAt)
+      this.emit(
+        'device.registered',
+        identity.deviceId,
+        1,
+        `Registered "${config.displayName}" (${identity.replicaId}).`,
+      );
     return record;
+  }
+
+  /** Attach a stored registration without replaying a creation event or restoring liveness. */
+  public attachRegistration(
+    identity: VirtualDeviceIdentity,
+    config: DeviceConfigurationV1,
+    createdAt: string,
+  ): ManagedDeviceRecord {
+    const existing = this.devices.get(identity.deviceId);
+    if (existing) {
+      if (
+        existing.identity.replicaId !== identity.replicaId ||
+        existing.identity.incarnationId !== identity.incarnationId ||
+        identity.workspaceId !== this.scope.workspaceId ||
+        identity.projectId !== this.scope.projectId
+      )
+        throw new Error('Registration identity changed.');
+      const next = { ...existing, config: validateDeviceConfiguration(config) };
+      this.devices.set(identity.deviceId, next);
+      return next;
+    }
+    return this.registerDevice(config, identity, createdAt);
+  }
+
+  public restoreExecutionGeneration(deviceId: string, generation: number): void {
+    const record = this.requireDevice(deviceId);
+    if (
+      record.dimensions.runtime !== 'ready' ||
+      !Number.isSafeInteger(generation) ||
+      generation < record.executionGeneration
+    )
+      throw new Error('Invalid saved execution generation.');
+    this.devices.set(deviceId, { ...record, executionGeneration: generation });
   }
 
   public provisionFromTemplate(
@@ -176,20 +213,23 @@ export class VirtualDeviceRuntimeManager {
           `Cannot start "${dev.config.displayName}": active runtime limit (${this.policy.maxActiveRuntimes}) reached.`,
         );
         throw new Error(
-          `Active runtime limit reached (${active}/${this.policy.maxActiveRuntimes}). Stop or pause another device first.`,
+          `Active runtime limit reached (${active}/${this.policy.maxActiveRuntimes}). Stop another device first.`,
         );
       }
     }
 
-    assertDeviceLifecycleTransition(dev.dimensions.runtime, 'running');
+    if (dev.dimensions.runtime === 'stopped') {
+      assertDeviceLifecycleTransition('stopped', 'starting');
+      assertDeviceLifecycleTransition('starting', 'running');
+    } else assertDeviceLifecycleTransition(dev.dimensions.runtime, 'running');
     const updated: ManagedDeviceRecord = {
       ...dev,
-      dimensions: { ...dev.dimensions, runtime: 'running' },
+      dimensions: { ...dev.dimensions, runtime: 'running', synchronization: 'idle' },
       updatedAt: this.nowIso(),
     };
     this.devices.set(deviceId, updated);
     this.emit(
-      'device.started',
+      dev.dimensions.runtime === 'paused' ? 'device.resumed' : 'device.started',
       deviceId,
       updated.executionGeneration,
       `Started "${dev.config.displayName}".`,
@@ -217,7 +257,10 @@ export class VirtualDeviceRuntimeManager {
 
   public stop(deviceId: string): ManagedDeviceRecord {
     const dev = this.requireDevice(deviceId);
-    assertDeviceLifecycleTransition(dev.dimensions.runtime, 'stopped');
+    if (dev.dimensions.runtime === 'running' || dev.dimensions.runtime === 'paused') {
+      assertDeviceLifecycleTransition(dev.dimensions.runtime, 'stopping');
+      assertDeviceLifecycleTransition('stopping', 'stopped');
+    } else assertDeviceLifecycleTransition(dev.dimensions.runtime, 'stopped');
     const updated: ManagedDeviceRecord = {
       ...dev,
       dimensions: { ...dev.dimensions, runtime: 'stopped', synchronization: 'idle' },
@@ -236,6 +279,11 @@ export class VirtualDeviceRuntimeManager {
   public restart(deviceId: string): ManagedDeviceRecord {
     const dev = this.requireDevice(deviceId);
     assertDeviceLifecycleTransition(dev.dimensions.runtime, 'restarting');
+    if (
+      !isRuntimeActiveState(dev.dimensions.runtime) &&
+      this.getActiveRuntimeCount() >= this.policy.maxActiveRuntimes
+    )
+      throw new Error('Active runtime limit reached.');
     const nextGen = dev.executionGeneration + 1;
     const updated: ManagedDeviceRecord = {
       ...dev,

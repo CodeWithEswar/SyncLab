@@ -71,12 +71,16 @@ export interface ButtonProps
   extends ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
   readonly asChild?: boolean;
   readonly loading?: boolean;
+  /** Optional concise pending label shown beside the spinner (e.g. `Archiving…`, `Deleting…`). */
+  readonly loadingText?: string;
   readonly leadingIcon?: ReactNode;
   readonly trailingIcon?: ReactNode;
 }
 
 /**
  * Primary SyncLab button component preserving dimensions during loading states.
+ * Supports optional `loadingText` so async actions announce their exact verb
+ * (e.g. `Archiving…`, `Deleting…`, `Restoring…`) with `aria-busy` and spinner.
  */
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   (
@@ -86,6 +90,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       size,
       asChild = false,
       loading = false,
+      loadingText,
       disabled,
       type = 'button',
       leadingIcon,
@@ -129,24 +134,33 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         className={cn(buttonVariants({ variant, size }), className)}
         {...props}
       >
-        <span
-          className={cn(
-            'inline-flex min-w-0 items-center justify-center gap-2',
-            loading && 'opacity-0',
-          )}
-        >
-          {leadingIcon}
-          {children}
-          {trailingIcon}
-        </span>
-        {loading ? (
-          <span
-            className="pointer-events-none absolute inset-0 inline-flex items-center justify-center"
-            aria-hidden="true"
-          >
-            <Icon name="loading" size={14} className="animate-spin" />
+        {loading && loadingText ? (
+          <span className="inline-flex min-w-0 items-center justify-center gap-2 whitespace-nowrap">
+            <Icon name="loading" size={14} className="shrink-0 animate-spin" aria-hidden="true" />
+            <span>{loadingText}</span>
           </span>
-        ) : null}
+        ) : (
+          <>
+            <span
+              className={cn(
+                'inline-flex min-w-0 items-center justify-center gap-2',
+                loading && 'opacity-0',
+              )}
+            >
+              {leadingIcon}
+              {children}
+              {trailingIcon}
+            </span>
+            {loading ? (
+              <span
+                className="pointer-events-none absolute inset-0 inline-flex items-center justify-center"
+                aria-hidden="true"
+              >
+                <Icon name="loading" size={14} className="animate-spin" />
+              </span>
+            ) : null}
+          </>
+        )}
       </button>
     );
   },

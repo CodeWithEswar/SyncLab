@@ -176,6 +176,14 @@ export const NOTIFICATION_EVENT_REGISTRY: readonly NotificationEventDefinition[]
     suppressSelf: false,
   },
   {
+    eventType: 'project.device_quota_reached',
+    category: 'project',
+    severity: 'warning',
+    recipientPolicy: 'workspace_admins_except_actor',
+    mandatorySecurity: false,
+    suppressSelf: true,
+  },
+  {
     eventType: 'project.created',
     category: 'project',
     severity: 'info',
@@ -393,6 +401,8 @@ export function resolveNotificationRoute(input: NotificationDestinationInput): s
     return `${base}/projects`;
   }
   const proj = safeSlug(input.projectSlug);
+  if (input.eventType === 'project.device_quota_reached' && proj)
+    return `${base}/p/${encodeURIComponent(proj)}/devices`;
   if (input.eventType.startsWith('project.') && proj) {
     return `${base}/p/${encodeURIComponent(proj)}`;
   }

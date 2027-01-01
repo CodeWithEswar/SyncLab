@@ -1,22 +1,31 @@
-import { useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import {
   BUILTIN_DEVICE_TEMPLATES,
-  DEFAULT_DEVICE_RESOURCE_POLICY,
-  VirtualDeviceRuntimeManager,
-  type DeviceProfile,
-  type ManagedDeviceRecord,
+  type DeviceConfigurationV1,
+  type ManagedDeviceRecord as Device,
 } from '@synclab/core';
 import {
   Alert,
   Badge,
   Button,
-  FieldLabel,
-  FormField,
+  Card,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Icon,
   Input,
-  KeyValueList,
-  PanelBody,
-  PanelHeader,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Progress,
+  SegmentedControl,
   Select,
+  Skeleton,
+  SystemStateIllustration,
   Table,
   TableBody,
   TableCell,
@@ -27,487 +36,935 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  cn,
 } from '@synclab/ui';
-import { ContentPanel, PageHeader, PageLayout } from '../../layouts/page-layout/PageLayout';
+import { PageLayout } from '../../layouts/page-layout/PageLayout';
+import { ExpandableTable } from '../local-storage/ExpandableTable';
+import { DeviceActivity } from './DeviceActivity';
+import { DeviceArtwork } from './DeviceArtwork';
+import { DeviceDetailView } from './DeviceDetailView';
+import { DeviceForm } from './DeviceForm';
+import { ReplicaStorage, type Observation } from './ReplicaStorage';
+import { defaults, profiles } from './profiles';
+import { useDeviceRegistry } from './registry';
 
-const LAB_WORKSPACE_ID = '00000000-0000-4000-8000-000000000001';
-const LAB_PROJECT_ID = '00000000-0000-4000-8000-000000000002';
+const GRID_CLASS = 'grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
+const BLANK_FILTERS = { Runtime: 'all', Profile: 'all', Transport: 'all', Storage: 'all' };
+const FILTER_FIELDS = {
+  Runtime: ['ready', 'running', 'paused', 'stopped'],
+  Profile: profiles,
+  Transport: ['enabled', 'isolated'],
+  Storage: ['unopened', 'initializing', 'ready', 'unavailable', 'failed', 'locked'],
+};
 
-const PROFILE_OPTIONS: { value: DeviceProfile; label: string }[] = [
-  { value: 'desktop', label: 'Desktop' },
-  { value: 'laptop', label: 'Laptop' },
-  { value: 'mobile', label: 'Mobile' },
-  { value: 'tablet', label: 'Tablet' },
-  { value: 'server', label: 'Server' },
-  { value: 'custom', label: 'Custom replica' },
-];
-
-function createInitialManager(): VirtualDeviceRuntimeManager {
-  const mgr = new VirtualDeviceRuntimeManager({
-    workspaceId: LAB_WORKSPACE_ID,
-    projectId: LAB_PROJECT_ID,
-  });
-  const desktop = BUILTIN_DEVICE_TEMPLATES[0];
-  const laptop = BUILTIN_DEVICE_TEMPLATES[1];
-  const mobile = BUILTIN_DEVICE_TEMPLATES[2];
-  if (desktop) {
-    const d = mgr.registerDevice({
-      configurationVersion: 1,
-      displayName: 'Device Alpha',
-      description: desktop.description,
-      profile: desktop.profile,
-      initialTransportMode: 'enabled',
-      maxQueuedOperations: desktop.maxQueuedOperations,
-      autoSyncEnabled: true,
-    });
-    mgr.start(d.identity.deviceId);
-  }
-  if (laptop) {
-    const d = mgr.registerDevice({
-      configurationVersion: 1,
-      displayName: 'Device Beta',
-      description: laptop.description,
-      profile: laptop.profile,
-      initialTransportMode: 'enabled',
-      maxQueuedOperations: laptop.maxQueuedOperations,
-      autoSyncEnabled: true,
-    });
-    mgr.start(d.identity.deviceId);
-  }
-  if (mobile) {
-    const d = mgr.registerDevice({
-      configurationVersion: 1,
-      displayName: 'Device Gamma',
-      description: mobile.description,
-      profile: mobile.profile,
-      initialTransportMode: 'isolated',
-      maxQueuedOperations: mobile.maxQueuedOperations,
-      autoSyncEnabled: true,
-    });
-    mgr.start(d.identity.deviceId);
-  }
-  return mgr;
+function isRunning(d: Device): boolean {
+  return d.dimensions.runtime === 'running';
 }
 
-function runtimeTone(state: string): 'success' | 'warning' | 'danger' | 'info' | 'neutral' {
-  if (state === 'running' || state === 'ready') return 'success';
-  if (state === 'paused' || state === 'recovering') return 'warning';
-  if (state === 'failed' || state === 'retired') return 'danger';
+function isOpen(d: Device): boolean {
+  return isRunning(d) || d.dimensions.runtime === 'paused';
+}
+
+function storageTone(status: Observation['status']): 'success' | 'warning' | 'danger' | 'neutral' {
+  if (status === 'ready') return 'success';
+  if (status === 'initializing' || status === 'locked') return 'warning';
+  if (status === 'failed' || status === 'unavailable') return 'danger';
   return 'neutral';
 }
 
+type Registry = ReturnType<typeof useDeviceRegistry>;
+
 export default function DeviceStudioPage() {
-  const managerRef = useRef<VirtualDeviceRuntimeManager>(createInitialManager());
-  const [devices, setDevices] = useState<readonly ManagedDeviceRecord[]>(() =>
-    managerRef.current.listDevices(),
+  const registry = useDeviceRegistry();
+  const { query, accountId, projectId } = registry;
+  if (query.isError) {
+    return (
+      <PageLayout variant="wide">
+        <Card className="space-y-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-5">
+          <Alert tone="danger" title="Devices unavailable" description={query.error.message} />
+          <Button size="sm" variant="outline" onClick={() => void query.refetch()}>
+            Retry
+          </Button>
+        </Card>
+      </PageLayout>
+    );
+  }
+  if (!query.data || !accountId) {
+    return (
+      <PageLayout variant="wide">
+        <div className="space-y-4">
+          <Skeleton className="h-14 w-full rounded-[var(--radius-card)]" />
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <Skeleton key={i} className="h-20 w-full rounded-[var(--radius-card)]" />
+            ))}
+          </div>
+          <Skeleton className="h-64 w-full rounded-[var(--radius-card)]" />
+        </div>
+      </PageLayout>
+    );
+  }
+  return (
+    <Console
+      key={accountId + projectId}
+      registry={registry}
+      data={query.data}
+      accountId={accountId}
+    />
   );
-  const [events, setEvents] = useState(() => managerRef.current.listEvents(30));
-  const [serverRecords, setServerRecords] = useState(0);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [newName, setNewName] = useState('');
-  const [newProfile, setNewProfile] = useState<DeviceProfile>('desktop');
-  const [selectedId, setSelectedId] = useState<string | null>(
-    () => managerRef.current.listDevices()[0]?.identity.deviceId ?? null,
+}
+
+function Console({
+  registry,
+  data,
+  accountId,
+}: {
+  registry: Registry;
+  data: NonNullable<Registry['query']['data']>;
+  accountId: string;
+}) {
+  const { manager, devices } = data;
+  const { can, cloud, workspaceId, projectId } = registry;
+  const [tab, setTab] = useState('devices');
+  const [inspectorTab, setInspectorTab] = useState('overview');
+  const [form, setForm] = useState<{ initial: DeviceConfigurationV1; id?: string } | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selected = searchParams.get('device') ?? '';
+  const inspect = useCallback(
+    (id: string) => {
+      setSearchParams((old) => {
+        const next = new URLSearchParams(old);
+        if (id) next.set('device', id);
+        else next.delete('device');
+        return next;
+      });
+    },
+    [setSearchParams],
   );
-
-  const refresh = () => {
-    setDevices([...managerRef.current.listDevices()]);
-    setEvents([...managerRef.current.listEvents(30)]);
-  };
-
-  const runAction = (fn: () => void) => {
+  const [search, find] = useState('');
+  const [filters, filter] = useState(BLANK_FILTERS);
+  const [sort, order] = useState('Name');
+  const [error, fail] = useState('');
+  const [count, show] = useState(8);
+  const pref = 'synclab.devices.view.' + accountId;
+  const [view, setView] = useState<'grid' | 'list'>(() => {
     try {
-      setActionError(null);
-      fn();
-      refresh();
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Device action failed.');
-      refresh();
+      return localStorage.getItem(pref) === 'list' ? 'list' : 'grid';
+    } catch {
+      return 'grid';
     }
-  };
+  });
+  const [db, observe] = useState<Record<string, Observation>>({});
+  const update = useCallback(
+    (id: string, state: Observation) => observe((old) => ({ ...old, [id]: state })),
+    [],
+  );
 
-  const handleAddRecord = (dev: ManagedDeviceRecord) => {
-    runAction(() => {
-      managerRef.current.recordObservedMetrics(dev.identity.deviceId, dev.executionGeneration, {
-        localRecordCount: dev.localRecordCount + 1,
-        pendingOperationCount: dev.pendingOperationCount + 1,
-        unknownOutcomeCount: dev.unknownOutcomeCount,
-        unresolvedConflictCount: dev.unresolvedConflictCount,
-        durableCheckpoint: dev.durableCheckpoint,
-      });
-    });
-  };
+  const storage = (d: Device): Observation =>
+    isOpen(d) ? (db[d.identity.deviceId] ?? { status: 'initializing' }) : { status: 'unopened' };
 
-  const handleSync = (dev: ManagedDeviceRecord) => {
-    runAction(() => {
-      if (dev.transportGate.getMode() === 'isolated') {
-        throw new Error(
-          `Cannot sync "${dev.config.displayName}": transport is intentionally isolated (DEV-020).`,
-        );
-      }
-      if (dev.dimensions.runtime !== 'running') {
-        throw new Error(
-          `Cannot sync "${dev.config.displayName}": runtime is "${dev.dimensions.runtime}".`,
-        );
-      }
-      const nextServer = serverRecords + dev.pendingOperationCount;
-      setServerRecords(nextServer);
-      managerRef.current.recordObservedMetrics(dev.identity.deviceId, dev.executionGeneration, {
-        localRecordCount: Math.max(dev.localRecordCount, nextServer),
-        pendingOperationCount: 0,
-        unknownOutcomeCount: 0,
-        unresolvedConflictCount: dev.unresolvedConflictCount,
-        durableCheckpoint: String(nextServer),
-      });
-    });
-  };
+  const active = devices.find((d) => d.identity.deviceId === selected);
+  const policy = manager.getPolicy();
+  const maxDevices = policy.maxRegisteredDevices;
+  const remaining = Math.max(0, maxDevices - devices.length);
+  const quotaPct =
+    maxDevices > 0 ? Math.min(100, Math.round((devices.length / maxDevices) * 100)) : 0;
+  const labPending = (d: Device) =>
+    data.labs.get(d.identity.deviceId)?.qEngine.getSnapshot().countsByStatus.pending ?? 0;
+  const lastSync = (d: Device) => data.labs.get(d.identity.deviceId)?.lastSync;
+  const pending = devices.reduce((total, d) => total + labPending(d), 0);
+  const runningCount = devices.filter(isRunning).length;
+  const isolatedCount = devices.filter((d) => d.dimensions.transport === 'isolated').length;
+  const activeFilterCount = Object.values(filters).filter((v) => v !== 'all').length;
 
-  const handleCreate = () => {
-    runAction(() => {
-      const created = managerRef.current.registerDevice({
-        configurationVersion: 1,
-        displayName: newName.trim() || `Replica ${devices.length + 1}`,
-        description: 'Created from Device Studio laboratory.',
-        profile: newProfile,
-        initialTransportMode: 'enabled',
-        maxQueuedOperations: 500,
-        autoSyncEnabled: true,
-      });
-      setNewName('');
-      setSelectedId(created.identity.deviceId);
-    });
-  };
+  const matches = devices
+    .filter(
+      (d) =>
+        [d.config.displayName, d.identity.deviceId, d.identity.replicaId, d.config.profile]
+          .join(' ')
+          .toLowerCase()
+          .includes(search.trim().toLowerCase()) &&
+        Object.entries({
+          Runtime: d.dimensions.runtime,
+          Profile: d.config.profile,
+          Transport: d.dimensions.transport,
+          Storage: storage(d).status,
+        }).every(
+          ([k, v]) =>
+            filters[k as keyof typeof BLANK_FILTERS] === 'all' ||
+            filters[k as keyof typeof BLANK_FILTERS] === v,
+        ),
+    )
+    .sort((a, b) =>
+      sort === 'Registered'
+        ? Date.parse(b.createdAt) - Date.parse(a.createdAt)
+        : sort === 'Last sync'
+          ? (lastSync(b) ?? '').localeCompare(lastSync(a) ?? '')
+          : sort === 'Pending'
+            ? labPending(b) - labPending(a)
+            : a.config.displayName.localeCompare(b.config.displayName),
+    );
 
-  const registered = devices.filter((d) => d.dimensions.registration === 'registered');
-  const activeCount = managerRef.current.getActiveRuntimeCount();
-  const isolatedCount = registered.filter((d) => d.dimensions.transport === 'isolated').length;
-  const totalPending = registered.reduce((acc, d) => acc + d.pendingOperationCount, 0);
-  const selected = devices.find((d) => d.identity.deviceId === selectedId) ?? registered[0] ?? null;
+  function run(fn: () => void) {
+    try {
+      fail('');
+      fn();
+    } catch (e) {
+      fail(e instanceof Error ? e.message : 'Action failed.');
+    } finally {
+      registry.refresh();
+    }
+  }
+
+  function renderActions(d: Device, compact = false) {
+    const id = d.identity.deviceId;
+    const isActive = isRunning(d);
+    const label = isActive ? 'Pause' : d.dimensions.runtime === 'paused' ? 'Resume' : 'Start';
+    const toggle = () => run(() => (isActive ? manager.pause(id) : manager.start(id)));
+    const isolated = d.dimensions.transport === 'isolated';
+    const allowed = can(isActive ? 'device:pause' : 'device:start');
+
+    return (
+      <div className="flex flex-nowrap items-center justify-between gap-1.5">
+        {!compact ? (
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-8 rounded-full px-3 text-xs whitespace-nowrap"
+              onClick={() => {
+                setInspectorTab('overview');
+                inspect(id);
+              }}
+            >
+              Inspect
+            </Button>
+            {allowed ? (
+              <Button
+                variant={isActive ? 'outline' : 'secondary'}
+                size="sm"
+                className="h-8 rounded-full px-3 text-xs whitespace-nowrap"
+                onClick={toggle}
+              >
+                {label}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="icon"
+              size="compact"
+              aria-label={'Actions for ' + d.config.displayName}
+              className="size-8 min-h-0 shrink-0 rounded-full border border-[var(--border)] p-0 text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+            >
+              <Icon name="more" size={14} />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-[13.5rem]">
+            <DropdownMenuLabel>Runtime</DropdownMenuLabel>
+            <DropdownMenuItem
+              onSelect={() => {
+                setInspectorTab('overview');
+                inspect(id);
+              }}
+            >
+              <Icon name="device" size={14} />
+              Inspect device &amp; queue
+            </DropdownMenuItem>
+            {compact && allowed ? (
+              <DropdownMenuItem onSelect={toggle}>
+                <Icon name={isActive ? 'pause' : 'play'} size={14} />
+                {label}
+              </DropdownMenuItem>
+            ) : null}
+            {isOpen(d) && can('device:stop') ? (
+              <DropdownMenuItem
+                onSelect={() =>
+                  run(() => {
+                    manager.stop(id);
+                    update(id, { status: 'unopened' });
+                  })
+                }
+              >
+                <Icon name="close" size={14} />
+                Stop
+              </DropdownMenuItem>
+            ) : null}
+            {isOpen(d) && can('device:restart') ? (
+              <DropdownMenuItem
+                onSelect={() =>
+                  run(() => {
+                    manager.restart(id);
+                    void registry.persist().catch(() => fail(data.store.error));
+                  })
+                }
+              >
+                <Icon name="refresh" size={14} />
+                Restart
+              </DropdownMenuItem>
+            ) : null}
+
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Connectivity</DropdownMenuLabel>
+            {can('device:isolate') ? (
+              <DropdownMenuItem
+                onSelect={() =>
+                  run(() => (isolated ? manager.enableTransport(id) : manager.isolateTransport(id)))
+                }
+              >
+                <Icon name={isolated ? 'network' : 'warning'} size={14} />
+                {isolated ? 'Restore transport' : 'Isolate transport'}
+              </DropdownMenuItem>
+            ) : null}
+
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Management</DropdownMenuLabel>
+            {can('device:update') ? (
+              <DropdownMenuItem onSelect={() => setForm({ initial: d.config, id })}>
+                <Icon name="edit" size={14} />
+                Edit device
+              </DropdownMenuItem>
+            ) : null}
+            {can('device:clone') && can('device:create') ? (
+              <DropdownMenuItem
+                disabled={!remaining}
+                onSelect={() =>
+                  setForm({
+                    initial: {
+                      ...d.config,
+                      displayName: d.config.displayName.slice(0, 72) + ' (Clone)',
+                    },
+                  })
+                }
+              >
+                <Icon name="copy" size={14} />
+                Duplicate configuration
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    );
+  }
+
+  const renderStatus = (d: Device) => (
+    <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium capitalize whitespace-nowrap text-[var(--foreground)]">
+      <span
+        aria-hidden="true"
+        className={cn(
+          'size-2 shrink-0 rounded-full',
+          isRunning(d)
+            ? 'bg-[var(--success)]'
+            : d.dimensions.runtime === 'paused'
+              ? 'bg-[var(--warning)]'
+              : 'bg-[var(--foreground-muted)]',
+        )}
+      />
+      {d.dimensions.runtime}
+    </span>
+  );
+
+  if (selected) {
+    return (
+      <PageLayout variant="wide">
+        <h1 className="sr-only">
+          {active ? `${active.config.displayName} — Device details` : 'Device not found'}
+        </h1>
+
+        {devices.filter(isOpen).map((d) => (
+          <ReplicaStorage
+            key={d.identity.deviceId + d.executionGeneration}
+            accountId={accountId}
+            workspaceId={workspaceId}
+            projectId={projectId}
+            deviceId={d.identity.deviceId}
+            isGuest={accountId === 'guest-local'}
+            onChange={update}
+          />
+        ))}
+
+        {active ? (
+          <DeviceDetailView
+            registry={registry}
+            device={active}
+            storage={storage(active)}
+            activeTab={inspectorTab}
+            onTabChange={setInspectorTab}
+            error={error}
+            remaining={remaining}
+            onBack={() => inspect('')}
+            onToggleRuntime={() =>
+              run(() => (isRunning(active) ? manager.pause(selected) : manager.start(selected)))
+            }
+            onStop={() =>
+              run(() => {
+                manager.stop(selected);
+                update(selected, { status: 'unopened' });
+              })
+            }
+            onRestart={() =>
+              run(() => {
+                manager.restart(selected);
+                void registry.persist().catch(() => fail(data.store.error));
+              })
+            }
+            onToggleTransport={() =>
+              run(() =>
+                active.dimensions.transport === 'isolated'
+                  ? manager.enableTransport(selected)
+                  : manager.isolateTransport(selected),
+              )
+            }
+            onEdit={() => setForm({ initial: active.config, id: selected })}
+            onDuplicate={() =>
+              setForm({
+                initial: {
+                  ...active.config,
+                  displayName: active.config.displayName.slice(0, 72) + ' (Clone)',
+                },
+              })
+            }
+          />
+        ) : (
+          <Card className="space-y-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-5">
+            <Alert
+              tone="warning"
+              title="Device not found"
+              description="This device is no longer in the active registry."
+            />
+            <Button size="sm" variant="outline" onClick={() => inspect('')}>
+              Back to devices
+            </Button>
+          </Card>
+        )}
+
+        {form ? (
+          <DeviceForm
+            initial={form.initial}
+            id={form.id}
+            remaining={remaining}
+            save={registry.save}
+            close={() => {
+              setForm(null);
+              setTab('devices');
+            }}
+          />
+        ) : null}
+      </PageLayout>
+    );
+  }
 
   return (
     <PageLayout variant="wide">
-      <PageHeader
-        title="Device Studio"
-        description="Manage independent virtual replicas with isolated lifecycles, transport gates, snapshot-based cloning, templates, and resource admission limits."
-        status={
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="warning">Isolated device laboratory</Badge>
-            <Badge tone="info">
-              {activeCount}/{DEFAULT_DEVICE_RESOURCE_POLICY.maxActiveRuntimes} active runtimes
+      <h1 className="sr-only">Device Studio</h1>
+
+      {devices.filter(isOpen).map((d) => (
+        <ReplicaStorage
+          key={d.identity.deviceId + d.executionGeneration}
+          accountId={accountId}
+          workspaceId={workspaceId}
+          projectId={projectId}
+          deviceId={d.identity.deviceId}
+          isGuest={accountId === 'guest-local'}
+          onChange={update}
+        />
+      ))}
+
+      {/* Compact unified device management toolbar */}
+      <Card className="flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3 sm:p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <Badge
+              tone={cloud ? 'info' : 'neutral'}
+              size="compact"
+              dot
+              className="shrink-0 whitespace-nowrap"
+            >
+              {cloud ? 'Project registry' : 'Local lab'}
             </Badge>
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant="icon"
+                  size="compact"
+                  aria-label="Runtime scope details"
+                  className="size-6 min-h-0 shrink-0 rounded-full p-0 text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+                >
+                  <Icon name="info" size={13} />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-80 space-y-2 p-3.5 text-xs">
+                <p className="font-semibold text-[var(--foreground)]">
+                  Virtual device runtime scope
+                </p>
+                <p className="leading-relaxed text-[var(--foreground-muted)]">
+                  Profiles represent logical SyncLab replicas, not OS emulators.{' '}
+                  {cloud
+                    ? 'Registrations persist in PostgreSQL.'
+                    : 'Registrations stay isolated in this browser.'}{' '}
+                  Runtime state is independent of simulated transport isolation. OPFS SQLite opens
+                  when a device starts if supported by the browser.
+                </p>
+              </PopoverContent>
+            </Popover>
           </div>
-        }
-      />
 
-      <Alert
-        tone="info"
-        title="Runtime scope & honest guarantees (DEV-010, DEV-030, DEV-031)"
-        description="Device profiles model independent SyncLab replica identities — not OS emulation. Runtime lifecycle (running/paused/stopped), storage readiness, and transport isolation are tracked separately. Laboratory mutations remain isolated from production datasets."
-      />
-
-      {actionError ? (
-        <Alert tone="danger" title="Action blocked" description={actionError} />
-      ) : null}
-
-      <div className="grid gap-3 md:grid-cols-5">
-        <ContentPanel>
-          <PanelBody className="space-y-1">
-            <span className="text-xs text-[var(--foreground-muted)]">Registered</span>
-            <p className="font-mono text-lg font-semibold text-[var(--foreground)]">
-              {registered.length}/{DEFAULT_DEVICE_RESOURCE_POLICY.maxRegisteredDevices}
-            </p>
-          </PanelBody>
-        </ContentPanel>
-        <ContentPanel>
-          <PanelBody className="space-y-1">
-            <span className="text-xs text-[var(--foreground-muted)]">Active runtimes</span>
-            <p className="font-mono text-lg font-semibold text-[var(--foreground)]">
-              {activeCount}/{DEFAULT_DEVICE_RESOURCE_POLICY.maxActiveRuntimes}
-            </p>
-          </PanelBody>
-        </ContentPanel>
-        <ContentPanel>
-          <PanelBody className="space-y-1">
-            <span className="text-xs text-[var(--foreground-muted)]">Isolated</span>
-            <p className="font-mono text-lg font-semibold text-[var(--foreground)]">
-              {isolatedCount}
-            </p>
-          </PanelBody>
-        </ContentPanel>
-        <ContentPanel>
-          <PanelBody className="space-y-1">
-            <span className="text-xs text-[var(--foreground-muted)]">Pending ops</span>
-            <p className="font-mono text-lg font-semibold text-[var(--foreground)]">
-              {totalPending}
-            </p>
-          </PanelBody>
-        </ContentPanel>
-        <ContentPanel>
-          <PanelBody className="space-y-1">
-            <span className="text-xs text-[var(--foreground-muted)]">Lab server records</span>
-            <p className="font-mono text-lg font-semibold text-[var(--foreground)]">
-              {serverRecords}
-            </p>
-          </PanelBody>
-        </ContentPanel>
-      </div>
-
-      <Tabs defaultValue="devices">
-        <TabsList>
-          <TabsTrigger value="devices">Devices</TabsTrigger>
-          <TabsTrigger value="templates">Templates</TabsTrigger>
-          <TabsTrigger value="activity">Activity</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="devices" className="space-y-4">
-          <ContentPanel>
-            <PanelHeader>
-              <span className="text-xs font-medium text-[var(--foreground)]">
-                Register new virtual device (quota enforced)
-              </span>
-            </PanelHeader>
-            <PanelBody className="flex flex-wrap items-end gap-3">
-              <div className="w-56">
-                <FormField>
-                  <FieldLabel htmlFor="new-device-name">Device name</FieldLabel>
-                  <Input
-                    id="new-device-name"
-                    placeholder="e.g., QA Tablet"
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                  />
-                </FormField>
-              </div>
-              <div className="w-48">
-                <FormField>
-                  <FieldLabel htmlFor="new-device-profile">Device profile</FieldLabel>
-                  <Select
-                    id="new-device-profile"
-                    value={newProfile}
-                    onValueChange={(v) => setNewProfile(v as DeviceProfile)}
-                    options={PROFILE_OPTIONS}
-                  />
-                </FormField>
-              </div>
-              <Button size="sm" onClick={handleCreate}>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {can('device:create') ? (
+              <Button
+                size="sm"
+                disabled={!remaining}
+                className="h-9 rounded-full px-3.5 text-xs whitespace-nowrap"
+                onClick={() => setForm({ initial: defaults })}
+              >
+                <Icon name="add" size={14} />
                 Register device
               </Button>
-            </PanelBody>
-          </ContentPanel>
-
-          <div className="grid gap-3 md:grid-cols-3">
-            {registered.map((dev) => {
-              const id = dev.identity.deviceId;
-              const isIsolated = dev.dimensions.transport === 'isolated';
-              const isRunning = dev.dimensions.runtime === 'running';
-              return (
-                <ContentPanel key={id}>
-                  <PanelHeader className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      className="text-left text-xs font-medium text-[var(--foreground)] hover:underline"
-                      onClick={() => setSelectedId(id)}
-                    >
-                      {dev.config.displayName}
-                    </button>
-                    <Badge tone={runtimeTone(dev.dimensions.runtime)}>
-                      {dev.dimensions.runtime}
-                    </Badge>
-                  </PanelHeader>
-                  <PanelBody className="space-y-3">
-                    <div className="flex flex-wrap gap-1.5">
-                      <Badge tone="neutral">{dev.config.profile}</Badge>
-                      <Badge tone={isIsolated ? 'warning' : 'info'}>
-                        transport: {dev.dimensions.transport}
-                      </Badge>
-                    </div>
-                    <KeyValueList
-                      items={[
-                        { label: 'Replica ID', value: dev.identity.replicaId, mono: true },
-                        { label: 'Generation', value: String(dev.executionGeneration), mono: true },
-                        { label: 'Local records', value: String(dev.localRecordCount), mono: true },
-                        { label: 'Outbox', value: String(dev.pendingOperationCount), mono: true },
-                        { label: 'Checkpoint', value: dev.durableCheckpoint, mono: true },
-                      ]}
-                    />
-                    <div className="flex flex-wrap gap-1.5">
-                      {isRunning ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => runAction(() => managerRef.current.pause(id))}
-                        >
-                          Pause
-                        </Button>
-                      ) : (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => runAction(() => managerRef.current.start(id))}
-                        >
-                          Start
-                        </Button>
-                      )}
-                      {dev.dimensions.runtime !== 'stopped' ? (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => runAction(() => managerRef.current.stop(id))}
-                        >
-                          Stop
-                        </Button>
-                      ) : null}
-                      {isIsolated ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => runAction(() => managerRef.current.enableTransport(id))}
-                        >
-                          Enable transport
-                        </Button>
-                      ) : (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => runAction(() => managerRef.current.isolateTransport(id))}
-                        >
-                          Isolate
-                        </Button>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() =>
-                          runAction(() =>
-                            managerRef.current.cloneDevice(id, 'authoritative-snapshot'),
-                          )
-                        }
-                      >
-                        Clone
-                      </Button>
-                      <Button size="sm" onClick={() => handleAddRecord(dev)}>
-                        Add record
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => handleSync(dev)}>
-                        Sync now
-                      </Button>
-                    </div>
-                  </PanelBody>
-                </ContentPanel>
-              );
-            })}
+            ) : null}
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="icon"
+                  size="sm"
+                  aria-label="Registry actions"
+                  className="size-9 min-h-0 shrink-0 rounded-full border border-[var(--border)] p-0 text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+                >
+                  <Icon name="more" size={15} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-[11rem]">
+                <DropdownMenuItem onSelect={() => void registry.query.refetch()}>
+                  <Icon name="refresh" size={14} />
+                  Refresh registry
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setTab('activity')}>
+                  <Icon name="clock" size={14} />
+                  View activity
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
+        </div>
 
-          {selected ? (
-            <ContentPanel>
-              <PanelHeader>
-                <span className="text-xs font-medium text-[var(--foreground)]">
-                  Inspector: {selected.config.displayName} ({selected.identity.replicaId})
-                </span>
-              </PanelHeader>
-              <PanelBody>
-                <KeyValueList
-                  items={[
-                    { label: 'Device ID', value: selected.identity.deviceId, mono: true },
-                    { label: 'Incarnation ID', value: selected.identity.incarnationId, mono: true },
-                    { label: 'Registration', value: selected.dimensions.registration, mono: true },
-                    { label: 'Runtime', value: selected.dimensions.runtime, mono: true },
-                    { label: 'Storage', value: selected.dimensions.storage, mono: true },
-                    { label: 'Transport', value: selected.dimensions.transport, mono: true },
-                    { label: 'Reachability', value: selected.dimensions.reachability, mono: true },
-                    {
-                      label: 'Synchronization',
-                      value: selected.dimensions.synchronization,
-                      mono: true,
-                    },
-                    { label: 'Consistency', value: selected.dimensions.consistency, mono: true },
-                  ]}
+        {tab === 'devices' ? (
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-nowrap sm:items-center">
+            <div className="min-w-0 flex-1">
+              <Input
+                aria-label="Search devices"
+                placeholder="Search devices, profiles, or IDs…"
+                value={search}
+                onChange={(e) => find(e.target.value)}
+                className="h-9"
+              />
+            </div>
+
+            <div className="flex w-full shrink-0 flex-nowrap items-center gap-2 sm:w-auto">
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-9 shrink-0 rounded-full px-3 text-xs whitespace-nowrap"
+                  >
+                    Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent
+                  align="end"
+                  className="grid max-h-[75dvh] w-64 gap-3 overflow-auto p-3.5"
+                >
+                  {Object.entries(FILTER_FIELDS).map(([name, values]) => (
+                    <label className="grid gap-1 text-xs font-medium" key={name}>
+                      {name}
+                      <Select
+                        aria-label={name}
+                        options={['all', ...values].map((value) => ({
+                          value,
+                          label: value[0]?.toUpperCase() + value.slice(1),
+                        }))}
+                        value={filters[name as keyof typeof BLANK_FILTERS]}
+                        onValueChange={(v) => filter({ ...filters, [name]: v })}
+                      />
+                    </label>
+                  ))}
+                  {activeFilterCount > 0 ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="justify-center text-xs"
+                      onClick={() => filter(BLANK_FILTERS)}
+                    >
+                      Clear filters
+                    </Button>
+                  ) : null}
+                </PopoverContent>
+              </Popover>
+
+              <div className="min-w-0 flex-1 sm:w-36 sm:flex-none">
+                <Select
+                  aria-label="Sort devices"
+                  options={['Name', 'Registered', 'Pending', 'Last sync'].map((value) => ({
+                    value,
+                    label: value,
+                  }))}
+                  value={sort}
+                  onValueChange={order}
                 />
-              </PanelBody>
-            </ContentPanel>
+              </div>
+
+              <SegmentedControl
+                aria-label="Device view"
+                value={view}
+                onValueChange={(v) => {
+                  setView(v);
+                  try {
+                    localStorage.setItem(pref, v);
+                  } catch {
+                    fail('View preference could not be saved.');
+                  }
+                }}
+                options={[
+                  { value: 'grid', label: 'Grid', icon: 'apps' },
+                  { value: 'list', label: 'List', icon: 'list' },
+                ]}
+                className="h-9 shrink-0 [&>button]:px-2.5"
+              />
+            </div>
+          </div>
+        ) : null}
+      </Card>
+
+      {error ? <Alert tone="danger" title="Action blocked" description={error} /> : null}
+      {!remaining ? (
+        <Alert
+          tone="warning"
+          title="Device quota reached"
+          description="No more registrations available for this project."
+        />
+      ) : null}
+
+      {/* 5 clean runtime metric cards */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <Card className="col-span-2 flex flex-col gap-1.5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:col-span-1">
+          <div className="flex items-center justify-between gap-1 text-xs text-[var(--foreground-muted)]">
+            <span className="truncate">Registered</span>
+            <Icon name="device" size={14} className="shrink-0" />
+          </div>
+          <span className="font-mono text-2xl font-bold tracking-tight text-[var(--foreground)] tabular-nums">
+            {devices.length}
+            <span className="text-sm font-normal text-[var(--foreground-muted)]">
+              /{maxDevices}
+            </span>
+          </span>
+          <Progress value={quotaPct} max={100} label="Registered device quota" />
+        </Card>
+
+        <Card className="flex flex-col gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="flex items-center justify-between gap-1 text-xs text-[var(--foreground-muted)]">
+            <span className="truncate">Running</span>
+            <Icon name="play" size={14} className="shrink-0" />
+          </div>
+          <span
+            className={cn(
+              'font-mono text-2xl font-bold tracking-tight tabular-nums',
+              runningCount > 0 ? 'text-[var(--success-foreground)]' : 'text-[var(--foreground)]',
+            )}
+          >
+            {runningCount}
+          </span>
+        </Card>
+
+        <Card className="flex flex-col gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="flex items-center justify-between gap-1 text-xs text-[var(--foreground-muted)]">
+            <span className="truncate">Isolated</span>
+            <Icon name="warning" size={14} className="shrink-0" />
+          </div>
+          <span
+            className={cn(
+              'font-mono text-2xl font-bold tracking-tight tabular-nums',
+              isolatedCount > 0 ? 'text-[var(--warning-foreground)]' : 'text-[var(--foreground)]',
+            )}
+          >
+            {isolatedCount}
+          </span>
+        </Card>
+
+        <Card className="flex flex-col gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="flex items-center justify-between gap-1 text-xs text-[var(--foreground-muted)]">
+            <span className="truncate">Lab pending</span>
+            <Icon name="queue" size={14} className="shrink-0" />
+          </div>
+          <span className="font-mono text-2xl font-bold tracking-tight text-[var(--foreground)] tabular-nums">
+            {pending}
+          </span>
+        </Card>
+
+        <Card className="flex flex-col gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="flex items-center justify-between gap-1 text-xs text-[var(--foreground-muted)]">
+            <span className="truncate">Lab records</span>
+            <Icon name="database" size={14} className="shrink-0" />
+          </div>
+          <span className="font-mono text-2xl font-bold tracking-tight text-[var(--foreground)] tabular-nums">
+            {data.ledger.revisions.size}
+          </span>
+        </Card>
+      </div>
+
+      <Tabs value={tab} onValueChange={setTab}>
+        <div className="scrollbar-none overflow-x-auto pb-1">
+          <TabsList className="inline-flex flex-nowrap">
+            {['Devices', 'Templates', 'Activity'].map((t) => (
+              <TabsTrigger value={t.toLowerCase()} key={t} className="whitespace-nowrap">
+                {t}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
+
+        <TabsContent value="devices" className="min-w-0 space-y-3">
+          {!matches.length ? (
+            <Card className="flex flex-col items-center justify-center gap-2 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] px-5 py-10 text-center">
+              <SystemStateIllustration
+                kind={devices.length ? 'no-search-results' : 'empty-devices'}
+                size="sm"
+              />
+              <h2 className="text-sm font-semibold text-[var(--foreground)]">
+                {devices.length ? 'No matching devices.' : 'No registered devices.'}
+              </h2>
+              <p className="max-w-sm text-xs text-[var(--foreground-muted)]">
+                {devices.length
+                  ? 'Try adjusting your search query or clearing active filters.'
+                  : 'Register a virtual replica to experiment with offline queues, transport isolation, and synchronization.'}
+              </p>
+              {devices.length ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    find('');
+                    filter(BLANK_FILTERS);
+                  }}
+                >
+                  Clear filters
+                </Button>
+              ) : null}
+            </Card>
+          ) : view === 'grid' ? (
+            <div className={GRID_CLASS}>
+              {matches.slice(0, count).map((d) => {
+                const st = storage(d);
+                return (
+                  <Card
+                    key={d.identity.deviceId}
+                    className="group relative flex min-w-0 flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 transition-colors hover:border-[var(--border-strong)]"
+                  >
+                    <div className="flex min-w-0 items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        className="min-w-0 flex-1 truncate text-left text-sm font-bold text-[var(--foreground)] after:absolute after:inset-0 focus-visible:outline-none"
+                        onClick={() => {
+                          setInspectorTab('overview');
+                          inspect(d.identity.deviceId);
+                        }}
+                      >
+                        {d.config.displayName}
+                      </button>
+                      {renderStatus(d)}
+                    </div>
+
+                    <div className="flex flex-col items-center justify-center rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)]/45 px-3 py-2.5">
+                      <DeviceArtwork profile={d.config.profile} className="h-24 w-full" />
+                      <span className="mt-1 text-[0.6875rem] font-medium capitalize text-[var(--foreground-muted)]">
+                        {d.config.profile}
+                      </span>
+                    </div>
+
+                    <dl className="grid grid-cols-2 gap-x-2 gap-y-1.5 text-xs">
+                      <dt className="text-[var(--foreground-muted)]">Transport</dt>
+                      <dd className="text-right font-medium capitalize">
+                        <Badge
+                          tone={d.dimensions.transport === 'isolated' ? 'warning' : 'neutral'}
+                          size="compact"
+                          className="shrink-0 whitespace-nowrap"
+                        >
+                          {d.dimensions.transport}
+                        </Badge>
+                      </dd>
+                      <dt className="text-[var(--foreground-muted)]">Storage</dt>
+                      <dd className="text-right">
+                        <Badge
+                          tone={storageTone(st.status)}
+                          size="compact"
+                          className="shrink-0 whitespace-nowrap"
+                        >
+                          {st.status}
+                        </Badge>
+                      </dd>
+                      <dt className="text-[var(--foreground-muted)]">Lab pending</dt>
+                      <dd className="text-right font-mono font-semibold text-[var(--foreground)] tabular-nums">
+                        {labPending(d)}
+                      </dd>
+                      <dt className="text-[var(--foreground-muted)]">Last sync</dt>
+                      <dd className="truncate text-right font-mono text-[0.6875rem] text-[var(--foreground-secondary)] tabular-nums">
+                        {lastSync(d) ? new Date(lastSync(d) ?? '').toLocaleTimeString() : '—'}
+                      </dd>
+                    </dl>
+
+                    <div className="relative z-10 mt-auto border-t border-[var(--border)] pt-3">
+                      {renderActions(d)}
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          ) : (
+            <ExpandableTable
+              title={`Registered devices (${matches.length})`}
+              description="Compare runtime, transport, storage readiness, and queued operations across replicas."
+            >
+              <Table className="min-w-[46rem]">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="whitespace-nowrap">Device</TableHead>
+                    <TableHead className="whitespace-nowrap">Profile</TableHead>
+                    <TableHead className="whitespace-nowrap">Runtime</TableHead>
+                    <TableHead className="whitespace-nowrap">Transport</TableHead>
+                    <TableHead className="whitespace-nowrap">Storage</TableHead>
+                    <TableHead className="whitespace-nowrap">Lab pending</TableHead>
+                    <TableHead className="whitespace-nowrap">Last sync</TableHead>
+                    <TableHead className="whitespace-nowrap text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {matches.slice(0, count).map((d) => {
+                    const st = storage(d);
+                    return (
+                      <TableRow key={d.identity.deviceId}>
+                        <TableCell className="whitespace-nowrap">
+                          <button
+                            type="button"
+                            className="flex max-w-[14rem] items-center gap-2.5 text-left font-medium text-[var(--foreground)] hover:underline"
+                            onClick={() => {
+                              setInspectorTab('overview');
+                              inspect(d.identity.deviceId);
+                            }}
+                          >
+                            <DeviceArtwork
+                              profile={d.config.profile}
+                              className="h-8 w-10 shrink-0"
+                            />
+                            <span className="truncate">{d.config.displayName}</span>
+                          </button>
+                        </TableCell>
+                        <TableCell className="text-xs capitalize whitespace-nowrap">
+                          {d.config.profile}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap">{renderStatus(d)}</TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          <Badge
+                            tone={d.dimensions.transport === 'isolated' ? 'warning' : 'neutral'}
+                            size="compact"
+                            className="shrink-0 whitespace-nowrap"
+                          >
+                            {d.dimensions.transport}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          <Badge
+                            tone={storageTone(st.status)}
+                            size="compact"
+                            className="shrink-0 whitespace-nowrap"
+                          >
+                            {st.status}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                          {labPending(d)}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                          {lastSync(d) ? new Date(lastSync(d) ?? '').toLocaleString() : '—'}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-right">
+                          <div className="inline-flex justify-end">{renderActions(d, true)}</div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </ExpandableTable>
+          )}
+
+          {matches.length > count ? (
+            <div className="flex justify-center pt-1">
+              <Button variant="outline" size="sm" onClick={() => show(count + 8)}>
+                Show more ({matches.length - count} remaining)
+              </Button>
+            </div>
           ) : null}
         </TabsContent>
 
-        <TabsContent value="templates" className="space-y-4">
-          <ContentPanel>
-            <PanelHeader>
-              <span className="text-xs font-medium text-[var(--foreground)]">
-                Validated Device Templates (DEV-033, DEV-034)
-              </span>
-            </PanelHeader>
-            <PanelBody>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Template</TableHead>
-                    <TableHead>Profile</TableHead>
-                    <TableHead>Initial Transport</TableHead>
-                    <TableHead>Max Queue</TableHead>
-                    <TableHead>Action</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {BUILTIN_DEVICE_TEMPLATES.map((tpl) => (
-                    <TableRow key={tpl.templateId}>
-                      <TableCell className="text-xs font-medium">{tpl.name}</TableCell>
-                      <TableCell className="font-mono text-xs">{tpl.profile}</TableCell>
-                      <TableCell>
-                        <Badge tone={tpl.initialTransportMode === 'isolated' ? 'warning' : 'info'}>
-                          {tpl.initialTransportMode}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">{tpl.maxQueuedOperations}</TableCell>
-                      <TableCell>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() =>
-                            runAction(() => managerRef.current.provisionFromTemplate(tpl, 1))
-                          }
-                        >
-                          Provision 1
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </PanelBody>
-          </ContentPanel>
+        <TabsContent value="templates">
+          <div className={GRID_CLASS}>
+            {BUILTIN_DEVICE_TEMPLATES.map((t) => (
+              <Card
+                key={t.templateId}
+                className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 text-sm"
+              >
+                <div className="flex items-center justify-center rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)]/45 px-3 py-3">
+                  <DeviceArtwork profile={t.profile} className="h-24 w-full" />
+                </div>
+                <div className="space-y-1">
+                  <strong className="text-sm font-bold text-[var(--foreground)]">{t.name}</strong>
+                  <p className="text-xs capitalize text-[var(--foreground-muted)]">
+                    {t.profile} · {t.initialTransportMode} · Queue limit {t.maxQueuedOperations}
+                  </p>
+                </div>
+                {can('device:create') ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!remaining}
+                    className="mt-auto w-full"
+                    onClick={() =>
+                      setForm({
+                        initial: {
+                          ...t,
+                          configurationVersion: 1,
+                          displayName: t.displayNamePattern,
+                        },
+                      })
+                    }
+                  >
+                    Use template
+                  </Button>
+                ) : null}
+              </Card>
+            ))}
+          </div>
         </TabsContent>
 
-        <TabsContent value="activity" className="space-y-4">
-          <ContentPanel>
-            <PanelHeader>
-              <span className="text-xs font-medium text-[var(--foreground)]">
-                Device Lifecycle Events (DEV-035)
-              </span>
-            </PanelHeader>
-            <PanelBody>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Event</TableHead>
-                    <TableHead>Gen</TableHead>
-                    <TableHead>Summary</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {events.map((ev) => (
-                    <TableRow key={ev.eventId}>
-                      <TableCell className="font-mono text-xs">{ev.eventType}</TableCell>
-                      <TableCell className="font-mono text-xs">{ev.executionGeneration}</TableCell>
-                      <TableCell className="text-xs text-[var(--foreground-muted)]">
-                        {ev.summary}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </PanelBody>
-          </ContentPanel>
+        <TabsContent value="activity">
+          <DeviceActivity registry={registry} />
         </TabsContent>
       </Tabs>
+
+      {form ? (
+        <DeviceForm
+          initial={form.initial}
+          id={form.id}
+          remaining={remaining}
+          save={registry.save}
+          close={() => {
+            setForm(null);
+            setTab('devices');
+          }}
+        />
+      ) : null}
     </PageLayout>
   );
 }

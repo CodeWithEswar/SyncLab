@@ -835,6 +835,7 @@ export default function WorkspacesPage() {
                 : 'All projects, memberships, invitations, and settings in this workspace will be permanently deleted. This cannot be undone.'
             }
             confirmLabel={pendingAction.kind === 'leave' ? 'Leave workspace' : 'Delete workspace'}
+            loadingText={pendingAction.kind === 'leave' ? 'Leaving…' : 'Deleting…'}
             destructive
             loading={actionBusy}
             preventCloseOnConfirm

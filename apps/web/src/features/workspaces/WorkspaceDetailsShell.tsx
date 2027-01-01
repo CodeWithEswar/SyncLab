@@ -22,6 +22,7 @@ import {
 } from '@synclab/ui';
 import { ROLE_DESCRIPTIONS, roleHasPermission, type WorkspaceRole } from '@synclab/permissions';
 import type { ShellOutletContext } from '../../layouts/application-shell/ApplicationShell';
+import { useWorkspaceRealtimeScope } from '../../lib/realtime/useRealtimeSync';
 import { PageLayout } from '../../layouts/page-layout/PageLayout';
 import { useAuth } from '../auth/providers/AuthProvider';
 import { SyncedWorkspaceAvatar } from './SyncedWorkspaceAvatar';
@@ -60,6 +61,7 @@ export function WorkspaceDetailsShell({
   const { copy } = useCopyToClipboard();
   const { config } = useOutletContext<ShellOutletContext>();
   const { identity, getAccessToken } = useAuth();
+  useWorkspaceRealtimeScope(config, workspace.id);
   const activeLinkRef = useRef<HTMLAnchorElement | null>(null);
 
   const [pendingAction, setPendingAction] = useState<'leave' | 'delete' | null>(null);
@@ -311,6 +313,7 @@ export function WorkspaceDetailsShell({
                 : 'All projects, memberships, invitations, and settings in this workspace will be permanently deleted. This cannot be undone.'
             }
             confirmLabel={pendingAction === 'leave' ? 'Leave workspace' : 'Delete workspace'}
+            loadingText={pendingAction === 'leave' ? 'Leaving…' : 'Deleting…'}
             destructive
             loading={actionBusy}
             preventCloseOnConfirm

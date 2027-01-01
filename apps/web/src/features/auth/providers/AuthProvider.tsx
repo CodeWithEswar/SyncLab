@@ -12,6 +12,7 @@ import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { sanitizeReturnPath } from '@synclab/permissions';
 import { isWebSupabaseConfigured, type WebConfig } from '../../../env';
 import { getSupabaseBrowserClient } from '../../../lib/supabase/client';
+import { crossTabBus } from '../../../lib/realtime/cross-tab-bus';
 import { usePreferencesStore } from '../../../stores/preferences-store';
 
 export type AuthStatus =
@@ -50,7 +51,25 @@ export interface AuthContextValue {
   readonly clearError: () => void;
 }
 
-const AuthContext = createContext<AuthContextValue | null>(null);
+// Preserve a single Context instance across Vite HMR module invalidations in dev
+// so `useAuth()` never loses the mounted `<AuthProvider>` wrapper.
+const AUTH_CONTEXT_KEY = Symbol.for('synclab.auth.context.v1');
+type GlobalWithAuthContext = typeof globalThis & {
+  [AUTH_CONTEXT_KEY]?: ReturnType<typeof createContext<AuthContextValue | null>>;
+};
+
+function resolveAuthContext() {
+  if (!import.meta.env.DEV) {
+    return createContext<AuthContextValue | null>(null);
+  }
+  const g = globalThis as GlobalWithAuthContext;
+  if (!g[AUTH_CONTEXT_KEY]) {
+    g[AUTH_CONTEXT_KEY] = createContext<AuthContextValue | null>(null);
+  }
+  return g[AUTH_CONTEXT_KEY];
+}
+
+const AuthContext = resolveAuthContext();
 const GUEST_STORAGE_KEY = 'synclab-guest-mode';
 const PENDING_RETURN_KEY = 'synclab-auth-return-to';
 
@@ -402,6 +421,17 @@ export function AuthProvider({
     } catch {
       // Proceed with local state cleanup even if network sign-out fails.
     } finally {
+      const signedOutUserId = prevUserIdRef.current;
+      if (signedOutUserId) {
+        crossTabBus.publish({
+          eventType: 'auth.session.changed',
+          scope: 'user',
+          entityType: 'session',
+          accountId: signedOutUserId,
+          userId: signedOutUserId,
+          executionScope: 'live',
+        });
+      }
       isolateOnIdentityChange(null);
       setIdentity(null);
       setGuestActive(false);

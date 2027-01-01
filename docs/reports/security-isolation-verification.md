@@ -1,0 +1,28 @@
+# Security & Tenant Isolation Verification
+
+## 1. Automated Security Gates
+
+| Gate                    | Status | Result                                                                                  |
+| :---------------------- | :----: | :-------------------------------------------------------------------------------------- |
+| `pnpm check:security`   | `PASS` | `622` src files, `67` SQL tables w/ RLS, `33` migrations, `159` dist assets, `0` errors |
+| Live Supabase RLS audit | `PASS` | `67/67` public base tables have `relrowsecurity = true`                                 |
+| Secret hygiene          | `PASS` | Zero secrets echoed, committed, or exposed to frontend; `.env` remains untracked        |
+
+## 2. Executed Authorization & Isolation Tests
+
+| Suite                                                                                                                                                                                                                                      |    Result    | Verified Boundary                                                                                                              |
+| :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------: | :----------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api/src/__tests__/auth-security.test.ts`                                                                                                                                                                                             |  `5/5 PASS`  | `503 AUTH_UNAVAILABLE`, rejects missing/forged/expired tokens (`401`), blocks mass-assignment & unsafe URLs                    |
+| `apps/api/src/__tests__/workspace-governance.test.ts`                                                                                                                                                                                      | `11/11 PASS` | Outsider `404` concealment, malformed cursor/projectId `400`, server-side `projectId` scoping, token exclusion from audit logs |
+| `apps/api/src/__tests__/collections.test.ts`                                                                                                                                                                                               |  `3/3 PASS`  | Tenant isolation, Viewer read-only, archive/restore, mass-assignment rejection                                                 |
+| `apps/api/src/__tests__/devices.test.ts`                                                                                                                                                                                                   |  `2/2 PASS`  | Membership verification before registry access, DB quota mapping                                                               |
+| `apps/api/src/__tests__/notifications.test.ts`                                                                                                                                                                                             |  `3/3 PASS`  | Auth required, zero client notification creation endpoint                                                                      |
+| `apps/api/src/__tests__/monitoring.test.ts`                                                                                                                                                                                                |  `8/8 PASS`  | Rejects unauthenticated/wrong-secret calls to `POST /internal/keepalive`                                                       |
+| `apps/api/src/__tests__/conflicts.test.ts`, `consistency.test.ts`, `datasets.test.ts`, `experiments.test.ts`, `network.test.ts`, `operations.test.ts`, `replay.test.ts`, `topology.test.ts`, `benchmarks.test.ts`, `observability.test.ts` | `100% PASS`  | Cross-tenant `404` concealment, auth enforcement, honest `503` when live backend not enabled                                   |
+| `packages/permissions/src/index.test.ts` + `audit-events.test.ts` + `permission-registry.test.ts`                                                                                                                                          | `42/42 PASS` | Canonical RBAC policy, deny-by-default rules, safe metadata allowlist                                                          |
+| `apps/web/src/__tests__/permission-matrix.test.tsx`                                                                                                                                                                                        |  `3/3 PASS`  | Matrix matches canonical registry, `You` indicator restricted to active role                                                   |
+| `apps/web/src/__tests__/project-settings.test.tsx`                                                                                                                                                                                         |  `4/4 PASS`  | Viewer audit restriction, typed-slug delete guard, sanitized metadata inspector                                                |
+
+## 3. Live Auth / HMR Stability Fix
+
+Fixed recurring dev-mode `useAuth must be used within an AuthProvider` crash in `apps/web/src/features/auth/providers/AuthProvider.tsx` by caching `AuthContext` under a dev-only `Symbol.for('synclab.auth.context.v1')` singleton across Vite HMR reloads (production remains plain `createContext(null)`).

@@ -45,6 +45,18 @@ describe('Phase 21: VirtualDeviceRuntimeManager, lifecycle, isolation, cloning &
     expect(paused.dimensions.runtime).toBe('paused');
     expect(paused.pendingOperationCount).toBe(2);
 
+    mgr.start(a.identity.deviceId);
+    expect(mgr.listEvents(1)[0]?.eventType).toBe('device.resumed');
+    mgr.stop(a.identity.deviceId);
+    expect(mgr.start(a.identity.deviceId).pendingOperationCount).toBe(2);
+    const restored = new VirtualDeviceRuntimeManager({ workspaceId: WS, projectId: PROJ });
+    expect(restored.attachRegistration(a.identity, a.config, a.createdAt).dimensions.runtime).toBe(
+      'ready',
+    );
+    expect(restored.listEvents()).toEqual([]);
+    expect(() =>
+      restored.registerDevice(b.config, { ...b.identity, replicaId: a.identity.replicaId }),
+    ).toThrow(/Replica/);
     const restarted = mgr.restart(a.identity.deviceId);
     expect(restarted.executionGeneration).toBe(2);
     expect(mgr.isGenerationCurrent(a.identity.deviceId, 1)).toBe(false);

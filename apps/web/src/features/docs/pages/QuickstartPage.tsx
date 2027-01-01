@@ -23,7 +23,7 @@ const SOURCE_FILE = 'apps/web/src/features/devices/DeviceStudioPage.tsx';
 
 const QUICKSTART_MARKDOWN = `# Quickstart
 
-Run your first synchronization workflow and explore how SyncLab handles offline changes, pending operations, and network recovery.
+Register a replica, inspect browser storage and test transport isolation.
 
 ## Prerequisites
 - Local SyncLab workspace running via \`pnpm --filter @synclab/web dev\` (default URL \`http://127.0.0.1:5173\`).
@@ -33,38 +33,19 @@ Run your first synchronization workflow and explore how SyncLab handles offline 
 ## Steps
 1. Open SyncLab (\`/auth/sign-in\` -> **Continue as guest** or **Sign in with Google**).
 2. Open **Device Studio** (\`/devices\`) — or create a cloud workspace at \`/workspaces/new\` (example: \`Quickstart Lab\`) when signed in.
-3. Inspect pre-seeded replicas (\`Device Alpha\`, \`Device Beta\`, \`Device Gamma\`) or click **Register device**.
-4. Click **Add record** on \`Device Alpha\`, then **Sync now** to advance \`Lab server records\` and \`Checkpoint\`. Click **Sync now** on \`Device Beta\` to bring its \`Local records\` level.
-5. Click **Isolate** on \`Device Alpha\` to simulate disconnected transport (\`transport: isolated\`).
-6. Click **Add record** on \`Device Alpha\` while isolated and observe \`Outbox\` increment locally.
-7. Inspect \`Outbox\`, the **Inspector** panel, and the **Activity** tab (or open \`/sync\` for operation IDs and SHA-256 request fingerprints).
-8. Confirm **Sync now** reports **Action blocked** while isolated, then click **Enable transport** and manually click **Sync now**.
-9. Verify \`Outbox\` returns to \`0\`, \`Lab server records\` increments, and \`Device Alpha\` / \`Device Beta\` reflect the updated state after syncing.
-10. Reload \`/devices\` to reset the isolated in-memory laboratory.
+3. Choose Register device. Name the replica Device Alpha, choose a profile and confirm.
+4. Start the runtime. Inspect storage and note the replica ID.
+5. Select Isolate transport in the actions menu. Verify the runtime is still running.
+6. Open Inspect, choose Add record, then restore transport and choose Sync now. Check Activity. Reload to verify the same registration is ready to start.
 `;
 
 const VERIFICATION_ROWS = [
   {
     check: 'Transport state',
-    expected: 'Changes from isolated back to enabled after clicking Enable transport.',
+    expected: 'Changes from isolated to enabled after Restore transport.',
   },
-  {
-    check: 'Local change',
-    expected: 'Local records keeps the increment added while disconnected.',
-  },
-  {
-    check: 'Outbox count',
-    expected: 'Returns from pending (> 0) to 0 after clicking Sync now.',
-  },
-  {
-    check: 'Server & checkpoint',
-    expected: 'Lab server records and Checkpoint advance by the synced operation count.',
-  },
-  {
-    check: 'Peer replica state',
-    expected:
-      'Device Beta matches Device Alpha Local records after clicking Sync now on Device Beta.',
-  },
+  { check: 'Storage', expected: 'Check SQLite readiness separately from the running state.' },
+  { check: 'Identity', expected: 'Replica ID survives reload while browser data is retained.' },
   {
     check: 'Activity log',
     expected: 'Records transport isolation, enablement, and state updates under the Activity tab.',
@@ -83,24 +64,13 @@ const TROUBLESHOOTING_ROWS = [
       'Cloud workspaces at /workspaces/new require an authenticated session. In guest mode, use the isolated laboratory studios such as /devices.',
   },
   {
-    problem: 'Action blocked: transport is intentionally isolated',
+    problem: 'Storage unavailable',
     check:
-      'Expected while simulating an offline replica (DEV-020). Click Enable transport before clicking Sync now.',
+      'Use a browser with OPFS support. Close competing database sessions and restart the runtime.',
   },
   {
-    problem: 'Action blocked: runtime is paused or stopped',
-    check:
-      'A replica must be in running runtime state to synchronize. Click Start on the device card.',
-  },
-  {
-    problem: 'Device Beta still shows older Local records',
-    check:
-      'Device Studio uses manual synchronization. Click Sync now on Device Beta after Device Alpha pushes its changes.',
-  },
-  {
-    problem: 'Refreshing cleared laboratory records',
-    check:
-      'Device Studio stores simulated replica state in memory for isolation. Reloading resets the lab session.',
+    problem: 'Runtime is ready after reload',
+    check: 'Start it again. Registration persists separately from execution.',
   },
 ] as const;
 
@@ -160,8 +130,7 @@ export function QuickstartPage() {
           Quickstart
         </h1>
         <p className="max-w-2xl text-[0.9375rem] leading-relaxed text-[var(--foreground-muted)] sm:text-[1.0625rem]">
-          Run your first synchronization workflow and explore how SyncLab handles offline changes,
-          pending operations, and network recovery.
+          Register a replica, inspect browser storage and test transport isolation.
         </p>
 
         <div className="flex flex-col pt-0.5 text-[0.8125rem] text-[var(--foreground-muted)] md:flex-row md:items-center md:justify-between md:gap-x-4">
@@ -220,8 +189,8 @@ export function QuickstartPage() {
             recovery when connectivity is restored.
           </p>
           <p>
-            By the end of this guide, you will have completed a reproducible offline synchronization
-            experiment using SyncLab&apos;s built-in{' '}
+            By the end of this guide, you will have completed a transport isolation experiment using
+            SyncLab&apos;s built-in{' '}
             <Link
               to="/devices"
               className="font-medium text-[var(--foreground)] underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-[var(--interactive-outline)]"
@@ -237,10 +206,7 @@ export function QuickstartPage() {
           <ul>
             <li>Access SyncLab locally using guest mode or Google sign-in.</li>
             <li>Inspect or register independent virtual replicas.</li>
-            <li>Establish a shared initial record count across two devices.</li>
-            <li>Simulate an isolated transport disconnection on one device.</li>
-            <li>Record an offline mutation and inspect its pending outbox count.</li>
-            <li>Restore transport, trigger manual synchronization, and verify replica state.</li>
+            <li>Compare runtime, browser storage and simulated connectivity.</li>
           </ul>
         </section>
 
@@ -322,127 +288,47 @@ export function QuickstartPage() {
 
             <DocsStep title="Prepare your devices">
               <p>
-                Open{' '}
-                <Link
-                  to="/devices"
-                  className="font-medium text-[var(--foreground)] underline underline-offset-4"
-                >
-                  Device Studio
-                </Link>{' '}
-                (<InlineCode>/devices</InlineCode>). Three virtual replicas are pre-seeded on load:
+                Open <Link to="/devices">Device Studio</Link>. Select{' '}
+                <strong>Register device</strong> and enter <strong>Device Alpha</strong>. Choose a
+                profile and initial transport, then confirm. Templates prefill this dialog.
               </p>
-              <ul>
-                <li>
-                  <strong>Device Alpha</strong> (desktop) — <InlineCode>running</InlineCode>,{' '}
-                  <InlineCode>transport: enabled</InlineCode>
-                </li>
-                <li>
-                  <strong>Device Beta</strong> (laptop) — <InlineCode>running</InlineCode>,{' '}
-                  <InlineCode>transport: enabled</InlineCode>
-                </li>
-                <li>
-                  <strong>Device Gamma</strong> (mobile) — <InlineCode>running</InlineCode>,{' '}
-                  <InlineCode>transport: isolated</InlineCode>
-                </li>
-              </ul>
               <p>
-                You can also register another replica under{' '}
-                <strong>Register new virtual device (quota enforced)</strong> by entering a{' '}
-                <strong>Device name</strong>, picking a <strong>Device profile</strong>, and
-                clicking <strong>Register device</strong>.
+                Local registrations stay in this browser under the guest or account namespace. For a
+                shared registration, use Devices inside an authenticated project with the registry
+                migration installed. Guest registrations stay local.
               </p>
             </DocsStep>
-
-            <DocsStep title="Create your first record">
+            <DocsStep title="Start and inspect">
               <p>
-                On <strong>Device Alpha</strong>, click <strong>Add record</strong>. Notice{' '}
-                <strong>Local records</strong> and <strong>Outbox</strong> both increase by{' '}
-                <InlineCode>1</InlineCode> while <strong>Lab server records</strong> stays{' '}
-                <InlineCode>0</InlineCode>.
-              </p>
-              <p>
-                Device Studio uses <strong>manual synchronization</strong>. Click{' '}
-                <strong>Sync now</strong> on <strong>Device Alpha</strong> to commit its pending
-                operation to the lab server, then click <strong>Sync now</strong> on{' '}
-                <strong>Device Beta</strong> so both replicas report matching{' '}
-                <strong>Local records</strong> and <strong>Checkpoint</strong> values.
+                Click Start, then Inspect. Note the replica ID and storage mode. A dash means no
+                observation is available. Browser OPFS availability and storage retention depend on
+                the browser.
               </p>
             </DocsStep>
-
             <DocsStep title="Disconnect a device">
               <p>
-                On <strong>Device Alpha</strong>, click <strong>Isolate</strong>. Its transport
-                badge switches to <InlineCode>transport: isolated</InlineCode> and the top{' '}
-                <strong>Isolated</strong> summary counter increments.
-              </p>
-              <DocsCallout type="note" title="Simulated transport vs OS network">
-                <p>
-                  <strong>Isolate</strong> disables only the simulated synchronization transport
-                  gate for that replica. Do not turn off your computer&apos;s real internet
-                  connection.
-                </p>
-              </DocsCallout>
-            </DocsStep>
-
-            <DocsStep title="Make changes while offline">
-              <p>
-                With <strong>Device Alpha</strong> still isolated, click <strong>Add record</strong>{' '}
-                again. <strong>Local records</strong> advances to <InlineCode>2</InlineCode> and{' '}
-                <strong>Outbox</strong> becomes <InlineCode>1</InlineCode>, while{' '}
-                <strong>Lab server records</strong> and <strong>Device Beta</strong> stay at{' '}
-                <InlineCode>1</InlineCode>.
-              </p>
-              <p>
-                If you try clicking <strong>Sync now</strong> while isolated, Device Studio displays
-                an <strong>Action blocked</strong> alert explaining that transport is intentionally
-                isolated (<InlineCode>DEV-020</InlineCode>).
+                Choose Isolate transport from the actions menu. The replica can remain running. To
+                reconnect, choose <strong>Restore transport</strong> (previously{' '}
+                <strong>Enable transport</strong>). Check Activity for both transitions.
               </p>
             </DocsStep>
-
-            <DocsStep title="Inspect the pending operation">
+            <DocsStep title="Sync the laboratory inventory">
               <p>
-                Select <strong>Device Alpha</strong> to inspect its lifecycle dimensions in the{' '}
-                <strong>Inspector</strong> panel (<InlineCode>Device ID</InlineCode>,{' '}
-                <InlineCode>Incarnation ID</InlineCode>, <InlineCode>Registration</InlineCode>,{' '}
-                <InlineCode>Runtime</InlineCode>, <InlineCode>Storage</InlineCode>,{' '}
-                <InlineCode>Transport</InlineCode>, <InlineCode>Reachability</InlineCode>,{' '}
-                <InlineCode>Synchronization</InlineCode>, <InlineCode>Consistency</InlineCode>) and
-                switch to the <strong>Activity</strong> tab to see recent state transitions.
+                Open Inspect and choose Add record. Open Queues from the inspector to see the
+                operation ID. Return to Devices and choose Sync now after restoring transport. Check
+                the receipt count and change log cursor in Push Sync with the same replica selected.
               </p>
               <p>
-                To inspect full operation IDs, SHA-256 request fingerprints, and lost-response
-                receipt replay, open{' '}
-                <Link
-                  to="/sync"
-                  className="font-medium text-[var(--foreground)] underline underline-offset-4"
-                >
-                  Push Sync Studio
-                </Link>{' '}
-                (<InlineCode>/sync</InlineCode>) or{' '}
-                <Link
-                  to="/operations"
-                  className="font-medium text-[var(--foreground)] underline underline-offset-4"
-                >
-                  Operation Studio
-                </Link>{' '}
-                (<InlineCode>/operations</InlineCode>).
+                Register a second device, start it and sync it. In Convergence, select both replicas
+                to compare the inventory at the same cursor. The controls below the comparison use
+                example records.
+              </p>
+              <p>
+                Lab counts come from this account’s simulation. IndexedDB saves the queue, records
+                and receipts when supported. SQLite diagnostics describe a separate OPFS database.
+                Browser storage can be evicted and does not provide application-level encryption.
               </p>
             </DocsStep>
-
-            <DocsStep title="Reconnect and synchronize">
-              <p>
-                Click <strong>Enable transport</strong> on <strong>Device Alpha</strong> to restore
-                connectivity (<InlineCode>transport: enabled</InlineCode>). Because synchronization
-                in Device Studio is manual, restoring transport alone keeps the mutation in{' '}
-                <strong>Outbox</strong> until you click <strong>Sync now</strong>.
-              </p>
-              <p>
-                Click <strong>Sync now</strong> on <strong>Device Alpha</strong>, then click{' '}
-                <strong>Sync now</strong> on <strong>Device Beta</strong> to reconcile its local
-                count with the updated server state.
-              </p>
-            </DocsStep>
-
             <DocsStep title="Verify the results">
               <p>
                 Compare the Device Studio cards, summary metrics, and <strong>Activity</strong> tab
@@ -468,21 +354,16 @@ export function QuickstartPage() {
               </MdxTable>
               <DocsCallout type="warning" title="Scope of this experiment">
                 <p>
-                  This walkthrough demonstrates manual push/reconciliation in an isolated in-memory
-                  laboratory. It does not claim exactly-once network delivery, automatic conflict
-                  resolution, or durability across browser reloads.
+                  Changing a transport gate does not submit mutations. Use the separate Push Sync
+                  simulator to explore delivery and retries.
                 </p>
               </DocsCallout>
             </DocsStep>
 
             <DocsStep title="Reset or clean up">
               <p>
-                Laboratory state in <InlineCode>/devices</InlineCode> lives purely in browser memory
-                for isolation. Reload the page to reset all virtual replicas back to their initial
-                state. If you created a temporary cloud workspace such as{' '}
-                <InlineCode>Quickstart Lab</InlineCode>, you can leave it isolated or manage it from
-                its workspace settings (destructive deletion remains restricted to authorized
-                owners).
+                Stop the runtime to release storage. Reload ends execution and preserves
+                registration while the underlying store remains available.
               </p>
             </DocsStep>
           </DocsSteps>
@@ -491,16 +372,8 @@ export function QuickstartPage() {
         <section className="min-w-0 space-y-3">
           <HeadingLink id="what-happened">What happened?</HeadingLink>
           <p>
-            While <strong>Device Alpha</strong> had its transport gate isolated, local writes
-            continued independently and incremented its pending <strong>Outbox</strong> without
-            reaching the server or affecting <strong>Device Beta</strong>. Attempting to synchronize
-            while isolated failed fast instead of silently dropping data.
-          </p>
-          <p>
-            After restoring transport and manually triggering <strong>Sync now</strong>, queued
-            operations drained to the lab server, advancing <strong>Lab server records</strong> and
-            the replica <strong>Checkpoint</strong>. Re-syncing <strong>Device Beta</strong>{' '}
-            reconciled its observed local record count with the updated server state.
+            The gate changed transport for one replica. Each registration has a stable identity,
+            independent of the profile and display name.
           </p>
           <p className="text-xs text-[var(--foreground-muted)]">
             Explore the underlying model in{' '}

@@ -718,6 +718,7 @@ export default function MembersPage() {
             title={`Transfer ownership to ${confirmAction.member.displayName}?`}
             description="Ownership transfer is atomic. They will become the sole Owner and your role will change to Admin."
             confirmLabel="Transfer ownership"
+            loadingText="Transferring…"
             loading={busyUserId !== null}
             preventCloseOnConfirm
             onConfirm={() => void handleConfirmAction()}
@@ -727,6 +728,7 @@ export default function MembersPage() {
             title={`Remove ${confirmAction.member.displayName}?`}
             description="Their workspace access will be revoked immediately."
             confirmLabel="Remove member"
+            loadingText="Removing…"
             destructive
             loading={busyUserId !== null}
             preventCloseOnConfirm
@@ -737,6 +739,7 @@ export default function MembersPage() {
             title={`Leave "${workspace.name}"?`}
             description="You will immediately lose access to this workspace and its projects."
             confirmLabel="Leave workspace"
+            loadingText="Leaving…"
             destructive
             loading={busyUserId !== null}
             preventCloseOnConfirm

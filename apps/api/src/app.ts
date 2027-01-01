@@ -450,6 +450,7 @@ export async function buildApp(
   });
 
   registerDeviceRoutes(app, {
+    config,
     authenticate,
     authorization,
     governanceRepository,

@@ -1121,6 +1121,7 @@ export function registerWorkspaceRoutes(
         ...(parsed.data.resourceType !== undefined
           ? { resourceType: parsed.data.resourceType }
           : {}),
+        ...(parsed.data.projectId !== undefined ? { projectId: parsed.data.projectId } : {}),
       };
       if (repo.listAuditEventsPage) {
         return repo.listAuditEventsPage(token, workspace.id, opts);

@@ -259,6 +259,8 @@ export interface LocalDatabaseRegistryEntry {
 }
 
 export interface LocalDiagnosticsSnapshot {
+  readonly pendingOperations?: number;
+  readonly queueStates?: Readonly<Record<string, number>>;
   readonly databaseId: string;
   readonly persistenceMode: PersistenceMode;
   readonly lifecycleState: DatabaseLifecycleState;

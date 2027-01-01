@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { crossTabBus } from '../../lib/realtime/cross-tab-bus';
+import { queryKeys } from '../../lib/realtime/query-keys';
 import { useOutletContext, useParams } from 'react-router';
 import {
   AlertDialog,
@@ -160,7 +162,7 @@ export default function DataFoundationPage() {
   const project = projectQuery.data;
 
   const collectionsQuery = useQuery({
-    queryKey: ['collections', identity?.userId ?? 'anon', workspace?.id ?? '', project?.id ?? ''],
+    queryKey: queryKeys.collections.list(identity?.userId, workspace?.id, project?.id),
     enabled:
       accessMode === 'authenticated' &&
       Boolean(identity?.userId) &&
@@ -262,12 +264,23 @@ export default function DataFoundationPage() {
   const invalidateProjectData = async () => {
     await Promise.all([
       queryClient.invalidateQueries({
-        queryKey: ['collections', identity?.userId, workspace.id, project.id],
+        queryKey: queryKeys.collections.list(identity?.userId, workspace.id, project.id),
       }),
       queryClient.invalidateQueries({
-        queryKey: ['project-summary', identity?.userId, workspace.id, project.id],
+        queryKey: queryKeys.projects.summary(identity?.userId, workspace.id, project.id),
       }),
     ]);
+    if (identity?.userId) {
+      crossTabBus.publish({
+        eventType: 'collection.changed',
+        scope: 'project',
+        entityType: 'collection',
+        accountId: identity.userId,
+        workspaceId: workspace.id,
+        projectId: project.id,
+        executionScope: 'live',
+      });
+    }
   };
 
   const resetCreateForm = () => {
@@ -1138,6 +1151,7 @@ export default function DataFoundationPage() {
             confirmLabel={
               pendingAction.kind === 'archive' ? 'Archive collection' : 'Delete collection'
             }
+            loadingText={pendingAction.kind === 'archive' ? 'Archiving…' : 'Deleting…'}
             destructive={pendingAction.kind === 'delete'}
             loading={busy}
             preventCloseOnConfirm

@@ -211,20 +211,22 @@ export function useLocalDatabase(options: UseLocalDatabaseOptions): UseLocalData
     [databaseId],
   );
 
-  // Cleanly tear down obsolete DB session when scope changes.
+  // Invalidate even an in-flight open before it can publish another replica's diagnostics.
+  const requestedId = useRef(databaseId);
   useEffect(() => {
-    if (activeDbIdRef.current && activeDbIdRef.current !== databaseId) {
-      const prevId = activeDbIdRef.current;
-      activeDbIdRef.current = null;
-      setStatus('idle');
-      setPersistenceMode(null);
-      setDiagnostics(null);
-      setSchema(null);
-      setTableCounts(null);
-      setLastIntegrityCheck(null);
-      void schedulerRef.current?.send(prevId, 'close', {}).catch(() => undefined);
-    }
-  }, [databaseId]);
+    if (requestedId.current === databaseId) return;
+    requestedId.current = databaseId;
+    resetScheduler();
+    activeDbIdRef.current = null;
+    setStatus('idle');
+    setPersistenceMode(null);
+    setDiagnostics(null);
+    setSchema(null);
+    setTableCounts(null);
+    setLastIntegrityCheck(null);
+    setErrorCode(null);
+    setErrorMessage(null);
+  }, [databaseId, resetScheduler]);
 
   // Terminate Worker cleanly on unmount (StrictMode safe).
   useEffect(() => {

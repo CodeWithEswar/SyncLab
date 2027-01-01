@@ -198,11 +198,13 @@ export function Checkbox({ invalid, className, ...props }: CheckboxProps) {
     <CheckboxPrimitive.Root
       aria-invalid={invalid || undefined}
       className={cn(
-        'relative after:absolute after:-inset-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[var(--radius-xs)] border border-[var(--control-border)] bg-[var(--background)] text-[var(--primary-foreground)]',
+        'relative after:absolute after:-inset-1 inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border border-[var(--control-border)] bg-[var(--background)] text-[var(--primary-foreground)]',
         'transition-colors duration-[var(--duration-fast)]',
-        'data-[state=checked]:border-[var(--interactive-outline)] data-[state=checked]:bg-[var(--interactive-outline)] data-[state=checked]:text-white',
+        'hover:border-[var(--foreground-muted)]',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]',
+        'data-[state=checked]:border-[var(--primary)] data-[state=checked]:bg-[var(--primary)] data-[state=checked]:text-[var(--primary-foreground)]',
         'disabled:cursor-not-allowed disabled:opacity-50',
-        'data-[state=indeterminate]:border-[var(--interactive-outline)] data-[state=indeterminate]:bg-[var(--interactive-outline)] data-[state=indeterminate]:text-white',
+        'data-[state=indeterminate]:border-[var(--primary)] data-[state=indeterminate]:bg-[var(--primary)] data-[state=indeterminate]:text-[var(--primary-foreground)]',
         invalid && 'border-[var(--danger)]',
         className,
       )}

@@ -1,634 +1,267 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   DOMAIN_CHAOS_ACTIONS,
   DOMAIN_CHAOS_ASSERTIONS,
   DOMAIN_TEMPLATES_V1,
-  FinancialLedgerEngine,
-  InventoryTransactionEngine,
-  evaluateInventoryInvariants,
-  evaluateLedgerInvariants,
-  exportRecordsToCsv,
-  formatMinorUnits,
-  generateSyntheticDataset,
-  parseCsvSafe,
-  type DomainCommand,
-  type DomainInvariantResult,
+  type DomainTemplateV1,
   type DomainType,
 } from '@synclab/core';
 import {
-  Alert,
   Badge,
   Button,
-  FieldLabel,
-  FormField,
+  Card,
+  Dialog,
+  DialogContent,
+  Icon,
   Input,
-  PanelBody,
-  PanelHeader,
-  Select,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
+  type SyncLabIconName,
 } from '@synclab/ui';
-import { ContentPanel, PageHeader, PageLayout } from '../../layouts/page-layout/PageLayout';
+import { PageHeader, PageLayout } from '../../layouts/page-layout/PageLayout';
+import { useSimulationReplicas } from '../devices/SimulationReplicas';
+import { FinancialLedgerPanel, type LedgerLabState } from './FinancialLedgerPanel';
+import { InventoryLabPanel, type InventoryLabState } from './InventoryLabPanel';
+import { SyntheticImportPanel } from './SyntheticImportPanel';
 
-const WS_ID = '11111111-1111-4111-8111-111111111111';
-const PROJ_ID = '22222222-2222-4222-8222-222222222222';
-
-function makeDomainCmd<T>(
-  opId: string,
-  domainType: DomainType,
-  commandType: string,
-  payload: T,
-): DomainCommand<T> {
-  return {
-    commandId: `cmd_${opId}`,
-    operationId: opId,
-    workspaceId: WS_ID,
-    projectId: PROJ_ID,
-    deviceId: 'dev_studio',
-    collectionId: `col_${domainType}`,
-    domainType,
-    commandType,
-    schemaVersion: 1,
-    payload,
-    createdAt: '2026-12-28T12:00:00.000Z',
-  };
-}
-
-function statusBadgeTone(
-  status: DomainInvariantResult['status'] | string,
-): 'success' | 'danger' | 'warning' | 'info' | 'neutral' {
-  if (status === 'PASS' || status === 'accepted' || status === 'posted') return 'success';
-  if (status === 'FAIL' || status === 'rejected') return 'danger';
-  if (status === 'INCONCLUSIVE' || status === 'duplicate' || status === 'reversed')
-    return 'warning';
-  if (status === 'BLOCKED') return 'info';
-  return 'neutral';
+function templateIcon(templateId: DomainType): SyncLabIconName {
+  switch (templateId) {
+    case 'inventory':
+      return 'package';
+    case 'financial-ledger':
+      return 'analytics';
+    case 'task-management':
+      return 'queue';
+    case 'notes':
+      return 'book';
+    case 'contacts':
+      return 'user';
+    case 'distributed-counter':
+      return 'convergence';
+    default:
+      return 'layers';
+  }
 }
 
 export default function DatasetStudioPage() {
-  // --- Interactive Inventory Lab ---
-  const [invOrder, setInvOrder] = useState<'alpha_first' | 'beta_first'>('alpha_first');
-  const [invScenario, setInvScenario] = useState<'concurrent_valid' | 'oversell'>(
-    'concurrent_valid',
-  );
-  const [invResult, setInvResult] = useState<{
-    readonly finalOnHand: number;
-    readonly alphaStatus: string;
-    readonly betaStatus: string;
-    readonly alphaReason: string | null;
-    readonly betaReason: string | null;
-    readonly movements: number;
-    readonly invariants: readonly DomainInvariantResult[];
-  } | null>(null);
+  const { picker, a, b, workspaceId, projectId } = useSimulationReplicas();
+  const [tab, setTab] = useState('inventory');
+  const [templateSearch, setTemplateSearch] = useState('');
+  const [selectedTemplate, setSelectedTemplate] = useState<DomainTemplateV1 | null>(null);
+  const [invResult, setInvResult] = useState<InventoryLabState | null>(null);
+  const [ledgerResult, setLedgerResult] = useState<LedgerLabState | null>(null);
+  const [syntheticDomain, setSyntheticDomain] = useState<DomainType>('inventory');
 
-  const runInventoryLab = (mode: 'concurrent_valid' | 'oversell' = invScenario) => {
-    setInvScenario(mode);
-    const engine = new InventoryTransactionEngine(false);
-    engine.execute(
-      makeDomainCmd('inv_open', 'inventory', 'inventory.receive', {
-        productId: 'SKU-SENSOR-01',
-        warehouseId: 'wh_main',
-        quantity: 100,
-      }),
+  const filteredTemplates = useMemo(() => {
+    const q = templateSearch.trim().toLowerCase();
+    if (!q) return DOMAIN_TEMPLATES_V1;
+    return DOMAIN_TEMPLATES_V1.filter((t) =>
+      `${t.name} ${t.description} ${t.conflictStrategy} ${t.templateId}`.toLowerCase().includes(q),
     );
-    const alphaQty = mode === 'oversell' ? 70 : 10;
-    const betaQty = mode === 'oversell' ? 50 : 20;
-    const first =
-      invOrder === 'alpha_first'
-        ? engine.execute(
-            makeDomainCmd('inv_alpha', 'inventory', 'inventory.sell', {
-              productId: 'SKU-SENSOR-01',
-              warehouseId: 'wh_main',
-              quantity: alphaQty,
-            }),
-          )
-        : engine.execute(
-            makeDomainCmd('inv_beta', 'inventory', 'inventory.sell', {
-              productId: 'SKU-SENSOR-01',
-              warehouseId: 'wh_main',
-              quantity: betaQty,
-            }),
-          );
-    const second =
-      invOrder === 'alpha_first'
-        ? engine.execute(
-            makeDomainCmd('inv_beta', 'inventory', 'inventory.sell', {
-              productId: 'SKU-SENSOR-01',
-              warehouseId: 'wh_main',
-              quantity: betaQty,
-            }),
-          )
-        : engine.execute(
-            makeDomainCmd('inv_alpha', 'inventory', 'inventory.sell', {
-              productId: 'SKU-SENSOR-01',
-              warehouseId: 'wh_main',
-              quantity: alphaQty,
-            }),
-          );
-    const alphaRes = invOrder === 'alpha_first' ? first : second;
-    const betaRes = invOrder === 'alpha_first' ? second : first;
-    setInvResult({
-      finalOnHand: engine.getPosition('SKU-SENSOR-01', 'wh_main').onHand,
-      alphaStatus: alphaRes.receipt.status,
-      betaStatus: betaRes.receipt.status,
-      alphaReason: alphaRes.receipt.reason,
-      betaReason: betaRes.receipt.reason,
-      movements: engine.listMovements().length,
-      invariants: evaluateInventoryInvariants(engine),
-    });
-  };
+  }, [templateSearch]);
 
-  // --- Interactive Double-Entry Financial Ledger ---
-  const [ledgerSummary, setLedgerSummary] = useState<{
-    readonly cashFormatted: string;
-    readonly escrowFormatted: string;
-    readonly balanced: boolean;
-    readonly retryStatus: string;
-    readonly txCount: number;
-    readonly reversed: boolean;
-    readonly invariants: readonly DomainInvariantResult[];
-  } | null>(null);
-
-  const runLedgerDemo = (withReversal: boolean) => {
-    const ledger = new FinancialLedgerEngine();
-    ledger.registerAccount({
-      accountId: 'cash',
-      name: 'Operating Cash',
-      currency: 'INR',
-      kind: 'asset',
-      allowNegativeBalance: false,
-    });
-    ledger.registerAccount({
-      accountId: 'equity',
-      name: 'Opening Equity',
-      currency: 'INR',
-      kind: 'equity',
-      allowNegativeBalance: true,
-    });
-    ledger.registerAccount({
-      accountId: 'escrow',
-      name: 'Settlement Escrow',
-      currency: 'INR',
-      kind: 'asset',
-      allowNegativeBalance: false,
-    });
-    ledger.post(
-      makeDomainCmd('led_open', 'financial-ledger', 'ledger.opening-balance', {
-        currency: 'INR',
-        description: 'Opening ₹10,000.00',
-        entries: [
-          { accountId: 'cash', direction: 'debit', amountMinor: '1000000' },
-          { accountId: 'equity', direction: 'credit', amountMinor: '1000000' },
-        ],
-      }),
-    );
-    const transferCmd = makeDomainCmd('led_trf_1000', 'financial-ledger', 'ledger.transfer', {
-      currency: 'INR',
-      description: 'Transfer ₹1,000.00',
-      entries: [
-        { accountId: 'escrow', direction: 'debit' as const, amountMinor: '100000' },
-        { accountId: 'cash', direction: 'credit' as const, amountMinor: '100000' },
-      ],
-    });
-    const posted = ledger.post(transferCmd);
-    // Simulate lost response retry with identical operationId:
-    const retried = ledger.post(transferCmd);
-    if (withReversal && posted.transaction) {
-      ledger.reverse({
-        commandId: 'cmd_rev_demo',
-        operationId: 'led_rev_demo',
-        workspaceId: WS_ID,
-        projectId: PROJ_ID,
-        deviceId: 'dev_studio',
-        collectionId: 'col_ledger',
-        originalTransactionId: posted.transaction.transactionId,
-        reason: 'Manual reversal demo',
-        reversedAt: '2026-12-28T12:05:00.000Z',
-      });
+  const handleUseTemplate = (tpl: DomainTemplateV1) => {
+    setSelectedTemplate(null);
+    if (tpl.templateId === 'inventory') {
+      setTab('inventory');
+    } else if (tpl.templateId === 'financial-ledger') {
+      setTab('ledger');
+    } else {
+      setSyntheticDomain(tpl.templateId);
+      setTab('synthetic');
     }
-    const trial = ledger.computeTrialBalance('INR');
-    setLedgerSummary({
-      cashFormatted: formatMinorUnits(ledger.getAccount('cash')?.balanceMinor ?? '0', 'INR'),
-      escrowFormatted: formatMinorUnits(ledger.getAccount('escrow')?.balanceMinor ?? '0', 'INR'),
-      balanced: trial.balanced,
-      retryStatus: retried.receipt.status,
-      txCount: ledger.listTransactions().length,
-      reversed: withReversal,
-      invariants: evaluateLedgerInvariants(ledger, 'INR'),
-    });
   };
-
-  // --- Synthetic Data Generator & Safe CSV Preview ---
-  const [genDomain, setGenDomain] = useState<DomainType>('inventory');
-  const [genSeed, setGenSeed] = useState('synclab-2026');
-  const [genSearch, setGenSearch] = useState('');
-  const [csvInput, setCsvInput] = useState(
-    'sku,name,qty\nSKU-01,"Sensor, Pro",15\nSKU-02,"=SUM(A1)",3',
-  );
-
-  const [generated, setGenerated] = useState<{
-    readonly configFingerprint: string;
-    readonly records: readonly Record<string, unknown>[];
-  }>({ configFingerprint: '', records: [] });
-
-  useEffect(() => {
-    let cancelled = false;
-    void generateSyntheticDataset({
-      domainType: genDomain,
-      seed: genSeed,
-      count: 6,
-      schemaVersion: 1,
-      includeEdgeCases: true,
-    }).then((res) => {
-      if (!cancelled) {
-        setGenerated({
-          configFingerprint: res.configFingerprint,
-          records: res.records,
-        });
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [genDomain, genSeed]);
-
-  const filteredRecords = useMemo(() => {
-    const q = genSearch.trim().toLowerCase();
-    if (!q) return generated.records;
-    return generated.records.filter((r) => JSON.stringify(r).toLowerCase().includes(q));
-  }, [generated.records, genSearch]);
-
-  const csvCheck = useMemo(() => parseCsvSafe(csvInput), [csvInput]);
-  const csvSafeExport = useMemo(() => {
-    const first = generated.records[0];
-    return first ? exportRecordsToCsv(generated.records.slice(0, 2), Object.keys(first)) : '';
-  }, [generated.records]);
 
   return (
-    <PageLayout>
+    <PageLayout variant="wide">
       <PageHeader
         title="Dataset & Transaction Studio"
         description="Dynamic schemas, immutable inventory movements, exact BigInt double-entry ledger, synthetic datasets, and domain invariants."
       />
 
-      <Alert
-        tone="warning"
-        title="Laboratory Simulation Notice"
-        description="All inventory and financial ledger engines run in an educational laboratory context only. No real banking, payment, or production ERP guarantees apply (DATA-033)."
-      />
+      {picker}
 
-      <Tabs defaultValue="inventory">
-        <TabsList aria-label="Dataset Studio sections">
-          <TabsTrigger value="overview">Templates</TabsTrigger>
-          <TabsTrigger value="inventory">Inventory Lab</TabsTrigger>
-          <TabsTrigger value="ledger">Financial Ledger</TabsTrigger>
-          <TabsTrigger value="synthetic">Synthetic &amp; Import</TabsTrigger>
-        </TabsList>
+      <Tabs value={tab} onValueChange={setTab} className="w-full min-w-0">
+        <div className="scrollbar-none overflow-x-auto pb-1">
+          <TabsList aria-label="Dataset Studio sections" className="inline-flex flex-nowrap">
+            <TabsTrigger value="overview" className="whitespace-nowrap">
+              Templates
+            </TabsTrigger>
+            <TabsTrigger value="inventory" className="whitespace-nowrap">
+              Inventory Lab
+            </TabsTrigger>
+            <TabsTrigger value="ledger" className="whitespace-nowrap">
+              Financial Ledger
+            </TabsTrigger>
+            <TabsTrigger value="synthetic" className="whitespace-nowrap">
+              Synthetic &amp; Import
+            </TabsTrigger>
+          </TabsList>
+        </div>
 
-        <TabsContent value="overview" className="space-y-4 pt-4">
-          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-            {DOMAIN_TEMPLATES_V1.map((tpl) => (
-              <ContentPanel key={tpl.templateId}>
-                <PanelHeader>
-                  <div>
-                    <h2 className="text-sm font-medium text-[var(--foreground)]">{tpl.name}</h2>
-                    <p className="text-xs text-[var(--foreground-muted)]">
-                      {`v${tpl.version} · ${tpl.conflictStrategy}`}
-                    </p>
+        <TabsContent value="overview" className="min-w-0 space-y-4 pt-2">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <Input
+              aria-label="Search templates"
+              placeholder="Search templates or conflict strategies…"
+              value={templateSearch}
+              onChange={(e) => setTemplateSearch(e.target.value)}
+              className="h-9 sm:max-w-xs"
+            />
+            <span className="text-xs text-[var(--foreground-muted)] tabular-nums">
+              {filteredTemplates.length} template{filteredTemplates.length === 1 ? '' : 's'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+            {filteredTemplates.map((tpl) => (
+              <Card
+                key={tpl.templateId}
+                className="flex min-w-0 flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <div className="flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-navigation)] border border-[var(--border)] bg-[var(--surface-elevated)]/45 text-[var(--foreground)]">
+                      <Icon name={templateIcon(tpl.templateId)} size={16} />
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="truncate text-sm font-bold text-[var(--foreground)]">
+                        {tpl.name}
+                      </h2>
+                      <p className="truncate font-mono text-[0.6875rem] text-[var(--foreground-muted)]">
+                        v{tpl.version} · {tpl.templateId}
+                      </p>
+                    </div>
                   </div>
-                </PanelHeader>
-                <PanelBody className="space-y-2 text-xs text-[var(--foreground-muted)]">
-                  <p>{tpl.description}</p>
-                  <div className="flex flex-wrap gap-1">
-                    {tpl.supportedCommands.slice(0, 3).map((cmd) => (
-                      <Badge key={cmd} tone="neutral">
-                        {cmd}
-                      </Badge>
-                    ))}
-                  </div>
-                  <p className="text-[11px]">{tpl.laboratoryOnlyNotice}</p>
-                </PanelBody>
-              </ContentPanel>
+                </div>
+
+                <p className="text-xs leading-relaxed text-[var(--foreground-muted)]">
+                  {tpl.description}
+                </p>
+
+                <div className="flex flex-wrap gap-1">
+                  {tpl.supportedCommands.slice(0, 3).map((cmd) => (
+                    <Badge key={cmd} tone="neutral" size="compact">
+                      {cmd}
+                    </Badge>
+                  ))}
+                </div>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="mt-auto w-full rounded-full"
+                  onClick={() => setSelectedTemplate(tpl)}
+                >
+                  Use template
+                </Button>
+              </Card>
             ))}
           </div>
-          <ContentPanel>
-            <PanelHeader>
-              <div>
-                <h2 className="text-sm font-medium text-[var(--foreground)]">
-                  Chaos Studio &amp; Playground Integration
-                </h2>
-                <p className="text-xs text-[var(--foreground-muted)]">
-                  {`${DOMAIN_CHAOS_ACTIONS.length} registered domain actions · ${DOMAIN_CHAOS_ASSERTIONS.length} invariant assertions`}
-                </p>
-              </div>
-            </PanelHeader>
-            <PanelBody className="flex flex-wrap gap-1.5">
-              {DOMAIN_CHAOS_ASSERTIONS.map((a) => (
-                <Badge key={a} tone="info">
-                  {a}
+
+          <Card className="space-y-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-[var(--foreground)]">
+                Chaos Studio &amp; Playground assertions
+              </h2>
+              <span className="font-mono text-xs text-[var(--foreground-muted)] tabular-nums">
+                {DOMAIN_CHAOS_ACTIONS.length} actions · {DOMAIN_CHAOS_ASSERTIONS.length} assertions
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {DOMAIN_CHAOS_ASSERTIONS.map((assertion) => (
+                <Badge key={assertion} tone="info" size="compact">
+                  {assertion}
                 </Badge>
               ))}
-            </PanelBody>
-          </ContentPanel>
+            </div>
+          </Card>
         </TabsContent>
 
-        <TabsContent value="inventory" className="space-y-4 pt-4">
-          <ContentPanel>
-            <PanelHeader>
-              <div>
-                <h2 className="text-sm font-medium text-[var(--foreground)]">
-                  Distributed Inventory Lab
-                </h2>
-                <p className="text-xs text-[var(--foreground-muted)]">
-                  Initial stock: 100 units · Immutable movements with authoritative validation and
-                  zero silent clamping.
-                </p>
-              </div>
-            </PanelHeader>
-            <PanelBody className="space-y-4">
-              <div className="flex flex-wrap items-end gap-3">
-                <FormField className="w-56">
-                  <FieldLabel htmlFor="inv-order">Authoritative processing order</FieldLabel>
-                  <Select
-                    id="inv-order"
-                    value={invOrder}
-                    onValueChange={(val) =>
-                      setInvOrder(val === 'beta_first' ? 'beta_first' : 'alpha_first')
-                    }
-                    options={[
-                      { value: 'alpha_first', label: 'Alpha first, then Beta' },
-                      { value: 'beta_first', label: 'Beta first, then Alpha' },
-                    ]}
-                  />
-                </FormField>
-                <Button size="sm" onClick={() => runInventoryLab('concurrent_valid')}>
-                  Reconnect &amp; synchronize (10 / 20)
-                </Button>
-                <Button size="sm" variant="destructive" onClick={() => runInventoryLab('oversell')}>
-                  Load concurrent overselling (70 / 50)
-                </Button>
-              </div>
-
-              {invResult ? (
-                <div className="space-y-3">
-                  <div className="grid gap-3 md:grid-cols-3">
-                    <div className="rounded border border-[var(--border)] bg-[var(--surface)] p-3">
-                      <span className="text-xs text-[var(--foreground-muted)]">
-                        Authoritative stock
-                      </span>
-                      <p className="font-mono text-2xl font-semibold text-[var(--foreground)]">
-                        {invResult.finalOnHand} units
-                      </p>
-                    </div>
-                    <div className="rounded border border-[var(--border)] bg-[var(--surface)] p-3">
-                      <span className="text-xs text-[var(--foreground-muted)]">Device Alpha</span>
-                      <div className="mt-1 flex items-center gap-2">
-                        <Badge tone={statusBadgeTone(invResult.alphaStatus)}>
-                          {invResult.alphaStatus}
-                        </Badge>
-                        {invResult.alphaReason ? (
-                          <span className="text-xs text-[var(--foreground-muted)]">
-                            {invResult.alphaReason}
-                          </span>
-                        ) : null}
-                      </div>
-                    </div>
-                    <div className="rounded border border-[var(--border)] bg-[var(--surface)] p-3">
-                      <span className="text-xs text-[var(--foreground-muted)]">Device Beta</span>
-                      <div className="mt-1 flex items-center gap-2">
-                        <Badge tone={statusBadgeTone(invResult.betaStatus)}>
-                          {invResult.betaStatus}
-                        </Badge>
-                        {invResult.betaReason ? (
-                          <span className="text-xs text-[var(--foreground-muted)]">
-                            {invResult.betaReason}
-                          </span>
-                        ) : null}
-                      </div>
-                    </div>
-                  </div>
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Invariant</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead>Actual</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {invResult.invariants.map((inv) => (
-                        <TableRow key={inv.invariantId}>
-                          <TableCell className="font-mono text-xs">{inv.invariantId}</TableCell>
-                          <TableCell>
-                            <Badge tone={statusBadgeTone(inv.status)}>{inv.status}</Badge>
-                          </TableCell>
-                          <TableCell className="text-xs">{inv.actual}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              ) : (
-                <p className="text-xs text-[var(--foreground-muted)]">
-                  Run either scenario above to evaluate real movement logs and domain invariants.
-                </p>
-              )}
-            </PanelBody>
-          </ContentPanel>
+        <TabsContent value="inventory" className="min-w-0 pt-2">
+          <InventoryLabPanel
+            workspaceId={workspaceId}
+            projectId={projectId}
+            sourceDevice={a}
+            peerDevice={b}
+            result={invResult}
+            onResultChange={setInvResult}
+          />
         </TabsContent>
 
-        <TabsContent value="ledger" className="space-y-4 pt-4">
-          <ContentPanel>
-            <PanelHeader>
-              <div>
-                <h2 className="text-sm font-medium text-[var(--foreground)]">
-                  Exact Double-Entry Financial Ledger
-                </h2>
-                <p className="text-xs text-[var(--foreground-muted)]">
-                  BigInt minor units (INR scale 2, JPY scale 0, KWD scale 3) · Lost-ack idempotency
-                  &amp; immutable compensating reversals.
-                </p>
-              </div>
-            </PanelHeader>
-            <PanelBody className="space-y-4">
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" onClick={() => runLedgerDemo(false)}>
-                  Run ₹1,000 transfer + lost-ack retry
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => runLedgerDemo(true)}>
-                  Run transfer + compensating reversal
-                </Button>
-              </div>
-              {ledgerSummary ? (
-                <div className="space-y-3">
-                  <div className="grid gap-3 md:grid-cols-4">
-                    <div className="rounded border border-[var(--border)] bg-[var(--surface)] p-3">
-                      <span className="text-xs text-[var(--foreground-muted)]">Operating Cash</span>
-                      <p className="font-mono text-lg font-semibold">
-                        {ledgerSummary.cashFormatted}
-                      </p>
-                    </div>
-                    <div className="rounded border border-[var(--border)] bg-[var(--surface)] p-3">
-                      <span className="text-xs text-[var(--foreground-muted)]">
-                        Settlement Escrow
-                      </span>
-                      <p className="font-mono text-lg font-semibold">
-                        {ledgerSummary.escrowFormatted}
-                      </p>
-                    </div>
-                    <div className="rounded border border-[var(--border)] bg-[var(--surface)] p-3">
-                      <span className="text-xs text-[var(--foreground-muted)]">Retry outcome</span>
-                      <div className="mt-1">
-                        <Badge tone={statusBadgeTone(ledgerSummary.retryStatus)}>
-                          {ledgerSummary.retryStatus}
-                        </Badge>
-                      </div>
-                    </div>
-                    <div className="rounded border border-[var(--border)] bg-[var(--surface)] p-3">
-                      <span className="text-xs text-[var(--foreground-muted)]">
-                        Journal tx count
-                      </span>
-                      <p className="font-mono text-lg font-semibold">{ledgerSummary.txCount}</p>
-                    </div>
-                  </div>
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Invariant</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead>Evidence</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {ledgerSummary.invariants.map((inv) => (
-                        <TableRow key={inv.invariantId}>
-                          <TableCell className="font-mono text-xs">{inv.invariantId}</TableCell>
-                          <TableCell>
-                            <Badge tone={statusBadgeTone(inv.status)}>{inv.status}</Badge>
-                          </TableCell>
-                          <TableCell className="text-xs">{inv.actual}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              ) : null}
-            </PanelBody>
-          </ContentPanel>
+        <TabsContent value="ledger" className="min-w-0 pt-2">
+          <FinancialLedgerPanel
+            workspaceId={workspaceId}
+            projectId={projectId}
+            sourceDevice={a}
+            result={ledgerResult}
+            onResultChange={setLedgerResult}
+          />
         </TabsContent>
 
-        <TabsContent value="synthetic" className="space-y-4 pt-4">
-          <ContentPanel>
-            <PanelHeader>
-              <div>
-                <h2 className="text-sm font-medium text-[var(--foreground)]">
-                  Seeded Synthetic Data Generator
-                </h2>
-                <p className="text-xs text-[var(--foreground-muted)]">
-                  {`Deterministic fingerprint: ${generated.configFingerprint.slice(0, 16)}… · Synthetic @example.invalid domains only.`}
-                </p>
-              </div>
-            </PanelHeader>
-            <PanelBody className="space-y-3">
-              <div className="flex flex-wrap items-end gap-3">
-                <FormField className="w-52">
-                  <FieldLabel htmlFor="gen-domain">Template domain</FieldLabel>
-                  <Select
-                    id="gen-domain"
-                    value={genDomain}
-                    onValueChange={(val) => setGenDomain(val as DomainType)}
-                    options={DOMAIN_TEMPLATES_V1.map((t) => ({
-                      value: t.templateId,
-                      label: t.name,
-                    }))}
-                  />
-                </FormField>
-                <FormField className="w-44">
-                  <FieldLabel htmlFor="gen-seed">Deterministic seed</FieldLabel>
-                  <Input
-                    id="gen-seed"
-                    value={genSeed}
-                    onChange={(e) => setGenSeed(e.target.value)}
-                  />
-                </FormField>
-                <FormField className="w-52">
-                  <FieldLabel htmlFor="gen-search">Filter generated rows</FieldLabel>
-                  <Input
-                    id="gen-search"
-                    placeholder="Search records..."
-                    value={genSearch}
-                    onChange={(e) => setGenSearch(e.target.value)}
-                  />
-                </FormField>
-              </div>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>ID</TableHead>
-                    <TableHead>Payload Preview</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredRecords.map((r) => (
-                    <TableRow key={String(r['id'])}>
-                      <TableCell className="font-mono text-xs">
-                        {String(r['id']).slice(0, 12)}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">{JSON.stringify(r)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-              <div className="rounded border border-[var(--border)] bg-[var(--surface)] p-3">
-                <p className="text-xs font-medium text-[var(--foreground)]">
-                  Formula-Injection-Safe CSV Export Preview (DATA-023)
-                </p>
-                <pre className="mt-1 overflow-x-auto font-mono text-[11px] text-[var(--foreground-muted)]">
-                  {csvSafeExport}
-                </pre>
-              </div>
-            </PanelBody>
-          </ContentPanel>
-
-          <ContentPanel>
-            <PanelHeader>
-              <div>
-                <h2 className="text-sm font-medium text-[var(--foreground)]">
-                  Safe CSV Import Validator (RFC 4180)
-                </h2>
-                <p className="text-xs text-[var(--foreground-muted)]">
-                  Blocks oversized payloads, prototype keys, and malformed quoting before any
-                  mutation.
-                </p>
-              </div>
-            </PanelHeader>
-            <PanelBody className="space-y-2">
-              <FormField>
-                <FieldLabel htmlFor="csv-import-text">CSV input sample</FieldLabel>
-                <Input
-                  id="csv-import-text"
-                  value={csvInput}
-                  onChange={(e) => setCsvInput(e.target.value)}
-                />
-              </FormField>
-              <p className="text-xs text-[var(--foreground-muted)]">
-                Status:{' '}
-                <Badge tone={csvCheck.ok ? 'success' : 'danger'}>
-                  {csvCheck.ok ? `VALID (${csvCheck.rows.length} rows)` : 'REJECTED'}
-                </Badge>
-              </p>
-            </PanelBody>
-          </ContentPanel>
+        <TabsContent value="synthetic" className="min-w-0 pt-2">
+          <SyntheticImportPanel domain={syntheticDomain} onDomainChange={setSyntheticDomain} />
         </TabsContent>
       </Tabs>
+
+      {/* Template preview & open dialog */}
+      <Dialog
+        open={selectedTemplate !== null}
+        onOpenChange={(open) => !open && setSelectedTemplate(null)}
+      >
+        <DialogContent
+          title={selectedTemplate?.name ?? 'Template'}
+          description={selectedTemplate?.description ?? ''}
+          className="max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-md"
+          footer={
+            selectedTemplate ? (
+              <div className="flex w-full justify-end gap-2">
+                <Button variant="ghost" size="sm" onClick={() => setSelectedTemplate(null)}>
+                  Cancel
+                </Button>
+                <Button size="sm" onClick={() => handleUseTemplate(selectedTemplate)}>
+                  Open in studio
+                </Button>
+              </div>
+            ) : null
+          }
+        >
+          {selectedTemplate ? (
+            <div className="space-y-3 text-xs">
+              <dl className="divide-y divide-[var(--border)] rounded-[var(--radius-panel)] border border-[var(--border)] px-3">
+                <div className="flex items-center justify-between gap-2 py-2">
+                  <dt className="text-[var(--foreground-muted)]">Conflict strategy</dt>
+                  <dd className="min-w-0 truncate font-mono text-[var(--foreground)]">
+                    {selectedTemplate.conflictStrategy}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2 py-2">
+                  <dt className="text-[var(--foreground-muted)]">Collections</dt>
+                  <dd className="font-mono text-[var(--foreground)]">
+                    {selectedTemplate.requiredCollections.join(', ')}
+                  </dd>
+                </div>
+              </dl>
+              <div className="space-y-1">
+                <p className="font-medium text-[var(--foreground)]">Supported commands</p>
+                <div className="flex flex-wrap gap-1">
+                  {selectedTemplate.supportedCommands.map((cmd) => (
+                    <Badge key={cmd} tone="neutral" size="compact">
+                      {cmd}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+              <p className="leading-relaxed text-[var(--foreground-muted)]">
+                {selectedTemplate.laboratoryOnlyNotice}
+              </p>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </PageLayout>
   );
 }

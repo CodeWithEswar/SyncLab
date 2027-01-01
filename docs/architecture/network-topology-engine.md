@@ -18,6 +18,14 @@ Phase 22 builds an interactive distributed systems playground under `TOP-001`–
 - `computeDeterministicLayout`: `O(V log V)`.
 - `BoundedTrafficEventBuffer.push`: `O(1)` amortized dedup & bound enforcement.
 
-## Non-Goals
+## Using Topology Studio
 
-No latency/jitter/packet-loss/duplication/reordering fault injection (Phase 23), no Chaos Studio (Phase 24), no Time Machine (Phase 28), and no peer-to-peer routing edges (`TOP-028`).
+Select a node or a wire to inspect it. The accessible list offers the same selection without dragging. Right-click a card to focus it. The view menu controls layers, labels, grid, snapping, minimap and layout locking. Use Fit all for an overview. Narrow screens prioritize the first card when fitting everything would make text unreadable.
+
+With the canvas focused, V selects, H pans, Space temporarily pans and plus/minus zoom. Shift+1 fits everything and Shift+2 focuses selection. Ctrl/Cmd+Z undoes layout changes and adding Shift redoes them. Escape clears selection or exits expanded mode. History holds 30 presentation changes. It cannot undo transport actions.
+
+Coordinates, orientation, viewport and view preferences stay in this browser under the account, workspace and project key. Only final drag positions are saved. Layout storage has no authority over registry membership, synchronization, checkpoints or relationships. The Fastify layout endpoints do not provide live persistence. Clearing site data loses the personal layout.
+
+Device controls act on the registered browser lab through its runtime manager. The inspector reads queue counts, inventory, recent push evidence and pull cursor from that lab. The comparison uses the first other registered device and applies only to the inventory captured at the indicated boundary. Studio links open separate tools. Scenario outcomes do not describe live network incidents.
+
+Public monitoring reports API and database observations independently. Missing or stale evidence leaves connectivity unknown. Realtime is shown only with service evidence and represents wake-up signals. Links describe configured relationships. Lab runs do not establish activity on public service edges. No peer-to-peer links are supported.

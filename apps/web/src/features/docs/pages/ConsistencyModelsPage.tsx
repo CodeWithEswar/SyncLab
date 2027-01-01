@@ -396,12 +396,12 @@ export function ConsistencyModelsPage() {
 
           <DocsSteps>
             <DocsStep title="Isolate a replica in Device Studio (/devices)">
-              Observe immediate local write visibility on <strong>Device Alpha</strong> while{' '}
-              <strong>Device Beta</strong> continues showing the prior state.
+              Register and start a replica. Choose Isolate transport and observe its independent
+              runtime state.
             </DocsStep>
-            <DocsStep title="Restore transport & synchronize">
-              Click <strong>Enable transport</strong> and manually sync both replicas; inspect
-              matching counts and verify digests in <InlineCode>/convergence</InlineCode>.
+            <DocsStep title="Restore transport and compare snapshots">
+              Choose Restore transport. Explore separate scenario digests in{' '}
+              <InlineCode>/convergence</InlineCode>.
             </DocsStep>
           </DocsSteps>
         </section>

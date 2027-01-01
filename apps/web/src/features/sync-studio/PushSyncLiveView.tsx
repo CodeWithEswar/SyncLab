@@ -1,5 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useReplicaPicker } from '../devices/ReplicaPicker';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { crossTabBus } from '../../lib/realtime/cross-tab-bus';
+import { queryKeys } from '../../lib/realtime/query-keys';
+import { realtimeHub } from '../../lib/realtime/realtime-hub';
 import { useNavigate } from 'react-router';
 import {
   Alert,
@@ -37,13 +41,24 @@ import {
   WorkspaceAvatar,
   useToast,
 } from '@synclab/ui';
-import { generateOperationId } from '@synclab/protocol';
+import {
+  generateBatchId,
+  generateOperationId,
+  generateRequestId,
+  PROTOCOL_VERSION,
+  type PushResponseV1,
+} from '@synclab/protocol';
 import { deriveDatabaseId } from '@synclab/storage-contracts';
 import { useLocalDatabase } from '../../lib/sqlite/useLocalDatabase';
 import { useAuth } from '../auth/providers/AuthProvider';
 import { ExpandableTable } from '../local-storage/ExpandableTable';
 import { avatarConfigToPreferences } from '../workspaces/useWorkspaceAvatarPreferences';
 import { ApiClientError, apiRequest } from '../workspaces/workspace-api';
+import {
+  CreateAndPushDialog,
+  type CreateAndPushInput,
+  type LiveCollectionOption,
+} from './CreateAndPushDialog';
 import {
   fetchApiReadiness,
   getOrCreateBrowserDeviceUuid,
@@ -93,6 +108,7 @@ export function PushSyncLiveView({
   const [lastRetention, setLastRetention] = useState<LiveRetentionDryRunResponse | null>(null);
   const [inspectReceipt, setInspectReceipt] = useState<LiveReceiptItem | null>(null);
   const [inspectChange, setInspectChange] = useState<LiveChangeLogItem | null>(null);
+  const [createPushOpen, setCreatePushOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
 
   const isAuth = accessMode === 'authenticated';
@@ -101,7 +117,7 @@ export function PushSyncLiveView({
 
   // Verified live backend readiness (never infers from hardcoded flags or env leaks).
   const readinessQuery = useQuery({
-    queryKey: ['api-readiness', apiBaseUrl],
+    queryKey: queryKeys.monitoring.readiness(apiBaseUrl),
     queryFn: ({ signal }) => fetchApiReadiness(apiBaseUrl, signal),
     staleTime: 30_000,
   });
@@ -111,7 +127,7 @@ export function PushSyncLiveView({
   const dbReady = readinessQuery.data?.checks.database?.status === 'ready';
 
   const receiptsQuery = useQuery({
-    queryKey: ['sync-receipts', identity?.userId ?? 'anon', workspace.id, project.id],
+    queryKey: queryKeys.sync.receipts(identity?.userId, workspace.id, project.id),
     enabled: isAuth,
     queryFn: async ({ signal }) => {
       const token = await getAccessToken();
@@ -126,7 +142,7 @@ export function PushSyncLiveView({
   });
 
   const changeLogQuery = useQuery({
-    queryKey: ['sync-change-log', identity?.userId ?? 'anon', workspace.id, project.id],
+    queryKey: queryKeys.sync.changeLog(identity?.userId, workspace.id, project.id),
     enabled: isAuth,
     queryFn: async ({ signal }) => {
       const token = await getAccessToken();
@@ -141,7 +157,7 @@ export function PushSyncLiveView({
   });
 
   const opsQuery = useQuery({
-    queryKey: ['project-operations', identity?.userId ?? 'anon', workspace.id, project.id],
+    queryKey: queryKeys.sync.operations(identity?.userId, workspace.id, project.id),
     enabled: isAuth,
     queryFn: async ({ signal }) => {
       const token = await getAccessToken();
@@ -155,16 +171,47 @@ export function PushSyncLiveView({
     },
   });
 
+  const collectionsQuery = useQuery({
+    queryKey: queryKeys.collections.projectList(identity?.userId, workspace.id, project.id),
+    enabled: isAuth && createPushOpen,
+    queryFn: async ({ signal }) => {
+      const token = await getAccessToken();
+      if (!token) throw new Error('Sign in required.');
+      return apiRequest<{ collections: readonly LiveCollectionOption[] }>(
+        apiBaseUrl,
+        `/v1/workspaces/${encodeURIComponent(workspace.id)}/projects/${encodeURIComponent(project.id)}/collections`,
+        token,
+        { signal },
+      );
+    },
+  });
+
+  // Coalesced wake-up listener: when another device/tab commits a change_log row,
+  // refresh authoritative change-log & receipts without bypassing the sync protocol.
+  useEffect(() => {
+    if (!isAuth) return undefined;
+    return realtimeHub.onSyncWakeup((wsId, projId) => {
+      if (wsId !== workspace.id || projId !== project.id) return;
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.sync.changeLog(identity?.userId, workspace.id, project.id),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.sync.receipts(identity?.userId, workspace.id, project.id),
+      });
+    });
+  }, [identity?.userId, isAuth, project.id, queryClient, workspace.id]);
+
   // Shared browser OPFS SQLite Worker status (same scope as Local Storage & Queue Studio).
+  const replica = useReplicaPicker();
   const localScope = useMemo(
     () => ({
       accountId: isAuth && identity?.userId ? identity.userId : 'guest-local',
       workspaceId: workspace.id,
       projectId: project.id,
-      deviceId: 'browser-primary',
+      deviceId: replica.deviceId,
       isGuest: !isAuth,
     }),
-    [identity?.userId, isAuth, project.id, workspace.id],
+    [replica.deviceId, identity?.userId, isAuth, project.id, workspace.id],
   );
   const localDbId = useMemo(() => {
     try {
@@ -176,7 +223,7 @@ export function PushSyncLiveView({
   const localDb = useLocalDatabase({
     databaseId: localDbId,
     scope: localScope,
-    autoOpen: false,
+    autoOpen: Boolean(replica.selected),
   });
 
   const receipts = receiptsQuery.data?.receipts ?? [];
@@ -193,6 +240,7 @@ export function PushSyncLiveView({
   };
 
   const handlePull = async () => {
+    if (replica.lab) return;
     if (!isAuth || syncing) return;
     setSyncing(true);
     try {
@@ -236,12 +284,14 @@ export function PushSyncLiveView({
   };
 
   const handleSyncNow = async () => {
+    if (replica.lab) return;
     if (!isAuth || syncing) return;
     await handlePull();
     await refreshAll();
   };
 
   const handleBootstrap = async () => {
+    if (replica.lab) return;
     if (!isAuth || syncing) return;
     setSyncing(true);
     try {
@@ -271,6 +321,133 @@ export function PushSyncLiveView({
       notify({
         title: 'Bootstrap failed',
         description: err instanceof Error ? err.message : 'Unable to read snapshot manifest.',
+        variant: 'error',
+      });
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleCreateAndPush = async (input: CreateAndPushInput) => {
+    if (replica.lab) return;
+    if (!isAuth || syncing) return;
+    setSyncing(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) throw new Error('Sign in required to push records.');
+      const operationId = generateOperationId();
+      const operation =
+        input.type === 'delete'
+          ? { type: 'delete' as const }
+          : {
+              type: input.type,
+              payload: input.payload ?? {},
+            };
+      const res = await apiRequest<PushResponseV1>(apiBaseUrl, '/v1/sync/push', token, {
+        method: 'POST',
+        body: JSON.stringify({
+          messageType: 'sync.push.request',
+          protocolVersion: PROTOCOL_VERSION,
+          requestId: generateRequestId(),
+          batchId: generateBatchId(),
+          workspaceId: workspace.id,
+          projectId: project.id,
+          deviceId: browserDeviceId,
+          operations: [
+            {
+              protocolVersion: PROTOCOL_VERSION,
+              operationId,
+              workspaceId: workspace.id,
+              projectId: project.id,
+              deviceId: browserDeviceId,
+              collectionId: input.collectionId,
+              recordId: input.recordId,
+              operation,
+              baseRevision: input.type === 'create' ? null : input.baseRevision,
+              schemaVersion: input.schemaVersion,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+        }),
+      });
+
+      const ack = res.results[0];
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.sync.receipts(identity?.userId, workspace.id, project.id),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.sync.changeLog(identity?.userId, workspace.id, project.id),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.sync.operations(identity?.userId, workspace.id, project.id),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.projects.summary(identity?.userId, workspace.id, project.id),
+        }),
+      ]);
+
+      if (identity?.userId && ack?.status === 'applied') {
+        crossTabBus.publish({
+          eventType: 'sync.receipt.committed',
+          scope: 'project',
+          entityType: 'receipt',
+          accountId: identity.userId,
+          workspaceId: workspace.id,
+          projectId: project.id,
+          entityId: ack.operationId,
+          executionScope: 'live',
+        });
+      }
+
+      if (!ack) {
+        notify({
+          title: 'No acknowledgement returned',
+          description: 'Refresh receipts to verify commit status.',
+          variant: 'warning',
+        });
+      } else if (ack.status === 'applied') {
+        setCreatePushOpen(false);
+        setActiveTab('receipts');
+        notify({
+          title: `Committed v${ack.resultRevision}`,
+          description: ack.changeLogSequence
+            ? `Receipt persisted · change-log seq #${ack.changeLogSequence}`
+            : 'Authoritative receipt persisted in PostgreSQL.',
+          variant: 'success',
+        });
+      } else if (ack.status === 'duplicate') {
+        setCreatePushOpen(false);
+        notify({
+          title: 'Duplicate delivery deduplicated',
+          description: `Original revision v${ack.originalResultRevision} preserved.`,
+          variant: 'info',
+        });
+      } else if (ack.status === 'conflict') {
+        setCreatePushOpen(false);
+        setActiveTab('receipts');
+        notify({
+          title: 'Conflict detected',
+          description: `Server is at revision v${ack.serverRevision}.`,
+          variant: 'warning',
+        });
+      } else if (ack.status === 'rejected') {
+        notify({
+          title: `Rejected: ${ack.errorCode}`,
+          description: ack.message,
+          variant: 'error',
+        });
+      } else {
+        notify({
+          title: `Push outcome: ${ack.status}`,
+          description: 'Refresh receipts to inspect the server outcome.',
+          variant: 'warning',
+        });
+      }
+    } catch (err) {
+      notify({
+        title: 'Push failed',
+        description: err instanceof Error ? err.message : 'Unable to push record to PostgreSQL.',
         variant: 'error',
       });
     } finally {
@@ -329,8 +506,16 @@ export function PushSyncLiveView({
         ? 'API unreachable'
         : 'Sync unavailable';
 
+  if (replica.lab)
+    return (
+      <div className="w-full min-w-0 space-y-4">
+        {replica.picker}
+        {replica.panel}
+      </div>
+    );
   return (
-    <div className="space-y-4">
+    <div className="w-full min-w-0 space-y-4">
+      {replica.picker}
       {/* Compact live status & action toolbar */}
       <Card className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3.5 sm:p-4">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-between">
@@ -450,7 +635,7 @@ export function PushSyncLiveView({
             <Button
               type="button"
               size="sm"
-              disabled={!isAuth || !postgresReady || syncing}
+              disabled={replica.lab || !isAuth || !postgresReady || syncing}
               loading={syncing}
               onClick={() => void handleSyncNow()}
               className="h-8 flex-1 rounded-full px-3 text-xs whitespace-nowrap sm:flex-none"
@@ -470,23 +655,31 @@ export function PushSyncLiveView({
                   <Icon name="chevronDown" size={13} />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-[13.5rem]">
+              <DropdownMenuContent align="end" className="min-w-[14rem]">
                 <DropdownMenuItem
-                  disabled={!isAuth || !postgresReady || syncing}
+                  disabled={replica.lab || !isAuth || !postgresReady || syncing}
+                  onSelect={() => setCreatePushOpen(true)}
+                >
+                  <Icon name="add" size={14} />
+                  Create &amp; push record…
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  disabled={replica.lab || !isAuth || !postgresReady || syncing}
                   onSelect={() => void handlePull()}
                 >
                   <Icon name="download" size={14} />
                   Pull changes
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  disabled={!isAuth || !postgresReady || syncing}
+                  disabled={replica.lab || !isAuth || !postgresReady || syncing}
                   onSelect={() => void handleBootstrap()}
                 >
                   <Icon name="database" size={14} />
                   Snapshot bootstrap
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  disabled={!isAuth || !postgresReady || syncing}
+                  disabled={replica.lab || !isAuth || !postgresReady || syncing}
                   onSelect={() => void handleRetentionDryRun()}
                 >
                   <Icon name="shield" size={14} />
@@ -608,7 +801,7 @@ export function PushSyncLiveView({
 
       {/* Single-line scrollable inspector tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <div className="overflow-x-auto pb-1">
+        <div className="scrollbar-none overflow-x-auto pb-1">
           <TabsList className="inline-flex w-max min-w-full flex-nowrap sm:w-auto sm:min-w-0">
             <TabsTrigger value="overview" className="whitespace-nowrap">
               Overview
@@ -885,26 +1078,27 @@ export function PushSyncLiveView({
             <h2 className="text-sm font-semibold text-[var(--foreground)]">
               Checkpoint &amp; snapshot state
             </h2>
-            <dl className="grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
-              <div className="space-y-1">
-                <dt className="text-[var(--foreground-muted)]">Browser device ID</dt>
-                <dd>
+            <dl className="divide-y divide-[var(--border)] text-xs sm:grid sm:grid-cols-3 sm:gap-4 sm:divide-y-0">
+              <div className="flex items-center justify-between gap-3 py-2.5 first:pt-0 sm:flex-col sm:items-start sm:justify-start sm:gap-1 sm:py-0">
+                <dt className="shrink-0 text-[var(--foreground-muted)]">Browser device ID</dt>
+                <dd className="min-w-0">
                   <CopyableValue
                     value={browserDeviceId}
                     displayValue={truncateSyncId(browserDeviceId)}
                     label="Copy browser device ID"
+                    className="max-w-full"
                   />
                 </dd>
               </div>
-              <div className="space-y-1">
-                <dt className="text-[var(--foreground-muted)]">Server high-water seq</dt>
+              <div className="flex items-center justify-between gap-3 py-2.5 sm:flex-col sm:items-start sm:justify-start sm:gap-1 sm:py-0">
+                <dt className="shrink-0 text-[var(--foreground-muted)]">Server high-water seq</dt>
                 <dd className="font-mono text-sm font-semibold text-[var(--foreground)] tabular-nums">
                   #{highWaterSeq}
                 </dd>
               </div>
-              <div className="space-y-1">
-                <dt className="text-[var(--foreground-muted)]">Last snapshot manifest</dt>
-                <dd className="font-mono text-xs text-[var(--foreground)]">
+              <div className="flex items-center justify-between gap-3 py-2.5 last:pb-0 sm:flex-col sm:items-start sm:justify-start sm:gap-1 sm:py-0">
+                <dt className="shrink-0 text-[var(--foreground-muted)]">Last snapshot manifest</dt>
+                <dd className="min-w-0 truncate text-right font-mono text-xs text-[var(--foreground)] sm:text-left">
                   {lastBootstrap
                     ? `${truncateSyncId(lastBootstrap.snapshotId)} (seq #${lastBootstrap.highWaterSequence})`
                     : 'Not loaded'}
@@ -916,31 +1110,34 @@ export function PushSyncLiveView({
 
         <TabsContent value="idempotency">
           <Card className="space-y-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-[var(--foreground)]">
+            <div className="flex flex-nowrap items-center justify-between gap-2">
+              <h2 className="truncate text-sm font-semibold text-[var(--foreground)]">
                 Idempotency &amp; retention policy
               </h2>
               <Button
                 size="compact"
                 variant="outline"
-                disabled={!isAuth || !postgresReady || syncing}
+                className="shrink-0 whitespace-nowrap"
+                disabled={replica.lab || !isAuth || !postgresReady || syncing}
                 onClick={() => void handleRetentionDryRun()}
               >
                 Run dry-run
               </Button>
             </div>
-            <dl className="grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
-              <div>
-                <dt className="text-[var(--foreground-muted)]">Canonical hash</dt>
+            <dl className="divide-y divide-[var(--border)] text-xs sm:grid sm:grid-cols-3 sm:gap-4 sm:divide-y-0">
+              <div className="flex items-center justify-between gap-3 py-2.5 first:pt-0 sm:flex-col sm:items-start sm:justify-start sm:gap-1 sm:py-0">
+                <dt className="shrink-0 text-[var(--foreground-muted)]">Canonical hash</dt>
                 <dd className="font-mono text-[var(--foreground)]">jcs-sha256-v1</dd>
               </div>
-              <div>
-                <dt className="text-[var(--foreground-muted)]">Uniqueness scope</dt>
-                <dd className="font-mono text-[var(--foreground)]">(workspace, project, op_id)</dd>
+              <div className="flex items-center justify-between gap-3 py-2.5 sm:flex-col sm:items-start sm:justify-start sm:gap-1 sm:py-0">
+                <dt className="shrink-0 text-[var(--foreground-muted)]">Uniqueness scope</dt>
+                <dd className="min-w-0 truncate text-right font-mono text-[var(--foreground)] sm:text-left">
+                  (workspace, project, op_id)
+                </dd>
               </div>
-              <div>
-                <dt className="text-[var(--foreground-muted)]">Retention dry-run</dt>
-                <dd className="font-mono text-[var(--foreground)]">
+              <div className="flex items-center justify-between gap-3 py-2.5 last:pb-0 sm:flex-col sm:items-start sm:justify-start sm:gap-1 sm:py-0">
+                <dt className="shrink-0 text-[var(--foreground-muted)]">Retention dry-run</dt>
+                <dd className="font-mono text-[var(--foreground)] tabular-nums">
                   {lastRetention
                     ? `${lastRetention.totalReceipts} receipts · ${lastRetention.retentionDays}d`
                     : 'Not evaluated'}
@@ -950,6 +1147,16 @@ export function PushSyncLiveView({
           </Card>
         </TabsContent>
       </Tabs>
+
+      <CreateAndPushDialog
+        open={createPushOpen}
+        onOpenChange={setCreatePushOpen}
+        collections={collectionsQuery.data?.collections ?? []}
+        loadingCollections={collectionsQuery.isLoading}
+        submitting={syncing}
+        onOpenDataFoundation={() => void navigate(`/w/${workspace.slug}/p/${project.slug}/data`)}
+        onSubmit={handleCreateAndPush}
+      />
 
       <Dialog open={inspectReceipt !== null} onOpenChange={(o) => !o && setInspectReceipt(null)}>
         <DialogContent

@@ -107,5 +107,6 @@ export const auditEventsQuerySchema = z
     outcome: z.enum(['success', 'denied', 'failure']).optional(),
     category: z.enum(['workspace', 'project', 'membership', 'invitation']).optional(),
     resourceType: z.string().trim().min(1).max(40).optional(),
+    projectId: z.string().uuid().optional(),
   })
   .strict();

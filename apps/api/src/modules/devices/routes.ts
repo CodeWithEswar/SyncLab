@@ -1,3 +1,6 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { ApiConfig } from '../../env.js';
+import { createUserSupabaseClient } from '../../infrastructure/supabase/client.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
@@ -17,6 +20,7 @@ const deviceParamsSchema = z
 const createDeviceBodySchema = z
   .object({
     workspaceId: z.string().uuid(),
+    registrationKey: z.string().uuid().optional(),
     displayName: z.string().trim().min(1).max(80),
     description: z.string().max(300).optional(),
     profile: z.enum(['desktop', 'laptop', 'mobile', 'tablet', 'server', 'custom']),
@@ -36,6 +40,7 @@ const updateDeviceBodySchema = z
   .strict();
 
 export interface DeviceRouteDependencies {
+  readonly config: ApiConfig;
   readonly authenticate: ReturnType<typeof createAuthenticateHook>;
   readonly authorization: AuthorizationService;
   readonly governanceRepository: GovernanceRepository | null;
@@ -47,6 +52,44 @@ export interface DeviceRouteDependencies {
  * browser-local SQLite workers remotely.
  */
 export function registerDeviceRoutes(app: FastifyInstance, deps: DeviceRouteDependencies): void {
+  async function registry(token: string, workspaceId: string, projectId: string) {
+    if (
+      !deps.config.SUPABASE_URL ||
+      !deps.config.SUPABASE_PUBLISHABLE_KEY ||
+      !deps.governanceRepository
+    )
+      throw new AppError(503, 'DEVICE_REGISTRY_UNAVAILABLE', 'Device registry is unavailable.');
+    const project = await deps.governanceRepository.getProjectByIdOrSlug(
+      token,
+      workspaceId,
+      projectId,
+    );
+    if (!project || project.status !== 'active')
+      throw new AppError(404, 'PROJECT_NOT_FOUND', 'Active project not found.');
+    const client = createUserSupabaseClient(deps.config, token);
+    const list = () =>
+      client
+        .from('devices')
+        .select(fields)
+        .eq('workspace_id', workspaceId)
+        .eq('project_id', projectId)
+        .eq('device_type', 'virtual')
+        .neq('status', 'decommissioned')
+        .is('retired_at', null);
+    return { client, list };
+  }
+  const fields =
+    'id,workspace_id,project_id,name,device_profile,replica_id,incarnation_id,created_at,created_by,metadata';
+  function failure(code: string): never {
+    if (code === 'PVD10')
+      throw new AppError(409, 'DEVICE_LIMIT', 'The project has reached its device quota.');
+    if (code === '42501') throw new AppError(403, 'FORBIDDEN', 'Device operation denied.');
+    throw new AppError(
+      503,
+      'DEVICE_REGISTRY_UNAVAILABLE',
+      'Device registry unavailable. Check database migrations and retry.',
+    );
+  }
   const guard = { preHandler: [deps.authenticate] };
 
   async function requireAccess(
@@ -54,6 +97,7 @@ export function registerDeviceRoutes(app: FastifyInstance, deps: DeviceRouteDepe
     workspaceId: string,
     actorId: string,
     action:
+      | 'audit:read'
       | 'device:read'
       | 'device:create'
       | 'device:update'
@@ -104,11 +148,10 @@ export function registerDeviceRoutes(app: FastifyInstance, deps: DeviceRouteDepe
     }
 
     await requireAccess(token, workspaceId, auth.userId, 'device:read');
-    return {
-      projectId: params.data.projectId,
-      devices: [],
-      storageStatus: 'not_enabled_live',
-    };
+    const { list } = await registry(token, workspaceId, params.data.projectId);
+    const { data, error } = await list().order('created_at');
+    if (error) failure(error.code);
+    return { devices: data, storageStatus: 'postgres' };
   });
 
   app.post('/v1/projects/:projectId/devices', guard, async (request) => {
@@ -129,11 +172,44 @@ export function registerDeviceRoutes(app: FastifyInstance, deps: DeviceRouteDepe
     }
 
     await requireAccess(token, body.data.workspaceId, auth.userId, 'device:create');
-    throw new AppError(
-      503,
-      'DEVICE_REGISTRY_UNAVAILABLE',
-      'Authoritative PostgreSQL Phase 21 device registry is not enabled live in this runtime.',
-    );
+    const { workspaceId, displayName, profile, registrationKey, ...metadata } = body.data;
+    const { client, list } = await registry(token, workspaceId, params.data.projectId);
+    const { data, error } = await client
+      .from('devices')
+      .insert({
+        workspace_id: workspaceId,
+        project_id: params.data.projectId,
+        created_by: auth.userId,
+        name: displayName,
+        device_profile: profile,
+        metadata,
+        registration_key: registrationKey,
+      })
+      .select(fields)
+      .single();
+    if (error) {
+      if (registrationKey && (error.code === '23505' || error.code === 'PVD10')) {
+        const previous = await list()
+          .eq('registration_key', registrationKey)
+          .eq('created_by', auth.userId)
+          .maybeSingle();
+        if (
+          previous.data &&
+          previous.data.name === displayName &&
+          previous.data.device_profile === profile &&
+          isDeepStrictEqual(previous.data.metadata, metadata)
+        )
+          return { device: previous.data };
+        if (previous.data)
+          throw new AppError(
+            409,
+            'REGISTRATION_KEY_REUSED',
+            'This registration was already submitted with different settings. Refresh the registry.',
+          );
+      }
+      failure(error.code);
+    }
+    return { device: data };
   });
 
   app.get('/v1/projects/:projectId/devices/:deviceId', guard, async (request) => {
@@ -150,6 +226,10 @@ export function registerDeviceRoutes(app: FastifyInstance, deps: DeviceRouteDepe
     }
 
     await requireAccess(token, workspaceId, auth.userId, 'device:read');
+    const { list } = await registry(token, workspaceId, params.data.projectId);
+    const { data, error } = await list().eq('id', params.data.deviceId).maybeSingle();
+    if (error) failure(error.code);
+    if (data) return { device: data };
     throw new AppError(404, 'DEVICE_NOT_FOUND', 'Device not found.');
   });
 
@@ -167,11 +247,24 @@ export function registerDeviceRoutes(app: FastifyInstance, deps: DeviceRouteDepe
     }
 
     await requireAccess(token, body.data.workspaceId, auth.userId, 'device:update');
-    throw new AppError(
-      503,
-      'DEVICE_REGISTRY_UNAVAILABLE',
-      'Authoritative PostgreSQL Phase 21 device registry is not enabled live in this runtime.',
-    );
+    const { workspaceId, displayName, profile, description } = body.data;
+    if (description !== undefined || (!displayName && !profile))
+      throw new AppError(400, 'INVALID_REQUEST', 'Supply a name or profile.');
+    const { client } = await registry(token, workspaceId, params.data.projectId);
+    const { data, error } = await client
+      .from('devices')
+      .update({ name: displayName, device_profile: profile })
+      .eq('workspace_id', workspaceId)
+      .eq('project_id', params.data.projectId)
+      .eq('id', params.data.deviceId)
+      .eq('device_type', 'virtual')
+      .neq('status', 'decommissioned')
+      .is('retired_at', null)
+      .select(fields)
+      .maybeSingle();
+    if (error) failure(error.code);
+    if (!data) throw new AppError(404, 'DEVICE_NOT_FOUND', 'Device not found.');
+    return { device: data };
   });
 
   app.post('/v1/projects/:projectId/devices/:deviceId/retire', guard, async (request) => {
@@ -191,7 +284,7 @@ export function registerDeviceRoutes(app: FastifyInstance, deps: DeviceRouteDepe
     throw new AppError(
       503,
       'DEVICE_REGISTRY_UNAVAILABLE',
-      'Authoritative PostgreSQL Phase 21 device registry is not enabled live in this runtime.',
+      'Retirement requires verification of outstanding replica work.',
     );
   });
 
@@ -209,7 +302,21 @@ export function registerDeviceRoutes(app: FastifyInstance, deps: DeviceRouteDepe
     }
 
     await requireAccess(token, workspaceId, auth.userId, 'device:read');
-    return { deviceId: params.data.deviceId, events: [] };
+    await requireAccess(token, workspaceId, auth.userId, 'audit:read');
+    const { client, list } = await registry(token, workspaceId, params.data.projectId);
+    const device = await list().eq('id', params.data.deviceId).maybeSingle();
+    if (device.error) failure(device.error.code);
+    if (!device.data) throw new AppError(404, 'DEVICE_NOT_FOUND', 'Device not found.');
+    const { data, error } = await client
+      .from('workspace_audit_events')
+      .select('id,action,actor_id,created_at')
+      .eq('workspace_id', workspaceId)
+      .eq('resource_type', 'device')
+      .eq('resource_id', params.data.deviceId)
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (error) failure(error.code);
+    return { events: data };
   });
 
   app.get('/v1/projects/:projectId/devices/:deviceId/diagnostics', guard, async (request) => {

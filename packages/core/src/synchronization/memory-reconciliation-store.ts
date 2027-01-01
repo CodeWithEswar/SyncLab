@@ -135,6 +135,14 @@ export class MemoryReconciliationStore implements PushReconciliationStore {
           updatedAt: input.recordedAt,
         });
 
+        const lease = op.leaseId ? tx.getLease(op.leaseId) : null;
+        if (
+          lease?.status === 'active' &&
+          lease.fencingToken === op.fencingToken &&
+          !lease.operationIds.some((id) => tx.getOperation(id)?.leaseId === lease.leaseId)
+        ) {
+          tx.updateLease(lease.leaseId, { status: 'released', releasedAt: input.recordedAt });
+        }
         tx.insertQueueEvent({
           id: generateOperationId(),
           operationId: op.operationId,
@@ -177,6 +185,18 @@ export class MemoryReconciliationStore implements PushReconciliationStore {
         };
       });
     });
+  }
+
+  /** Recover evidence only when it belongs to the restored queue. */
+  public restoreReceipts(rows: readonly LocalReceiptEvidence[]): void {
+    if (
+      this.receipts.size ||
+      rows.some(
+        (row) => this.queueStore.getOperation(row.operationId)?.fingerprint !== row.fingerprint,
+      )
+    )
+      throw new Error('Receipt does not match the restored operation.');
+    for (const row of rows) this.receipts.set(row.operationId, { ...row });
   }
 
   public listReceipts(): readonly LocalReceiptEvidence[] {

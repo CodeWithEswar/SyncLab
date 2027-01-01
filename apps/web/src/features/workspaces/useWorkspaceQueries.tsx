@@ -9,6 +9,7 @@ import {
   type WorkspaceType,
 } from '@synclab/permissions';
 import type { ShellOutletContext } from '../../layouts/application-shell/ApplicationShell';
+import { queryKeys } from '../../lib/realtime/query-keys';
 import { PageHeader, PageLayout } from '../../layouts/page-layout/PageLayout';
 import { useAuth } from '../auth/providers/AuthProvider';
 import {
@@ -27,7 +28,7 @@ export function useWorkspacesListQuery() {
   const { config } = useOutletContext<ShellOutletContext>();
   const { identity, accessMode, getAccessToken } = useAuth();
   return useQuery({
-    queryKey: ['workspaces', identity?.userId ?? 'anon'],
+    queryKey: queryKeys.workspaces.all(identity?.userId),
     enabled: accessMode === 'authenticated' && Boolean(identity?.userId),
     queryFn: async ({ signal }) => {
       const token = await getAccessToken();
@@ -47,7 +48,7 @@ export function useWorkspaceQuery(workspaceSlug: string | undefined) {
   const { config } = useOutletContext<ShellOutletContext>();
   const { identity, accessMode, getAccessToken } = useAuth();
   return useQuery({
-    queryKey: ['workspace', identity?.userId ?? 'anon', workspaceSlug ?? ''],
+    queryKey: queryKeys.workspaces.detail(identity?.userId, workspaceSlug),
     enabled: accessMode === 'authenticated' && Boolean(identity?.userId) && Boolean(workspaceSlug),
     queryFn: async ({ signal }) => {
       const token = await getAccessToken();
@@ -67,7 +68,7 @@ export function useProjectsQuery(workspaceId: string | undefined) {
   const { config } = useOutletContext<ShellOutletContext>();
   const { identity, accessMode, getAccessToken } = useAuth();
   return useQuery({
-    queryKey: ['projects', identity?.userId ?? 'anon', workspaceId ?? ''],
+    queryKey: queryKeys.projects.list(identity?.userId, workspaceId),
     enabled: accessMode === 'authenticated' && Boolean(identity?.userId) && Boolean(workspaceId),
     queryFn: async ({ signal }) => {
       const token = await getAccessToken();
@@ -87,7 +88,7 @@ export function useProjectQuery(workspaceId: string | undefined, projectSlug: st
   const { config } = useOutletContext<ShellOutletContext>();
   const { identity, accessMode, getAccessToken } = useAuth();
   return useQuery({
-    queryKey: ['project', identity?.userId ?? 'anon', workspaceId ?? '', projectSlug ?? ''],
+    queryKey: queryKeys.projects.detail(identity?.userId, workspaceId, projectSlug),
     enabled:
       accessMode === 'authenticated' &&
       Boolean(identity?.userId) &&
@@ -114,7 +115,7 @@ export function useProjectSummaryQuery(
   const { config } = useOutletContext<ShellOutletContext>();
   const { identity, accessMode, getAccessToken } = useAuth();
   return useQuery({
-    queryKey: ['project-summary', identity?.userId ?? 'anon', workspaceId ?? '', projectId ?? ''],
+    queryKey: queryKeys.projects.summary(identity?.userId, workspaceId, projectId),
     enabled:
       accessMode === 'authenticated' &&
       Boolean(identity?.userId) &&
@@ -138,7 +139,7 @@ export function useMembersQuery(workspaceId: string | undefined) {
   const { config } = useOutletContext<ShellOutletContext>();
   const { identity, accessMode, getAccessToken } = useAuth();
   return useQuery({
-    queryKey: ['members', identity?.userId ?? 'anon', workspaceId ?? ''],
+    queryKey: queryKeys.members.list(identity?.userId, workspaceId),
     enabled: accessMode === 'authenticated' && Boolean(identity?.userId) && Boolean(workspaceId),
     queryFn: async ({ signal }) => {
       const token = await getAccessToken();
@@ -162,7 +163,7 @@ export function useMemberPermissionsQuery(
   const { config } = useOutletContext<ShellOutletContext>();
   const { identity, accessMode, getAccessToken } = useAuth();
   return useQuery({
-    queryKey: ['member-permissions', identity?.userId ?? 'anon', workspaceId ?? '', memberId ?? ''],
+    queryKey: queryKeys.members.permissions(identity?.userId, workspaceId, memberId),
     enabled:
       enabled &&
       accessMode === 'authenticated' &&
@@ -186,7 +187,7 @@ export function useInvitationsQuery(workspaceId: string | undefined, enabled: bo
   const { config } = useOutletContext<ShellOutletContext>();
   const { identity, accessMode, getAccessToken } = useAuth();
   return useQuery({
-    queryKey: ['invitations', identity?.userId ?? 'anon', workspaceId ?? ''],
+    queryKey: queryKeys.invitations.list(identity?.userId, workspaceId),
     enabled:
       enabled &&
       accessMode === 'authenticated' &&
@@ -212,6 +213,7 @@ export interface AuditQueryOptions {
   readonly category?: AuditEventCategory;
   readonly outcome?: AuditEventOutcome;
   readonly resourceType?: string;
+  readonly projectId?: string;
 }
 
 function buildAuditQueryString(options: AuditQueryOptions): string {
@@ -221,6 +223,7 @@ function buildAuditQueryString(options: AuditQueryOptions): string {
   if (options.category) params.set('category', options.category);
   if (options.outcome) params.set('outcome', options.outcome);
   if (options.resourceType) params.set('resourceType', options.resourceType);
+  if (options.projectId) params.set('projectId', options.projectId);
   const qs = params.toString();
   return qs ? `?${qs}` : '';
 }
@@ -229,7 +232,7 @@ export function useAuditEventsQuery(workspaceId: string | undefined, enabled: bo
   const { config } = useOutletContext<ShellOutletContext>();
   const { identity, accessMode, getAccessToken } = useAuth();
   return useQuery({
-    queryKey: ['audit-events', identity?.userId ?? 'anon', workspaceId ?? '', limit],
+    queryKey: queryKeys.audit.recent(identity?.userId, workspaceId, limit),
     enabled:
       enabled &&
       accessMode === 'authenticated' &&
@@ -257,17 +260,7 @@ export function useAuditEventsPageQuery(
   const { config } = useOutletContext<ShellOutletContext>();
   const { identity, accessMode, getAccessToken } = useAuth();
   return useQuery({
-    queryKey: [
-      'audit-events',
-      identity?.userId ?? 'anon',
-      workspaceId ?? '',
-      'page',
-      options.limit ?? 20,
-      options.cursor ?? '',
-      options.category ?? '',
-      options.outcome ?? '',
-      options.resourceType ?? '',
-    ],
+    queryKey: queryKeys.audit.page(identity?.userId, workspaceId, options),
     enabled:
       enabled &&
       accessMode === 'authenticated' &&

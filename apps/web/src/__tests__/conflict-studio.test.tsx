@@ -9,6 +9,13 @@ import { createTestRouter } from '../app/router/createAppRouter';
 import { loadWebConfig } from '../env';
 import { AuthProvider } from '../features/auth/providers/AuthProvider';
 
+if (!HTMLElement.prototype.hasPointerCapture) {
+  HTMLElement.prototype.hasPointerCapture = () => false;
+}
+if (!HTMLElement.prototype.scrollIntoView) {
+  HTMLElement.prototype.scrollIntoView = () => {};
+}
+
 const TEST_CONFIG = loadWebConfig({
   VITE_APP_NAME: 'SyncLab',
   VITE_API_BASE_URL: 'http://localhost:4000',
@@ -47,12 +54,14 @@ describe('Conflict & Resolution Studio (Phases 17–18)', () => {
 
     expect(screen.getAllByText('overlapping_field_changes').length).toBeGreaterThan(0);
 
-    await user.click(screen.getByRole('button', { name: 'Different fields' }));
+    await user.click(screen.getByRole('combobox', { name: 'Conflict scenario' }));
+    await user.click(await screen.findByRole('option', { name: 'Different fields' }));
     await waitFor(() =>
       expect(screen.getAllByText('non_overlapping_field_changes').length).toBeGreaterThan(0),
     );
 
-    await user.click(screen.getByRole('button', { name: 'Update / Delete' }));
+    await user.click(screen.getByRole('combobox', { name: 'Conflict scenario' }));
+    await user.click(await screen.findByRole('option', { name: 'Update / Delete' }));
     await waitFor(() =>
       expect(screen.getAllByText('concurrent_update_delete').length).toBeGreaterThan(0),
     );
@@ -86,5 +95,5 @@ describe('Conflict & Resolution Studio (Phases 17–18)', () => {
     });
     expect(results.violations).toEqual([]);
     vi.unstubAllGlobals();
-  }, 20_000);
+  }, 25_000);
 });

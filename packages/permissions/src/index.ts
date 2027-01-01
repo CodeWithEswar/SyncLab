@@ -1206,3 +1206,25 @@ export {
   type NotificationView,
   type SafeNotificationMetadata,
 } from './notifications.js';
+
+export {
+  BoundedEventDeduplicator,
+  REALTIME_ALLOWED_TABLES,
+  REALTIME_CONNECTION_STATES,
+  REALTIME_EVENT_TYPES,
+  REALTIME_EXECUTION_SCOPES,
+  REALTIME_SCHEMA_VERSION,
+  REALTIME_SCOPES,
+  computeReconnectBackoffMs,
+  isAllowedRealtimeTable,
+  mapPostgresChangeToRealtimeEvent,
+  parseCrossTabMessage,
+  type PostgresChangeInput,
+  type PostgresChangeVerb,
+  type RealtimeAllowedTable,
+  type RealtimeConnectionState,
+  type RealtimeEventScope,
+  type RealtimeEventType,
+  type RealtimeExecutionScope,
+  type RealtimeSignalEnvelope,
+} from './realtime-events.js';

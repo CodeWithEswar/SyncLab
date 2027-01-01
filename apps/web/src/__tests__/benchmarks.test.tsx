@@ -50,7 +50,8 @@ describe('Benchmark Studio (Phase 30)', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Algorithm Arena' }));
     await user.click(screen.getByRole('button', { name: 'Run algorithm benchmark' }));
-    expect(await screen.findByText('Verified')).toBeInTheDocument();
+    expect((await screen.findAllByText(/Passed|Inconclusive/)).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole('button', { name: /Execution timeline/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Regression Policy' }));
     expect(screen.getByText('within_tolerance')).toBeInTheDocument();

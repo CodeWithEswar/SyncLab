@@ -1,3 +1,4 @@
+import { useReplicaPicker } from '../devices/ReplicaPicker';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
@@ -184,20 +185,28 @@ export default function LocalStorageStudioPage() {
 
   // Use immutable UUIDs (`workspace.id` / `project.id`) when project-scoped so renaming
   // a workspace or project never changes the derived database ID or orphans local data.
+  const replica = useReplicaPicker();
   const scope = useMemo(() => {
     const isGuest = accessMode !== 'authenticated' || !identity?.userId;
     return {
       accountId: isGuest ? 'guest-local' : identity.userId,
-      workspaceId: isProjectScoped
-        ? (workspace?.id ?? (workspaceSlug ? `ws-${workspaceSlug}` : 'local-sandbox'))
-        : 'local-sandbox',
-      projectId: isProjectScoped
-        ? (project?.id ?? (projectSlug ? `proj-${projectSlug}` : 'default'))
-        : 'default',
-      deviceId: 'browser-primary',
+      workspaceId:
+        replica.selected?.identity.workspaceId ??
+        (isProjectScoped
+          ? (workspace?.id ?? (workspaceSlug ? `ws-${workspaceSlug}` : 'local-sandbox'))
+          : 'local-sandbox'),
+      projectId:
+        replica.selected?.identity.projectId ??
+        (isProjectScoped
+          ? (project?.id ?? (projectSlug ? `proj-${projectSlug}` : 'default'))
+          : 'default'),
+      deviceId: replica.deviceId,
       isGuest,
     };
   }, [
+    replica.deviceId,
+    replica.selected?.identity.workspaceId,
+    replica.selected?.identity.projectId,
     accessMode,
     identity?.userId,
     isProjectScoped,
@@ -220,7 +229,7 @@ export default function LocalStorageStudioPage() {
   const localDb = useLocalDatabase({
     databaseId: derivedId,
     scope,
-    autoOpen: scopeResolved && derivedId !== 'invalid-scope',
+    autoOpen: !replica.blocked && scopeResolved && derivedId !== 'invalid-scope',
     onOpened: () => {
       void runProbe();
     },
@@ -373,6 +382,7 @@ export default function LocalStorageStudioPage() {
 
   const inspectorBody = (
     <div className="space-y-4">
+      {replica.picker}
       {!checking && (probeError || recommendedMode === 'memory' || isQuotaExhausted) ? (
         <RecoveryState
           {...(!probeError && recommendedMode === 'memory'

@@ -1,3 +1,4 @@
+import { useReplicaPicker } from '../devices/ReplicaPicker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router';
@@ -343,20 +344,28 @@ export default function QueueStudioPage() {
 
   // Share the exact same immutable UUID scope as Local Storage so the Live project
   // tab inspects the real browser OPFS SQLite Worker database.
+  const replica = useReplicaPicker();
   const localScope = useMemo(() => {
     const isGuest = accessMode !== 'authenticated' || !identity?.userId;
     return {
       accountId: isGuest ? 'guest-local' : identity.userId,
-      workspaceId: isProjectScoped
-        ? (workspace?.id ?? (workspaceSlug ? `ws-${workspaceSlug}` : 'local-sandbox'))
-        : 'local-sandbox',
-      projectId: isProjectScoped
-        ? (project?.id ?? (projectSlug ? `proj-${projectSlug}` : 'default'))
-        : 'default',
-      deviceId: 'browser-primary',
+      workspaceId:
+        replica.selected?.identity.workspaceId ??
+        (isProjectScoped
+          ? (workspace?.id ?? (workspaceSlug ? `ws-${workspaceSlug}` : 'local-sandbox'))
+          : 'local-sandbox'),
+      projectId:
+        replica.selected?.identity.projectId ??
+        (isProjectScoped
+          ? (project?.id ?? (projectSlug ? `proj-${projectSlug}` : 'default'))
+          : 'default'),
+      deviceId: replica.deviceId,
       isGuest,
     };
   }, [
+    replica.deviceId,
+    replica.selected?.identity.workspaceId,
+    replica.selected?.identity.projectId,
     accessMode,
     identity?.userId,
     isProjectScoped,
@@ -380,6 +389,7 @@ export default function QueueStudioPage() {
     databaseId: localDbId,
     scope: localScope,
     autoOpen:
+      !replica.blocked &&
       isProjectScoped &&
       activeMode === 'live' &&
       localScopeResolved &&
@@ -1362,8 +1372,14 @@ export default function QueueStudioPage() {
     }
   };
 
-  const liveProjectView = (
-    <div className="space-y-4">
+  const liveProjectView = replica.lab ? (
+    <div className="w-full min-w-0 space-y-4">
+      {replica.picker}
+      {replica.panel}
+    </div>
+  ) : (
+    <div className="w-full min-w-0 space-y-4">
+      {replica.picker}
       {/* Compact live identity & dual runtime status toolbar */}
       <Card className="flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:p-4">
         <div className="flex min-w-0 flex-1 flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
@@ -3188,20 +3204,25 @@ export default function QueueStudioPage() {
         title="Queue Management Studio"
         description="Inspect durable outbox/inbox state machines, deterministic topological batches, monotonic fencing leases, backpressure, and dead-letter recovery."
         status={
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="warning" size="compact">
-              In-memory sandbox
-            </Badge>
-            <Badge tone="outline" size="compact">
-              Outbox: {snapshot.totalOutbox}
-            </Badge>
-            <Badge tone="outline" size="compact">
-              Inbox: {inboxEntries.length}
-            </Badge>
-          </div>
+          replica.lab ? (
+            <Badge tone="neutral">Registered replica lab</Badge>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="warning" size="compact">
+                In-memory sandbox
+              </Badge>
+              <Badge tone="outline" size="compact">
+                Outbox: {snapshot.totalOutbox}
+              </Badge>
+              <Badge tone="outline" size="compact">
+                Inbox: {inboxEntries.length}
+              </Badge>
+            </div>
+          )
         }
       />
-      {simulatorBody}
+      {replica.hasDevices && replica.picker}
+      {replica.lab ? replica.panel : simulatorBody}
     </PageLayout>
   );
 }

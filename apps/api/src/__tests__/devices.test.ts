@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { loadApiConfig } from '../env.js';
@@ -53,10 +53,69 @@ describe('@synclab/api Phase 21 device routes', () => {
   let app: FastifyInstance | undefined;
 
   afterEach(async () => {
+    vi.unstubAllGlobals();
     if (app) {
       await app.close();
       app = undefined;
     }
+  });
+
+  it('checks project membership before using the scoped PostgREST registry and maps database quota errors', async () => {
+    const gov = new InMemoryGovernanceRepository();
+    const actor = USERS.alice;
+    const ws = await gov.createWorkspace(actor.token, {
+      name: 'Device lab',
+      slug: 'lab',
+      description: null,
+      type: 'team',
+      actorId: actor.id,
+      requestId: crypto.randomUUID(),
+    });
+    const project = await gov.createProject(actor.token, {
+      workspaceId: ws.id,
+      name: 'Test project',
+      slug: 'devices',
+      description: null,
+      createdBy: actor.id,
+      requestId: crypto.randomUUID(),
+    });
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json([{ name: 'Test' }]))
+      .mockResolvedValueOnce(
+        Response.json({ code: 'PVD10', message: 'Device quota reached' }, { status: 400 }),
+      );
+    vi.stubGlobal('fetch', fetcher);
+    app = await buildApp(
+      {
+        ...config,
+        SUPABASE_URL: 'https://registry.example.test',
+        SUPABASE_PUBLISHABLE_KEY: 'test-only',
+      },
+      { tokenVerifier: createVerifier(), governanceRepository: gov },
+    );
+    const headers = { authorization: 'Bearer ' + actor.token };
+    const url = '/v1/projects/' + project.id + '/devices';
+    const wrong = await app.inject({
+      method: 'GET',
+      headers,
+      url: '/v1/projects/' + PROJECT_ID + '/devices?workspaceId=' + ws.id,
+    });
+    expect(wrong.statusCode).toBe(404);
+    expect(fetcher).not.toHaveBeenCalled();
+    const list = await app.inject({ method: 'GET', headers, url: url + '?workspaceId=' + ws.id });
+    expect(list.statusCode).toBe(200);
+    expect(list.json().devices).toEqual([{ name: 'Test' }]);
+    const request = new URL(String(fetcher.mock.calls[0]?.[0]));
+    expect(request.searchParams.get('workspace_id')).toBe('eq.' + ws.id);
+    expect(request.searchParams.get('project_id')).toBe('eq.' + project.id);
+    const denied = await app.inject({
+      method: 'POST',
+      headers,
+      url,
+      payload: { workspaceId: ws.id, displayName: 'Test', profile: 'desktop' },
+    });
+    expect(denied.statusCode).toBe(409);
   });
 
   it('enforces auth, conceals non-member workspaces with 404, validates profile, and stays honest on 503', async () => {
@@ -101,8 +160,8 @@ describe('@synclab/api Phase 21 device routes', () => {
       url: `/v1/projects/${PROJECT_ID}/devices?workspaceId=${ws.id}`,
       headers: { authorization: `Bearer ${USERS.alice.token}` },
     });
-    expect(listOk.statusCode).toBe(200);
-    expect(listOk.json().devices).toEqual([]);
+    expect(listOk.statusCode).toBe(503);
+    expect(listOk.json().devices).toBeUndefined();
 
     const createHonest503 = await app.inject({
       method: 'POST',

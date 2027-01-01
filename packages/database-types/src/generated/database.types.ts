@@ -43,6 +43,12 @@ export interface DeviceRow {
   readonly project_id: string;
   readonly name: string;
   readonly device_type: DeviceTypeEnum;
+  readonly registration_key: string | null;
+  readonly replica_id: string | null;
+  readonly incarnation_id: string | null;
+  readonly device_profile: 'desktop' | 'mobile' | 'tablet' | 'laptop' | 'custom' | 'server';
+  readonly configuration_version: number;
+  readonly retired_at: string | null;
   readonly status: DeviceStatusEnum;
   readonly metadata: Json;
   readonly created_by: string;

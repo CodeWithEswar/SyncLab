@@ -120,9 +120,18 @@ export function computeDeterministicLayout(
     readonly origin?: GraphPoint;
   } = {},
 ): Readonly<Record<string, GraphPoint>> {
-  const hGap = options.horizontalSpacing ?? 280;
-  const vGap = options.verticalSpacing ?? 150;
-  const radius = options.radialRadius ?? 260;
+  const hGap = Math.max(
+    options.horizontalSpacing ?? 320,
+    ...nodes.map((n) => (n.width ?? 220) + 80),
+  );
+  const vGap = Math.max(
+    options.verticalSpacing ?? 176,
+    ...nodes.map((n) => (n.height ?? 110) + 60),
+  );
+  const radius = Math.max(
+    options.radialRadius ?? 320,
+    Math.ceil((Math.hypot(hGap, vGap) * nodes.length) / (2 * Math.PI)),
+  );
   const originX = options.origin?.x ?? 80;
   const originY = options.origin?.y ?? 80;
 
@@ -132,8 +141,21 @@ export function computeDeterministicLayout(
   );
 
   if (mode === 'manual') {
+    const fallback = computeDeterministicLayout(nodes, 'layered-horizontal', options);
+    const occupied = ordered.flatMap((n) => (n.position ? [n.position] : []));
     for (const n of ordered) {
-      result[n.id] = n.position ? { x: n.position.x, y: n.position.y } : { x: originX, y: originY };
+      if (n.position) {
+        result[n.id] = n.position;
+        continue;
+      }
+      let point = fallback[n.id] ?? { x: originX, y: originY };
+      while (
+        occupied.some((p) => Math.abs(p.x - point.x) < hGap && Math.abs(p.y - point.y) < vGap)
+      ) {
+        point = { x: point.x, y: point.y + vGap };
+      }
+      result[n.id] = point;
+      occupied.push(point);
     }
     return result;
   }

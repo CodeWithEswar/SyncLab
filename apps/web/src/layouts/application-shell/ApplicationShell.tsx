@@ -64,7 +64,7 @@ import {
 import { useAuth } from '../../features/auth/providers/AuthProvider';
 import { CreateWorkspaceDialog } from '../../features/workspaces/CreateWorkspaceDialog';
 import { NotificationInboxPopover } from '../../features/notifications/NotificationInboxPopover';
-import { useNotificationRealtimeSync } from '../../features/notifications/useNotifications';
+import { useGlobalRealtimeSync } from '../../lib/realtime/useRealtimeSync';
 import { SyncedWorkspaceAvatar } from '../../features/workspaces/SyncedWorkspaceAvatar';
 import { apiRequest, type WorkspaceSummaryDto } from '../../features/workspaces/workspace-api';
 import { useApiHealth, type ApiHealthResult } from '../../hooks/useApiHealth';
@@ -541,7 +541,7 @@ export function ApplicationShell({ config }: { readonly config: WebConfig }) {
   const { mode, resolvedTheme, setMode } = useTheme();
   const { notify } = useToast();
   const { accessMode, identity, isConfigured, signOut } = useAuth();
-  useNotificationRealtimeSync(config);
+  useGlobalRealtimeSync(config);
   const { prefs: avatarPrefs } = useAvatarPreferences(identity?.userId);
   const resolvedAvatar = useMemo(
     () =>

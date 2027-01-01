@@ -8,6 +8,9 @@ import type {
 } from '@synclab/permissions';
 import type { WebConfig } from '../../env';
 import { getSupabaseBrowserClient } from '../../lib/supabase/client';
+import { crossTabBus } from '../../lib/realtime/cross-tab-bus';
+import { queryKeys } from '../../lib/realtime/query-keys';
+import { realtimeHub } from '../../lib/realtime/realtime-hub';
 import { useAuth } from '../auth/providers/AuthProvider';
 import {
   fetchNotificationCounts,
@@ -23,17 +26,15 @@ import {
   type NotificationListParams,
 } from './notification-api';
 
-const BROADCAST_CHANNEL = 'synclab-notifications-sync';
-
 function broadcastRefresh(userId: string) {
-  if (typeof BroadcastChannel === 'undefined') return;
-  try {
-    const ch = new BroadcastChannel(BROADCAST_CHANNEL);
-    ch.postMessage({ type: 'refresh', userId, at: Date.now() });
-    ch.close();
-  } catch {
-    // Ignore unsupported environments.
-  }
+  crossTabBus.publish({
+    eventType: 'notification.updated',
+    scope: 'user',
+    entityType: 'notification',
+    accountId: userId,
+    userId,
+    executionScope: 'live',
+  });
 }
 
 function applyOptimisticItemPatch(
@@ -397,63 +398,21 @@ export function useNotificationRealtimeSync(config: WebConfig) {
     const prev = previousUserRef.current;
     previousUserRef.current = userId;
     if (prev && prev !== userId) {
-      queryClient.removeQueries({ queryKey: ['notifications'] });
+      queryClient.removeQueries({ queryKey: queryKeys.notifications.all() });
     }
     if (!userId) return undefined;
 
-    let burstTimer: number | null = null;
-    const scheduleRefresh = () => {
-      if (burstTimer !== null) return;
-      burstTimer = window.setTimeout(() => {
-        burstTimer = null;
-        void queryClient.invalidateQueries({ queryKey: ['notifications'] });
-      }, 80);
-    };
-
-    const supabase = getSupabaseBrowserClient(config);
-    const channel = supabase
-      ? supabase
-          .channel(`notifications:${userId}`)
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'notifications',
-              filter: `recipient_user_id=eq.${userId}`,
-            },
-            scheduleRefresh,
-          )
-          .subscribe()
-      : null;
-
-    let bc: BroadcastChannel | null = null;
-    if (typeof BroadcastChannel !== 'undefined') {
-      try {
-        bc = new BroadcastChannel(BROADCAST_CHANNEL);
-        bc.onmessage = (event: MessageEvent<{ userId?: string }>) => {
-          if (event.data?.userId === userId) scheduleRefresh();
-        };
-      } catch {
-        bc = null;
-      }
-    }
-
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') scheduleRefresh();
-    };
-    const onOnline = () => scheduleRefresh();
-    document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('online', onOnline);
+    // Shares the single ref-counted `user:<userId>` channel and `BroadcastChannel`
+    // managed by `realtimeHub` — never opens a duplicate WebSocket per page.
+    realtimeHub.attach({
+      queryClient,
+      supabaseClient: getSupabaseBrowserClient(config),
+      userId,
+    });
+    const release = realtimeHub.acquireUserScope(userId);
 
     return () => {
-      if (burstTimer !== null) window.clearTimeout(burstTimer);
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('online', onOnline);
-      bc?.close();
-      if (supabase && channel) {
-        void supabase.removeChannel(channel);
-      }
+      release();
     };
   }, [config, queryClient, userId]);
 }

@@ -34,6 +34,7 @@ import { isValidSlug, normalizeSlug, roleHasPermission } from '@synclab/permissi
 import type { ShellOutletContext } from '../../layouts/application-shell/ApplicationShell';
 import { PageLayout } from '../../layouts/page-layout/PageLayout';
 import { useAuth } from '../auth/providers/AuthProvider';
+import { crossTabBus } from '../../lib/realtime/cross-tab-bus';
 import { PermissionGate } from '../permissions/PermissionGate';
 import { RequestFailure } from '../workspaces/RequestFailure';
 import {
@@ -310,6 +311,18 @@ export default function ProjectsPage() {
         description: project.name,
         variant: 'info',
       });
+      if (identity?.userId) {
+        crossTabBus.publish({
+          eventType: action === 'archive' ? 'project.archived' : 'project.restored',
+          scope: 'workspace',
+          entityType: 'project',
+          accountId: identity.userId,
+          workspaceId: workspace.id,
+          projectId: project.id,
+          entityId: project.id,
+          executionScope: 'live',
+        });
+      }
     } catch (err) {
       notify({
         title: `Unable to ${action} project`,
@@ -334,6 +347,18 @@ export default function ProjectsPage() {
         { method: 'DELETE' },
       );
       await invalidate();
+      if (identity?.userId) {
+        crossTabBus.publish({
+          eventType: 'project.deleted',
+          scope: 'workspace',
+          entityType: 'project',
+          accountId: identity.userId,
+          workspaceId: workspace.id,
+          projectId: deleteTarget.id,
+          entityId: deleteTarget.id,
+          executionScope: 'live',
+        });
+      }
       notify({ title: 'Project deleted', description: deleteTarget.name, variant: 'info' });
       setDeleteTarget(null);
     } catch (err) {
@@ -711,7 +736,10 @@ export default function ProjectsPage() {
             title={`Delete "${deleteTarget.name}"?`}
             description="All data associated with this project will be permanently deleted. This cannot be undone."
             confirmLabel="Delete project"
+            loadingText="Deleting…"
             destructive
+            loading={actionBusy}
+            preventCloseOnConfirm
             onConfirm={() => void handleDelete()}
           />
         ) : null}

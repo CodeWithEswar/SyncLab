@@ -419,7 +419,8 @@ describe('ProjectDetailPage overview redesign', () => {
     // Keeps Settings as the last project tab and suppresses duplicate PageHeader slot
     const projNav = screen.getByRole('navigation', { name: 'Project navigation' });
     const navLinks = Array.from(projNav.querySelectorAll('a'));
-    expect(navLinks[navLinks.length - 1]?.textContent).toBe('Settings');
+    expect(navLinks[navLinks.length - 1]?.textContent).toBe('Benchmarks');
+    expect(projNav.querySelector('button')?.textContent?.trim()).toBe('Settings');
     expect(container.querySelector('[data-slot="page-header"]')).toBeInTheDocument();
     expect(container.querySelector('[class*="data-slot=page-header"]')).toBeTruthy();
 

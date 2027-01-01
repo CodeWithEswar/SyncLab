@@ -5,6 +5,7 @@ import { RouterProvider } from 'react-router';
 import { MotionProvider, ThemeProvider, ToastProvider, TooltipProvider } from '@synclab/ui';
 import type { WebConfig } from '../env';
 import { AuthProvider } from '../features/auth/providers/AuthProvider';
+import { realtimeHub } from '../lib/realtime/realtime-hub';
 import { usePreferencesStore } from '../stores/preferences-store';
 import { createAppRouter } from './router/createAppRouter';
 
@@ -35,6 +36,7 @@ export function ApplicationRoot({ config }: { readonly config: WebConfig }) {
   );
 
   const handleIdentityChange = useCallback(() => {
+    realtimeHub.teardownAllChannels();
     queryClient.clear();
   }, [queryClient]);
 

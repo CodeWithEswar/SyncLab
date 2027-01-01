@@ -836,6 +836,7 @@ export default function InvitationsPage() {
             title="Regenerate invitation?"
             description={`Any previously shared link or downloaded QR code for ${regenerateTarget.emailNormalized} will stop working immediately.`}
             confirmLabel="Regenerate"
+            loadingText="Regenerating…"
             loading={busy}
             preventCloseOnConfirm
             onConfirm={() => void handleRegenerate()}
@@ -854,6 +855,7 @@ export default function InvitationsPage() {
             title="Revoke invitation?"
             description={`The invitation link and QR code for ${revokeTarget.emailNormalized} will stop working immediately.`}
             confirmLabel="Revoke"
+            loadingText="Revoking…"
             destructive
             loading={busy}
             preventCloseOnConfirm

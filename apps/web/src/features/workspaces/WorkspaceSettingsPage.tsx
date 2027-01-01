@@ -26,6 +26,7 @@ import { isValidSlug, normalizeSlug, roleHasPermission } from '@synclab/permissi
 import type { ShellOutletContext } from '../../layouts/application-shell/ApplicationShell';
 import { ContentPanel, PageLayout } from '../../layouts/page-layout/PageLayout';
 import { useAuth } from '../auth/providers/AuthProvider';
+import { crossTabBus } from '../../lib/realtime/cross-tab-bus';
 import { PermissionMatrix } from '../permissions/PermissionGate';
 import { WorkspaceAvatarDialog } from './WorkspaceAvatarDialog';
 import { WorkspaceDetailsLoading, WorkspaceDetailsShell } from './WorkspaceDetailsShell';
@@ -85,12 +86,17 @@ export default function WorkspaceSettingsPage() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
-  const [lifecycleBusy, setLifecycleBusy] = useState(false);
+  const [pendingLifecycle, setPendingLifecycle] = useState<
+    'archive' | 'restore' | 'leave' | 'delete' | null
+  >(null);
+  const lifecycleBusy = pendingLifecycle !== null;
   const [error, setError] = useState<string | null>(null);
   const [avatarDialogOpen, setAvatarDialogOpen] = useState(false);
   const [avatarSaving, setAvatarSaving] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const avatarReturnFocusRef = useRef<HTMLElement | null>(null);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [slugCheck, setSlugCheck] = useState<SlugCheckState>({ status: 'unchanged' });
   const getAccessTokenRef = useRef(getAccessToken);
@@ -329,11 +335,14 @@ export default function WorkspaceSettingsPage() {
 
   const handleArchiveToggle = async (action: 'archive' | 'restore') => {
     if (lifecycleBusy) return;
-    setLifecycleBusy(true);
+    setPendingLifecycle(action);
     setError(null);
     try {
       const token = await getAccessToken();
-      if (!token) return;
+      if (!token) {
+        setError('Sign in to update this workspace.');
+        return;
+      }
       await apiRequest(
         config.VITE_API_BASE_URL,
         `/v1/workspaces/${workspace.id}/${action}`,
@@ -341,6 +350,18 @@ export default function WorkspaceSettingsPage() {
         { method: 'POST' },
       );
       await invalidateWorkspace();
+      if (identity?.userId) {
+        crossTabBus.publish({
+          eventType: action === 'archive' ? 'workspace.archived' : 'workspace.restored',
+          scope: 'workspace',
+          entityType: 'workspace',
+          accountId: identity.userId,
+          workspaceId: workspace.id,
+          entityId: workspace.id,
+          executionScope: 'live',
+        });
+      }
+      setArchiveOpen(false);
       notify({
         title: action === 'archive' ? 'Workspace archived' : 'Workspace restored',
         variant: 'info',
@@ -348,32 +369,48 @@ export default function WorkspaceSettingsPage() {
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : `Unable to ${action} workspace.`);
     } finally {
-      setLifecycleBusy(false);
+      setPendingLifecycle(null);
     }
   };
 
   const handleDelete = async () => {
     if (!canDelete || lifecycleBusy) return;
-    setLifecycleBusy(true);
+    setPendingLifecycle('delete');
     setError(null);
     try {
       const token = await getAccessToken();
-      if (!token) return;
+      if (!token) {
+        setError('Sign in to delete this workspace.');
+        setPendingLifecycle(null);
+        return;
+      }
       await apiRequest(config.VITE_API_BASE_URL, `/v1/workspaces/${workspace.id}`, token, {
         method: 'DELETE',
       });
       await queryClient.invalidateQueries({ queryKey: ['workspaces', identity?.userId] });
+      if (identity?.userId) {
+        crossTabBus.publish({
+          eventType: 'workspace.updated',
+          scope: 'workspace',
+          entityType: 'workspace',
+          accountId: identity.userId,
+          workspaceId: workspace.id,
+          entityId: workspace.id,
+          executionScope: 'live',
+        });
+      }
+      setDeleteOpen(false);
       notify({ title: 'Workspace deleted', variant: 'info' });
       void navigate('/workspaces', { replace: true });
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to delete workspace.');
-      setLifecycleBusy(false);
+      setPendingLifecycle(null);
     }
   };
 
   const handleLeave = async () => {
     if (!canLeave || lifecycleBusy) return;
-    setLifecycleBusy(true);
+    setPendingLifecycle('leave');
     setError(null);
     try {
       const token = await getAccessToken();
@@ -395,7 +432,7 @@ export default function WorkspaceSettingsPage() {
       setError(message);
       notify({ title: 'Unable to leave workspace', description: message, variant: 'error' });
     } finally {
-      setLifecycleBusy(false);
+      setPendingLifecycle(null);
     }
   };
 
@@ -660,12 +697,24 @@ export default function WorkspaceSettingsPage() {
                 </div>
                 {canArchive ? (
                   <div className="flex shrink-0 justify-end">
-                    <AlertDialog>
+                    <AlertDialog
+                      open={archiveOpen}
+                      onOpenChange={(open) => {
+                        if (open) {
+                          setError(null);
+                          setArchiveOpen(true);
+                        } else if (pendingLifecycle !== 'archive') {
+                          setArchiveOpen(false);
+                        }
+                      }}
+                    >
                       <AlertDialogTrigger asChild>
                         <Button
                           variant="outline"
                           size="sm"
-                          loading={lifecycleBusy}
+                          loading={pendingLifecycle === 'archive'}
+                          loadingText="Archiving…"
+                          disabled={lifecycleBusy && pendingLifecycle !== 'archive'}
                           leadingIcon={<Icon name="lock" size={14} />}
                         >
                           Archive workspace
@@ -675,6 +724,9 @@ export default function WorkspaceSettingsPage() {
                         title="Archive workspace?"
                         description="This workspace will become read-only. Members will not be able to create or edit projects until it is restored."
                         confirmLabel="Archive"
+                        loadingText="Archiving…"
+                        loading={pendingLifecycle === 'archive'}
+                        preventCloseOnConfirm
                         onConfirm={() => void handleArchiveToggle('archive')}
                       />
                     </AlertDialog>
@@ -685,7 +737,9 @@ export default function WorkspaceSettingsPage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      loading={lifecycleBusy}
+                      loading={pendingLifecycle === 'restore'}
+                      loadingText="Restoring…"
+                      disabled={lifecycleBusy && pendingLifecycle !== 'restore'}
                       leadingIcon={<Icon name="recovery" size={14} />}
                       onClick={() => void handleArchiveToggle('restore')}
                     >
@@ -775,7 +829,9 @@ export default function WorkspaceSettingsPage() {
                         <Button
                           variant="destructive"
                           size="sm"
-                          loading={lifecycleBusy}
+                          loading={pendingLifecycle === 'leave'}
+                          loadingText="Leaving…"
+                          disabled={lifecycleBusy && pendingLifecycle !== 'leave'}
                           leadingIcon={<Icon name="signOut" size={14} />}
                         >
                           Leave workspace
@@ -785,8 +841,9 @@ export default function WorkspaceSettingsPage() {
                         title={`Leave "${workspace.name}"?`}
                         description="You will immediately lose access to this workspace and its projects. You can only rejoin with a new invitation."
                         confirmLabel="Leave workspace"
+                        loadingText="Leaving…"
                         destructive
-                        loading={lifecycleBusy}
+                        loading={pendingLifecycle === 'leave'}
                         preventCloseOnConfirm
                         onConfirm={() => void handleLeave()}
                       />
@@ -829,12 +886,24 @@ export default function WorkspaceSettingsPage() {
                     </div>
                   </div>
                   <div className="relative z-10 flex shrink-0 justify-end">
-                    <AlertDialog>
+                    <AlertDialog
+                      open={deleteOpen}
+                      onOpenChange={(open) => {
+                        if (open) {
+                          setError(null);
+                          setDeleteOpen(true);
+                        } else if (pendingLifecycle !== 'delete') {
+                          setDeleteOpen(false);
+                        }
+                      }}
+                    >
                       <AlertDialogTrigger asChild>
                         <Button
                           variant="destructive"
                           size="sm"
-                          loading={lifecycleBusy}
+                          loading={pendingLifecycle === 'delete'}
+                          loadingText="Deleting…"
+                          disabled={lifecycleBusy && pendingLifecycle !== 'delete'}
                           leadingIcon={<Icon name="delete" size={14} />}
                         >
                           Delete permanently
@@ -844,7 +913,10 @@ export default function WorkspaceSettingsPage() {
                         title={`Delete "${workspace.name}"?`}
                         description="All projects, memberships, invitations, and settings in this workspace will be permanently deleted. This action cannot be undone."
                         confirmLabel="Delete workspace"
+                        loadingText="Deleting…"
                         destructive
+                        loading={pendingLifecycle === 'delete'}
+                        preventCloseOnConfirm
                         onConfirm={() => void handleDelete()}
                       />
                     </AlertDialog>

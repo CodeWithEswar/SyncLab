@@ -41,20 +41,24 @@ describe('Convergence Studio (Phase 20)', () => {
       await screen.findByRole('heading', { name: 'Convergence Studio' }, { timeout: 8000 }),
     ).toBeInTheDocument();
 
-    // Initially equivalent
-    await waitFor(() => expect(screen.getByText('equivalent')).toBeInTheDocument());
+    // Initially equivalent (KPI + record table rows)
+    await waitFor(() => expect(screen.getAllByText('equivalent').length).toBeGreaterThan(0));
+    expect(screen.getByText('Roots match')).toBeInTheDocument();
 
-    // Simulate divergent records
-    await user.click(screen.getByRole('button', { name: 'Simulate divergent records' }));
-    await waitFor(() => expect(screen.getByText('divergent')).toBeInTheDocument());
+    // Simulate divergent records via Actions dropdown
+    await user.click(screen.getByRole('button', { name: 'Convergence actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Simulate divergent records' }));
+    await waitFor(() => expect(screen.getByText('Roots diverge')).toBeInTheDocument());
+    expect(screen.getAllByText('divergent').length).toBeGreaterThan(0);
 
-    // Check Replica Matrix tab with Replica C lag
-    await user.click(screen.getByRole('button', { name: 'Simulate Replica C lag' }));
+    // Check Replica Matrix tab with Replica C lag via Actions dropdown
+    await user.click(screen.getByRole('button', { name: 'Convergence actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Simulate Replica C lag' }));
     await user.click(screen.getByRole('tab', { name: 'Replica Matrix' }));
     expect(await screen.findAllByText('expected_lag')).not.toHaveLength(0);
 
     // Check Divergence & Reconciliation tab
-    await user.click(screen.getByRole('tab', { name: 'Divergence & Reconciliation' }));
+    await user.click(screen.getByRole('tab', { name: /Divergence & Reconciliation/i }));
     expect(await screen.findByText('payload_mismatch')).toBeInTheDocument();
 
     // Check Invariants & CRDT tab (CONS-004: equal projected value, unequal internal metadata)

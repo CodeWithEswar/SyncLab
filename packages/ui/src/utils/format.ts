@@ -61,7 +61,7 @@ export function formatTimestamp(
   if (mode === 'relative') {
     const diffSec = Math.round((nowMs - ts) / 1000);
     if (diffSec >= 0 && diffSec < 45) return 'Just now';
-    if (diffSec >= 45 && diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+    if (diffSec >= 45 && diffSec < 3600) return `${Math.max(1, Math.floor(diffSec / 60))}m ago`;
     if (diffSec >= 3600 && diffSec < 86_400) return `${Math.floor(diffSec / 3600)}h ago`;
     if (diffSec >= 86_400 && diffSec < 86_400 * 7) return `${Math.floor(diffSec / 86_400)}d ago`;
     return date.toLocaleDateString(undefined, {

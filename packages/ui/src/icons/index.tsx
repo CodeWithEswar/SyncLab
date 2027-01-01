@@ -1,5 +1,10 @@
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react';
 import {
+  Cursor01Icon,
+  HandGripIcon,
+  UndoIcon,
+  RedoIcon,
+  MinusSignIcon,
   Activity01Icon,
   Add01Icon,
   Alert02Icon,
@@ -94,6 +99,11 @@ import { cn } from '../utils/cn.js';
  * to preserve strict tree-shaking across SyncLab packages (SHELL-004).
  */
 export const ICONS = {
+  pointer: Cursor01Icon,
+  hand: HandGripIcon,
+  undo: UndoIcon,
+  redo: RedoIcon,
+  minus: MinusSignIcon,
   add: Add01Icon,
   delete: Delete02Icon,
   edit: Edit02Icon,

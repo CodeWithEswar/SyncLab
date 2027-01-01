@@ -59,3 +59,17 @@ describe('Phase 22: graph layout & structural traversal algorithms', () => {
     expect(comps).toEqual([['a', 'b', 'c'], ['isolated']]);
   });
 });
+
+it('retains manual positions and gives newly registered nodes free slots', () => {
+  const fixed = { x: 80, y: 80 };
+  const positions = computeDeterministicLayout(
+    [
+      { id: 'b', layer: 0, position: fixed },
+      { id: 'a', layer: 0 },
+      { id: 'c', layer: 1 },
+    ],
+    'manual',
+  );
+  expect(positions['b']).toEqual(fixed);
+  expect(new Set(Object.values(positions).map((p) => JSON.stringify(p))).size).toBe(3);
+});

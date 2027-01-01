@@ -269,6 +269,12 @@ export class BrowserSqliteSession {
   public getDiagnostics(): LocalDiagnosticsSnapshot {
     const db = this.assertOpen();
     const started = performance.now();
+    const queueStates: Record<string, number> = {};
+    for (const row of db.selectObjects(
+      'SELECT status, count(*) AS total FROM local_outbox GROUP BY status',
+    )) {
+      queueStates[String(row['status'])] = Number(row['total']);
+    }
     const colCount = Number(db.selectValue('SELECT count(*) FROM local_collections;') ?? 0);
     const recCount = Number(
       db.selectValue('SELECT count(*) FROM local_records WHERE deleted_at IS NULL;') ?? 0,
@@ -282,6 +288,8 @@ export class BrowserSqliteSession {
       lifecycleState: 'ready',
       schemaVersion: ver,
       collectionCount: colCount,
+      queueStates,
+      pendingOperations: queueStates['pending'] ?? 0,
       recordCount: recCount,
       lastOperationDurationMs: this.lastOperationDurationMs,
       lastIntegrityCheck: this.lastIntegrityCheck,

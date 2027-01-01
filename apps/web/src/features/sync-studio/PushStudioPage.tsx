@@ -34,18 +34,10 @@ import {
   useToast,
   type SegmentedOption,
 } from '@synclab/ui';
-import {
-  LocalMutationEngine,
-  MemoryMutationStore,
-  MemoryQueueStore,
-  MemoryReconciliationStore,
-  PersistentQueueEngine,
-  PushSyncEngine,
-  type MutationContext,
-  type PushExecutionSummary,
-  type PushTransportAdapter,
-} from '@synclab/core';
+import type { MutationContext } from '@synclab/core';
 import { generateOperationId } from '@synclab/protocol';
+import { createLab, type LabNetworkMode } from '../devices/lab';
+import { useReplicaPicker } from '../devices/ReplicaPicker';
 import { PageHeader, PageLayout } from '../../layouts/page-layout/PageLayout';
 import { ExpandableTable } from '../local-storage/ExpandableTable';
 import { ProjectDetailsShell } from '../projects/ProjectDetailsShell';
@@ -67,10 +59,6 @@ const SANDBOX_CONTEXT: MutationContext = {
   deviceId: '00000000-0000-4000-8000-0000000000c1',
   isGuest: true,
 };
-const COL_ID = '00000000-0000-4000-8000-0000000000d1';
-
-type LabNetworkMode = 'normal' | 'lose-response' | 'offline';
-
 const NETWORK_MODE_OPTIONS = [
   { value: 'normal', label: 'Normal delivery' },
   { value: 'lose-response', label: 'Lose response after commit' },
@@ -82,29 +70,12 @@ const STUDIO_MODE_OPTIONS: readonly SegmentedOption<SyncStudioMode>[] = [
   { value: 'simulation', label: 'Simulation', icon: 'testTube' },
 ];
 
-interface LabServerReceipt {
-  readonly receiptId: string;
-  readonly operationId: string;
-  readonly fingerprint: string;
-  readonly resultRevision: string;
-  readonly changeLogSequence: string;
-  readonly committedAt: string;
-  readonly recordId: string;
-  readonly opType: 'create' | 'update' | 'delete';
-}
-
-interface LabServerLedger {
-  receipts: Map<string, LabServerReceipt>;
-  revisions: Map<string, number>;
-  changeSeq: number;
-  changeLog: LabServerReceipt[];
-}
-
 export default function PushStudioPage() {
   const { workspaceSlug, projectSlug } = useParams<{
     workspaceSlug?: string;
     projectSlug?: string;
   }>();
+  const replica = useReplicaPicker();
   const isProjectScoped = Boolean(workspaceSlug && projectSlug);
   const workspaceQuery = useWorkspaceQuery(isProjectScoped ? workspaceSlug : undefined);
   const projectQuery = useProjectQuery(
@@ -137,148 +108,7 @@ export default function PushStudioPage() {
   // desync where server receipts outlived operations, requests, or run metrics.
   const engines = useMemo(() => {
     void instanceKey;
-    const serverLedger: LabServerLedger = {
-      receipts: new Map(),
-      revisions: new Map(),
-      changeSeq: 0,
-      changeLog: [],
-    };
-    const mutStore = new MemoryMutationStore(SANDBOX_CONTEXT, [
-      {
-        id: COL_ID,
-        name: 'Inventory',
-        slug: 'inventory',
-        schemaDefinition: {
-          required: ['product', 'qty'],
-          properties: {
-            product: { type: 'string', minLength: 1, maxLength: 60 },
-            qty: { type: 'integer', minimum: 0 },
-          },
-        },
-        schemaVersion: 1,
-        conflictStrategy: 'manual',
-        createdAt: '2026-12-28T12:00:00.000Z',
-        updatedAt: '2026-12-28T12:00:00.000Z',
-        archivedAt: null,
-      },
-    ]);
-    const mutEngine = new LocalMutationEngine(mutStore);
-    const qStore = new MemoryQueueStore(SANDBOX_CONTEXT);
-    const qEngine = new PersistentQueueEngine(qStore);
-    const recStore = new MemoryReconciliationStore(qStore, mutStore);
-
-    const labTransport: PushTransportAdapter = {
-      push: async (request) => {
-        const started = performance.now();
-        const curMode = networkModeRef.current;
-        if (curMode === 'offline') {
-          return {
-            ok: false,
-            httpStatus: null,
-            requestId: request.requestId,
-            batchId: request.batchId,
-            encodedRequestBytes: JSON.stringify(request).length,
-            durationMs: Math.round((performance.now() - started) * 100) / 100,
-            error: {
-              kind: 'network',
-              category: 'outcome_unknown',
-              code: 'NETWORK_OFFLINE',
-              message: 'Disconnected before request reached server.',
-            },
-          };
-        }
-
-        const results = request.operations.map((op) => {
-          const existing = serverLedger.receipts.get(op.operationId);
-          if (existing) {
-            return {
-              operationId: op.operationId,
-              status: 'duplicate' as const,
-              originalResultRevision: existing.resultRevision,
-              receiptId: existing.receiptId,
-              changeLogSequence: existing.changeLogSequence,
-            };
-          }
-          const nextRev = (serverLedger.revisions.get(op.recordId) ?? 0) + 1;
-          serverLedger.revisions.set(op.recordId, nextRev);
-          serverLedger.changeSeq += 1;
-          const receipt: LabServerReceipt = {
-            receiptId: generateOperationId(),
-            operationId: op.operationId,
-            fingerprint: qStore.getOperation(op.operationId)?.fingerprint ?? 'a'.repeat(64),
-            resultRevision: String(nextRev),
-            changeLogSequence: String(serverLedger.changeSeq),
-            committedAt: new Date().toISOString(),
-            recordId: op.recordId,
-            opType: op.operation.type,
-          };
-          serverLedger.receipts.set(op.operationId, receipt);
-          serverLedger.changeLog.push(receipt);
-          return {
-            operationId: op.operationId,
-            status: 'applied' as const,
-            resultRevision: receipt.resultRevision,
-            receiptId: receipt.receiptId,
-            changeLogSequence: receipt.changeLogSequence,
-          };
-        });
-
-        if (curMode === 'lose-response') {
-          return {
-            ok: false,
-            httpStatus: null,
-            requestId: request.requestId,
-            batchId: request.batchId,
-            encodedRequestBytes: JSON.stringify(request).length,
-            durationMs: Math.round((performance.now() - started) * 100) / 100,
-            error: {
-              kind: 'timeout',
-              category: 'outcome_unknown',
-              code: 'RESPONSE_LOST_AFTER_COMMIT',
-              message:
-                'Authoritative receipt committed, but response was lost. Replay preserves idempotency.',
-            },
-          };
-        }
-
-        return {
-          ok: true,
-          httpStatus: 200,
-          requestId: request.requestId,
-          batchId: request.batchId,
-          encodedRequestBytes: JSON.stringify(request).length,
-          durationMs: Math.round((performance.now() - started) * 100) / 100,
-          response: {
-            messageType: 'sync.push.response',
-            protocolVersion: 1,
-            requestId: request.requestId,
-            batchId: request.batchId,
-            results,
-          },
-        };
-      },
-    };
-
-    const pushEngine = new PushSyncEngine({
-      queueEngine: qEngine,
-      reconciliationStore: recStore,
-      transport: labTransport,
-      isOnline: () => networkModeRef.current !== 'offline',
-    });
-
-    return {
-      serverLedger,
-      mutStore,
-      mutEngine,
-      qStore,
-      qEngine,
-      recStore,
-      pushEngine,
-      runs: [] as PushExecutionSummary[],
-      pullCursor: '0',
-      lastPullCount: 0,
-      lastSyncMode: 'idle' as 'idle' | 'push' | 'pull' | 'bidirectional',
-    };
+    return createLab(SANDBOX_CONTEXT, networkModeRef);
   }, [instanceKey]);
 
   const [tick, setTick] = useState(0);
@@ -343,7 +173,7 @@ export default function PushStudioPage() {
       {
         type: 'create',
         operationId: opId,
-        collectionId: COL_ID,
+        collectionId: engines.collectionId,
         recordId: generateOperationId(),
         payload: { product: 'Rice batch', qty: 100 },
         schemaVersion: 1,
@@ -652,7 +482,7 @@ export default function PushStudioPage() {
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <div className="overflow-x-auto pb-1">
+        <div className="scrollbar-none overflow-x-auto pb-1">
           <TabsList className="inline-flex w-max min-w-full flex-nowrap sm:w-auto sm:min-w-0">
             <TabsTrigger value="overview" className="whitespace-nowrap">
               Overview
@@ -943,46 +773,50 @@ export default function PushStudioPage() {
         </TabsContent>
 
         <TabsContent value="checkpoints">
-          <Card className="grid gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 text-xs sm:grid-cols-3">
-            <div>
-              <p className="text-[var(--foreground-muted)]">Stream ID</p>
-              <p className="font-mono font-semibold text-[var(--foreground)]">default</p>
-            </div>
-            <div>
-              <p className="text-[var(--foreground-muted)]">Durable local cursor</p>
-              <p className="font-mono font-semibold text-[var(--foreground)] tabular-nums">
-                seq #{engines.pullCursor}
-              </p>
-            </div>
-            <div>
-              <p className="text-[var(--foreground-muted)]">Server high-water mark</p>
-              <p className="font-mono font-semibold text-[var(--foreground)] tabular-nums">
-                seq #{engines.serverLedger.changeSeq}
-              </p>
-            </div>
+          <Card className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 text-xs sm:p-5">
+            <dl className="divide-y divide-[var(--border)] sm:grid sm:grid-cols-3 sm:gap-4 sm:divide-y-0">
+              <div className="flex items-center justify-between gap-3 py-2.5 first:pt-0 sm:flex-col sm:items-start sm:gap-1 sm:py-0">
+                <dt className="shrink-0 text-[var(--foreground-muted)]">Stream ID</dt>
+                <dd className="font-mono font-semibold text-[var(--foreground)]">default</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 py-2.5 sm:flex-col sm:items-start sm:gap-1 sm:py-0">
+                <dt className="shrink-0 text-[var(--foreground-muted)]">Durable local cursor</dt>
+                <dd className="font-mono font-semibold text-[var(--foreground)] tabular-nums">
+                  seq #{engines.pullCursor}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 py-2.5 last:pb-0 sm:flex-col sm:items-start sm:gap-1 sm:py-0">
+                <dt className="shrink-0 text-[var(--foreground-muted)]">Server high-water mark</dt>
+                <dd className="font-mono font-semibold text-[var(--foreground)] tabular-nums">
+                  seq #{engines.serverLedger.changeSeq}
+                </dd>
+              </div>
+            </dl>
           </Card>
         </TabsContent>
 
         <TabsContent value="idempotency">
-          <Card className="space-y-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 text-xs">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div>
-                <p className="text-[var(--foreground-muted)]">Canonical hash</p>
-                <p className="font-mono font-semibold text-[var(--foreground)]">jcs-sha256-v1</p>
+          <Card className="space-y-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 text-xs sm:p-5">
+            <dl className="divide-y divide-[var(--border)] sm:grid sm:grid-cols-3 sm:gap-4 sm:divide-y-0">
+              <div className="flex items-center justify-between gap-3 py-2.5 first:pt-0 sm:flex-col sm:items-start sm:gap-1 sm:py-0">
+                <dt className="shrink-0 text-[var(--foreground-muted)]">Canonical hash</dt>
+                <dd className="font-mono font-semibold text-[var(--foreground)]">jcs-sha256-v1</dd>
               </div>
-              <div>
-                <p className="text-[var(--foreground-muted)]">Total push runs</p>
-                <p className="font-mono font-semibold text-[var(--foreground)] tabular-nums">
+              <div className="flex items-center justify-between gap-3 py-2.5 sm:flex-col sm:items-start sm:gap-1 sm:py-0">
+                <dt className="shrink-0 text-[var(--foreground-muted)]">Total push runs</dt>
+                <dd className="font-mono font-semibold text-[var(--foreground)] tabular-nums">
                   {metrics.totalRuns}
-                </p>
+                </dd>
               </div>
-              <div>
-                <p className="text-[var(--foreground-muted)]">Unknown events (cumulative)</p>
-                <p className="font-mono font-semibold text-[var(--foreground)] tabular-nums">
+              <div className="flex items-center justify-between gap-3 py-2.5 last:pb-0 sm:flex-col sm:items-start sm:gap-1 sm:py-0">
+                <dt className="shrink-0 text-[var(--foreground-muted)]">
+                  Unknown events (cumulative)
+                </dt>
+                <dd className="font-mono font-semibold text-[var(--foreground)] tabular-nums">
                   {metrics.totalUnknown}
-                </p>
+                </dd>
               </div>
-            </div>
+            </dl>
             <p className="text-[var(--foreground-muted)]">
               SyncLab guarantees retryable at-least-once delivery with duplicate-safe authoritative
               processing — never exactly-once network delivery.
@@ -1049,20 +883,25 @@ export default function PushStudioPage() {
         title="Synchronization Studio"
         description="Bidirectional push/pull execution, redacted request history, authoritative receipts, change-log ordering, and lost-response simulation."
         status={
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="outline" size="compact" className="shrink-0 whitespace-nowrap">
-              Pending: {pendingCount}
-            </Badge>
-            <Badge tone="outline" size="compact" className="shrink-0 whitespace-nowrap">
-              Cursor: #{engines.pullCursor}
-            </Badge>
-            <Badge tone="outline" size="compact" className="shrink-0 whitespace-nowrap">
-              Unknown: {unknownCount}
-            </Badge>
-          </div>
+          replica.lab ? (
+            <Badge tone="neutral">Registered replica lab</Badge>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="outline" size="compact" className="shrink-0 whitespace-nowrap">
+                Pending: {pendingCount}
+              </Badge>
+              <Badge tone="outline" size="compact" className="shrink-0 whitespace-nowrap">
+                Cursor: #{engines.pullCursor}
+              </Badge>
+              <Badge tone="outline" size="compact" className="shrink-0 whitespace-nowrap">
+                Unknown: {unknownCount}
+              </Badge>
+            </div>
+          )
         }
       />
-      {simulationBody}
+      {replica.hasDevices && replica.picker}
+      {replica.lab ? replica.panel : simulationBody}
     </PageLayout>
   );
 }

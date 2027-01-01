@@ -516,9 +516,34 @@ describe('@synclab/api Phase 05 multi-tenant governance (in-memory repo)', () =>
       url: `/v1/workspaces/${wsId}/audit-events?category=project`,
       headers: { authorization: `Bearer ${USERS.alice.token}` },
     });
-    const projEvents = projOnly.json().events as { action: string }[];
+    const projEvents = projOnly.json().events as { action: string; resourceId: string | null }[];
     expect(projEvents).toHaveLength(3);
     expect(projEvents.every((e) => e.action.startsWith('project.'))).toBe(true);
+
+    // Malformed projectId rejected with 400
+    expect(
+      (
+        await server.inject({
+          method: 'GET',
+          url: `/v1/workspaces/${wsId}/audit-events?projectId=not-a-uuid`,
+          headers: { authorization: `Bearer ${USERS.alice.token}` },
+        })
+      ).statusCode,
+    ).toBe(400);
+
+    // Valid projectId returns only events scoped to that project
+    const scopedId = projEvents[0]?.resourceId;
+    if (scopedId) {
+      const scopedRes = await server.inject({
+        method: 'GET',
+        url: `/v1/workspaces/${wsId}/audit-events?projectId=${scopedId}`,
+        headers: { authorization: `Bearer ${USERS.alice.token}` },
+      });
+      expect(scopedRes.statusCode).toBe(200);
+      const scopedEvents = scopedRes.json().events as { resourceId: string | null }[];
+      expect(scopedEvents.length).toBeGreaterThanOrEqual(1);
+      expect(scopedEvents.every((e) => e.resourceId === scopedId)).toBe(true);
+    }
   });
 
   it('persists, validates, audits, and isolates workspace avatarConfig', async () => {

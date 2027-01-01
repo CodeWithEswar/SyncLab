@@ -9,6 +9,13 @@ import { createTestRouter } from '../app/router/createAppRouter';
 import { loadWebConfig } from '../env';
 import { AuthProvider } from '../features/auth/providers/AuthProvider';
 
+if (!HTMLElement.prototype.hasPointerCapture) {
+  HTMLElement.prototype.hasPointerCapture = () => false;
+}
+if (!HTMLElement.prototype.scrollIntoView) {
+  HTMLElement.prototype.scrollIntoView = () => {};
+}
+
 const TEST_CONFIG = loadWebConfig({
   VITE_APP_NAME: 'SyncLab',
   VITE_API_BASE_URL: 'http://localhost:4000',
@@ -46,19 +53,19 @@ describe('Dataset & Transaction Studio (Phase 25)', () => {
     ).toBeInTheDocument();
 
     // Inventory Lab: concurrent valid sales (100 - 10 - 20 = 70)
-    await user.click(screen.getByRole('button', { name: 'Reconnect & synchronize (10 / 20)' }));
+    await user.click(screen.getByRole('button', { name: 'Run scenario' }));
     await waitFor(() => expect(screen.getByText('70 units')).toBeInTheDocument());
 
-    // Inventory Lab: overselling (70 / 50 -> 30 remaining, second rejected)
-    await user.click(screen.getByRole('button', { name: 'Load concurrent overselling (70 / 50)' }));
+    // Inventory Lab: switch scenario to overselling (70 / 50 -> 30 remaining, second rejected)
+    await user.click(screen.getByRole('combobox', { name: 'Inventory scenario' }));
+    await user.click(await screen.findByRole('option', { name: 'Concurrent overselling' }));
+    await user.click(screen.getByRole('button', { name: 'Run scenario' }));
     await waitFor(() => expect(screen.getByText('30 units')).toBeInTheDocument());
     expect(screen.getByText('rejected')).toBeInTheDocument();
 
     // Financial Ledger: lost-ack retry returns duplicate with exact INR 9000.00 / INR 1000.00
     await user.click(screen.getByRole('tab', { name: 'Financial Ledger' }));
-    await user.click(
-      await screen.findByRole('button', { name: 'Run ₹1,000 transfer + lost-ack retry' }),
-    );
+    await user.click(await screen.findByRole('button', { name: 'Run scenario' }));
     await waitFor(() => expect(screen.getByText('INR 9000.00')).toBeInTheDocument());
     expect(screen.getByText('INR 1000.00')).toBeInTheDocument();
     expect(screen.getByText('duplicate')).toBeInTheDocument();
@@ -72,5 +79,5 @@ describe('Dataset & Transaction Studio (Phase 25)', () => {
     });
     expect(results.violations).toEqual([]);
     vi.unstubAllGlobals();
-  }, 20_000);
+  }, 25_000);
 });

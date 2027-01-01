@@ -207,8 +207,30 @@ describe('Phase 30 — Benchmark Engine, Workload Generator, Stats & Regression 
     ] as const) {
       const res = await executeArenaAlgorithm(id, 25, 123);
       expect(res.correctnessPassed).toBe(true);
+      expect(res.assertions.length).toBeGreaterThanOrEqual(3);
+      expect(res.assertions.every((a) => a.passed)).toBe(true);
       expect(res.durationMs).toBeGreaterThanOrEqual(0);
+      expect(res.inputFingerprint).toMatch(/^[0-9a-f]{64}$/);
+      expect(['merges/s', 'diffs/s', 'builds/s']).toContain(res.throughputUnit);
     }
+
+    // Deterministic input fingerprint and Merkle SHA-256 root across repeated runs with same seed.
+    const m1 = await executeArenaAlgorithm('merkle_tree_build', 100, 20263001);
+    const m2 = await executeArenaAlgorithm('merkle_tree_build', 100, 20263001);
+    expect(m1.rootDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(m1.rootDigest).toBe(m2.rootDigest);
+    expect(m1.inputFingerprint).toBe(m2.inputFingerprint);
+    expect(m1.throughputUnit).toBe('builds/s');
+
+    // Batched execution divides total bracket duration accurately.
+    const batched = await executeArenaAlgorithm('g_counter_merge', 64, 777, {
+      executionsPerBatch: 10,
+    });
+    expect(batched.executionsPerBatch).toBe(10);
+    expect(batched.measurementMethod).toBe('batched_invocation');
+    expect(batched.durationMs).toBeCloseTo(batched.batchDurationMs / 10, 8);
+    expect(batched.correctnessPassed).toBe(true);
+
     // Verify clamping against real DEFAULT_CRDT_BOUNDS.maxReplicas (128).
     const maxG = await executeArenaAlgorithm('g_counter_merge', 500, 123);
     expect(maxG.inputSize).toBe(128);
@@ -216,7 +238,7 @@ describe('Phase 30 — Benchmark Engine, Workload Generator, Stats & Regression 
     const maxPn = await executeArenaAlgorithm('pn_counter_merge', 500, 123);
     expect(maxPn.inputSize).toBe(128);
     expect(maxPn.correctnessPassed).toBe(true);
-  });
+  }, 15_000);
 
   it('property-based: workload determinism, open-loop conservation, zero-denominator safety & stats bounds', () => {
     fc.assert(

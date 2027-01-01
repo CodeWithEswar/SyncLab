@@ -13,6 +13,7 @@ import {
   createSeededRng,
   estimateHistogramPercentile,
   mergeHistograms,
+  sha256HexUtf8,
   type FixedHistogramSnapshot,
 } from '@synclab/algorithms';
 import { neutralizeCsvCell } from '../datasets/import-export.js';
@@ -1105,11 +1106,30 @@ export type ArenaAlgorithmId =
   | 'myers_line_diff'
   | 'merkle_tree_build';
 
+export type ArenaThroughputUnit = 'merges/s' | 'diffs/s' | 'builds/s';
+
+export type ArenaVerificationStatus = 'passed' | 'failed' | 'inconclusive';
+
+export interface ArenaAssertion {
+  readonly id: string;
+  readonly label: string;
+  readonly passed: boolean;
+  readonly detail: string;
+}
+
+export interface ArenaExecutionOptions {
+  /** Number of algorithm invocations measured inside a single monotonic timer bracket (1–500). */
+  readonly executionsPerBatch?: number;
+}
+
 export interface ArenaAlgorithmMeta {
   readonly id: ArenaAlgorithmId;
   readonly name: string;
   readonly version: string;
   readonly complexity: string;
+  readonly complexityDetail: string;
+  readonly throughputUnit: ArenaThroughputUnit;
+  readonly sourcePath: string;
   readonly description: string;
   readonly maxSafeInputSize: number;
 }
@@ -1120,6 +1140,9 @@ export const ALGORITHM_ARENA_CATALOG: readonly ArenaAlgorithmMeta[] = [
     name: 'G-Counter State Merge',
     version: 'g-counter@1',
     complexity: 'O(R)',
+    complexityDetail: 'Linear replica-wise BigInt max over R replicas.',
+    throughputUnit: 'merges/s',
+    sourcePath: 'packages/algorithms/src/crdt/g-counter.ts',
     description: 'Replica-wise max merge over BigInt decimal counters.',
     maxSafeInputSize: 128,
   },
@@ -1128,6 +1151,9 @@ export const ALGORITHM_ARENA_CATALOG: readonly ArenaAlgorithmMeta[] = [
     name: 'PN-Counter State Merge',
     version: 'pn-counter@1',
     complexity: 'O(R)',
+    complexityDetail: 'Dual positive and negative G-Counter max over R replicas.',
+    throughputUnit: 'merges/s',
+    sourcePath: 'packages/algorithms/src/crdt/pn-counter.ts',
     description: 'Dual positive/negative G-Counter semilattice merge.',
     maxSafeInputSize: 128,
   },
@@ -1136,6 +1162,9 @@ export const ALGORITHM_ARENA_CATALOG: readonly ArenaAlgorithmMeta[] = [
     name: 'OR-Set Observed-Remove Merge',
     version: 'or-set@1',
     complexity: 'O(N log N)',
+    complexityDetail: 'Dot-tagged union with observed tombstone subtraction and canonical sorting.',
+    throughputUnit: 'merges/s',
+    sourcePath: 'packages/algorithms/src/crdt/or-set.ts',
     description: 'Add-wins dot-tagged set union with observed tombstone subtraction.',
     maxSafeInputSize: 400,
   },
@@ -1144,6 +1173,9 @@ export const ALGORITHM_ARENA_CATALOG: readonly ArenaAlgorithmMeta[] = [
     name: 'Structural JSON Diff',
     version: 'struct-diff@1',
     complexity: 'O(K)',
+    complexityDetail: 'Iterative pointer-based traversal across K object keys.',
+    throughputUnit: 'diffs/s',
+    sourcePath: 'packages/algorithms/src/diff/structural-diff.ts',
     description: 'Deterministic iterative pointer-based structural JSON comparison.',
     maxSafeInputSize: 2_000,
   },
@@ -1151,7 +1183,10 @@ export const ALGORITHM_ARENA_CATALOG: readonly ArenaAlgorithmMeta[] = [
     id: 'myers_line_diff',
     name: 'Bounded Myers Line Diff',
     version: 'myers-line-diff@1',
-    complexity: 'O((N+M)D)',
+    complexity: 'O((N+M)·D)',
+    complexityDetail: 'Shortest-edit-script diff bounded by max edit distance D over N+M lines.',
+    throughputUnit: 'diffs/s',
+    sourcePath: 'packages/algorithms/src/diff/text-diff.ts',
     description: 'Shortest-edit-script line diff with explicit truncation bounds.',
     maxSafeInputSize: 1_000,
   },
@@ -1159,34 +1194,69 @@ export const ALGORITHM_ARENA_CATALOG: readonly ArenaAlgorithmMeta[] = [
     id: 'merkle_tree_build',
     name: 'Merkle Radix Tree Build',
     version: 'merkle-radix@1',
-    complexity: 'O(N * D)',
+    complexity: 'O(N·D + N log N)',
+    complexityDetail:
+      'O(N·D) SHA-256 prefix bucket routing + O(N log(N/B^D)) leaf sort + O(M) internal SHA-256 node hashes (excludes pre-timed record fingerprinting).',
+    throughputUnit: 'builds/s',
+    sourcePath: 'packages/algorithms/src/merkle/tree-builder.ts',
     description: 'SHA-256 domain-separated deterministic radix tree construction.',
     maxSafeInputSize: 500,
   },
 ];
 
+const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
+
 export interface ArenaExecutionResult {
   readonly algorithmId: ArenaAlgorithmId;
+  readonly algorithmVersion: string;
   readonly inputSize: number;
   readonly seed: number;
+  /** Effective duration per single algorithm invocation (`batchDurationMs / executionsPerBatch`). */
   readonly durationMs: number;
+  /** Total raw monotonic duration of the timed batch bracket. */
+  readonly batchDurationMs: number;
+  readonly executionsPerBatch: number;
+  readonly measurementMethod: 'single_invocation' | 'batched_invocation';
+  readonly belowTimerResolution: boolean;
+  readonly throughputUnit: ArenaThroughputUnit;
+  readonly inputFingerprint: string;
+  readonly rootDigest: string | null;
+  readonly assertions: readonly ArenaAssertion[];
+  readonly verificationStatus: ArenaVerificationStatus;
   readonly correctnessPassed: boolean;
   readonly verificationSummary: string;
+  readonly outputSummary: string;
 }
 
 /**
- * Runs a single curated, isolated algorithm microbenchmark using real `@synclab/algorithms` code.
- * Zero arbitrary JS / `eval` / external network calls (`BENCH-016`, `BENCH-022`).
+ * Runs a curated, isolated algorithm microbenchmark using real `@synclab/algorithms` code.
+ *
+ * Integrity guarantees:
+ * - Deterministic seeded input generation runs strictly outside the timed interval.
+ * - Exactly `executionsPerBatch` algorithm invocations run inside the monotonic clock bracket.
+ * - Correctness assertions (commutativity, idempotence, order invariance, mutation sensitivity,
+ *   known edit counts) always execute strictly outside the timed interval.
+ * - Zero fabricated timings, zero arbitrary JS / `eval`, zero external network calls (`BENCH-016`, `BENCH-022`).
  */
 export async function executeArenaAlgorithm(
   algorithmId: ArenaAlgorithmId,
   rawInputSize: number,
   seed: number,
+  options?: ArenaExecutionOptions,
 ): Promise<ArenaExecutionResult> {
   const meta = ALGORITHM_ARENA_CATALOG.find((a) => a.id === algorithmId);
   if (!meta) throw new Error(`Unknown algorithm "${algorithmId}".`);
   const inputSize = Math.max(10, Math.min(meta.maxSafeInputSize, Math.floor(rawInputSize)));
+  const executionsPerBatch = Math.max(
+    1,
+    Math.min(500, Math.floor(options?.executionsPerBatch ?? 1)),
+  );
+  const measurementMethod: 'single_invocation' | 'batched_invocation' =
+    executionsPerBatch > 1 ? 'batched_invocation' : 'single_invocation';
   const rng = createSeededRng(seed);
+  const inputFingerprint = await sha256HexUtf8(
+    `${algorithmId}|${meta.version}|n=${inputSize}|seed=${seed}`,
+  );
 
   if (algorithmId === 'g_counter_merge') {
     const leftCounts: Record<string, string> = {};
@@ -1196,20 +1266,74 @@ export async function executeArenaAlgorithm(
       leftCounts[id] = String(Math.floor(rng() * 1000) + 1);
       rightCounts[id] = String(Math.floor(rng() * 1000) + 1);
     }
+    const leftState = { counts: leftCounts };
+    const rightState = { counts: rightCounts };
+
+    let mergedAB = G_COUNTER_V1.merge(leftState, rightState);
     const start = nowMs();
-    const mergedAB = G_COUNTER_V1.merge({ counts: leftCounts }, { counts: rightCounts });
-    const mergedBA = G_COUNTER_V1.merge({ counts: rightCounts }, { counts: leftCounts });
-    const durationMs = Math.max(0, nowMs() - start);
-    const passed = G_COUNTER_V1.equals(mergedAB, mergedBA);
+    for (let i = 0; i < executionsPerBatch; i += 1) {
+      mergedAB = G_COUNTER_V1.merge(leftState, rightState);
+    }
+    const batchDurationMs = Math.max(0, nowMs() - start);
+    const durationMs = batchDurationMs / executionsPerBatch;
+    const belowTimerResolution = batchDurationMs === 0;
+
+    // Verification strictly outside timed bracket.
+    const mergedBA = G_COUNTER_V1.merge(rightState, leftState);
+    const mergedAA = G_COUNTER_V1.merge(leftState, leftState);
+    const commutative = G_COUNTER_V1.equals(mergedAB, mergedBA);
+    const idempotent = G_COUNTER_V1.equals(mergedAA, leftState);
+    const total = G_COUNTER_V1.value(mergedAB);
+    const nonNegative = total >= 0n;
+    const assertions: ArenaAssertion[] = [
+      {
+        id: 'commutativity',
+        label: 'Commutativity',
+        passed: commutative,
+        detail: commutative
+          ? 'merge(A, B) equals merge(B, A).'
+          : 'merge(A, B) diverged from merge(B, A).',
+      },
+      {
+        id: 'idempotence',
+        label: 'Idempotence',
+        passed: idempotent,
+        detail: idempotent ? 'merge(A, A) equals A.' : 'merge(A, A) altered replica state.',
+      },
+      {
+        id: 'monotonic_total',
+        label: 'Non-negative sum',
+        passed: nonNegative,
+        detail: `Merged BigInt sum = ${total.toString()}.`,
+      },
+    ];
+    const correctnessPassed = assertions.every((a) => a.passed);
+    const verificationStatus: ArenaVerificationStatus = !correctnessPassed
+      ? 'failed'
+      : belowTimerResolution
+        ? 'inconclusive'
+        : 'passed';
+
     return {
       algorithmId,
+      algorithmVersion: meta.version,
       inputSize,
       seed,
       durationMs,
-      correctnessPassed: passed,
-      verificationSummary: passed
-        ? `Commutative merge verified across ${inputSize} replicas (sum=${G_COUNTER_V1.value(mergedAB).toString()}).`
-        : 'Commutativity invariant failed.',
+      batchDurationMs,
+      executionsPerBatch,
+      measurementMethod,
+      belowTimerResolution,
+      throughputUnit: meta.throughputUnit,
+      inputFingerprint,
+      rootDigest: null,
+      assertions,
+      verificationStatus,
+      correctnessPassed,
+      outputSummary: `sum=${total.toString()} across ${inputSize} replicas`,
+      verificationSummary: correctnessPassed
+        ? `Commutative & idempotent across ${inputSize} replicas (sum=${total.toString()}).`
+        : 'G-Counter semilattice invariant failed.',
     };
   }
 
@@ -1225,26 +1349,75 @@ export async function executeArenaAlgorithm(
       rp[id] = String(Math.floor(rng() * 500) + 1);
       rn[id] = String(Math.floor(rng() * 200) + 1);
     }
+    const leftState = { positive: { counts: lp }, negative: { counts: ln } };
+    const rightState = { positive: { counts: rp }, negative: { counts: rn } };
+
+    let ab = PN_COUNTER_V1.merge(leftState, rightState);
     const start = nowMs();
-    const ab = PN_COUNTER_V1.merge(
-      { positive: { counts: lp }, negative: { counts: ln } },
-      { positive: { counts: rp }, negative: { counts: rn } },
-    );
-    const ba = PN_COUNTER_V1.merge(
-      { positive: { counts: rp }, negative: { counts: rn } },
-      { positive: { counts: lp }, negative: { counts: ln } },
-    );
-    const durationMs = Math.max(0, nowMs() - start);
-    const passed = PN_COUNTER_V1.equals(ab, ba);
+    for (let i = 0; i < executionsPerBatch; i += 1) {
+      ab = PN_COUNTER_V1.merge(leftState, rightState);
+    }
+    const batchDurationMs = Math.max(0, nowMs() - start);
+    const durationMs = batchDurationMs / executionsPerBatch;
+    const belowTimerResolution = batchDurationMs === 0;
+
+    // Verification strictly outside timed bracket.
+    const ba = PN_COUNTER_V1.merge(rightState, leftState);
+    const aa = PN_COUNTER_V1.merge(leftState, leftState);
+    const commutative = PN_COUNTER_V1.equals(ab, ba);
+    const idempotent = PN_COUNTER_V1.equals(aa, leftState);
+    const netValue = PN_COUNTER_V1.value(ab);
+    const expectedNet = G_COUNTER_V1.value(ab.positive) - G_COUNTER_V1.value(ab.negative);
+    const netMatches = netValue === expectedNet;
+    const assertions: ArenaAssertion[] = [
+      {
+        id: 'commutativity',
+        label: 'Commutativity',
+        passed: commutative,
+        detail: commutative
+          ? 'merge(A, B) equals merge(B, A).'
+          : 'merge(A, B) diverged from merge(B, A).',
+      },
+      {
+        id: 'idempotence',
+        label: 'Idempotence',
+        passed: idempotent,
+        detail: idempotent ? 'merge(A, A) equals A.' : 'merge(A, A) altered replica state.',
+      },
+      {
+        id: 'net_balance',
+        label: 'P - N balance',
+        passed: netMatches,
+        detail: `net=${netValue.toString()} (positive minus negative counters).`,
+      },
+    ];
+    const correctnessPassed = assertions.every((a) => a.passed);
+    const verificationStatus: ArenaVerificationStatus = !correctnessPassed
+      ? 'failed'
+      : belowTimerResolution
+        ? 'inconclusive'
+        : 'passed';
+
     return {
       algorithmId,
+      algorithmVersion: meta.version,
       inputSize,
       seed,
       durationMs,
-      correctnessPassed: passed,
-      verificationSummary: passed
-        ? `Commutative PN-Counter verified (${inputSize} replicas, net=${PN_COUNTER_V1.value(ab).toString()}).`
-        : 'Commutativity invariant failed.',
+      batchDurationMs,
+      executionsPerBatch,
+      measurementMethod,
+      belowTimerResolution,
+      throughputUnit: meta.throughputUnit,
+      inputFingerprint,
+      rootDigest: null,
+      assertions,
+      verificationStatus,
+      correctnessPassed,
+      outputSummary: `net=${netValue.toString()} across ${inputSize} replicas`,
+      verificationSummary: correctnessPassed
+        ? `Commutative & idempotent PN-Counter (${inputSize} replicas, net=${netValue.toString()}).`
+        : 'PN-Counter semilattice invariant failed.',
     };
   }
 
@@ -1258,25 +1431,73 @@ export async function executeArenaAlgorithm(
       rightAdds[tag] = [`dev_b:${i}`];
       if (i % 5 === 0) removed.push(`dev_a:${i}`);
     }
+    const leftState = { adds: leftAdds, removedDots: removed };
+    const rightState = { adds: rightAdds, removedDots: [] };
+
+    let ab = OR_SET_V1.merge(leftState, rightState);
     const start = nowMs();
-    const ab = OR_SET_V1.merge(
-      { adds: leftAdds, removedDots: removed },
-      { adds: rightAdds, removedDots: [] },
-    );
-    const ba = OR_SET_V1.merge(
-      { adds: rightAdds, removedDots: [] },
-      { adds: leftAdds, removedDots: removed },
-    );
-    const durationMs = Math.max(0, nowMs() - start);
-    const passed = OR_SET_V1.equals(ab, ba) && OR_SET_V1.value(ab).length === inputSize;
+    for (let i = 0; i < executionsPerBatch; i += 1) {
+      ab = OR_SET_V1.merge(leftState, rightState);
+    }
+    const batchDurationMs = Math.max(0, nowMs() - start);
+    const durationMs = batchDurationMs / executionsPerBatch;
+    const belowTimerResolution = batchDurationMs === 0;
+
+    // Verification strictly outside timed bracket.
+    const ba = OR_SET_V1.merge(rightState, leftState);
+    const aa = OR_SET_V1.merge(leftState, leftState);
+    const commutative = OR_SET_V1.equals(ab, ba);
+    const idempotent = OR_SET_V1.equals(aa, leftState);
+    const activeElements = OR_SET_V1.value(ab);
+    const addWinsOk = activeElements.length === inputSize;
+    const assertions: ArenaAssertion[] = [
+      {
+        id: 'commutativity',
+        label: 'Commutativity',
+        passed: commutative,
+        detail: commutative
+          ? 'merge(A, B) equals merge(B, A).'
+          : 'merge(A, B) diverged from merge(B, A).',
+      },
+      {
+        id: 'idempotence',
+        label: 'Idempotence',
+        passed: idempotent,
+        detail: idempotent ? 'merge(A, A) equals A.' : 'merge(A, A) altered dot set.',
+      },
+      {
+        id: 'add_wins',
+        label: 'Add-wins cardinality',
+        passed: addWinsOk,
+        detail: `Observed ${activeElements.length}/${inputSize} active elements after tombstone subtraction.`,
+      },
+    ];
+    const correctnessPassed = assertions.every((a) => a.passed);
+    const verificationStatus: ArenaVerificationStatus = !correctnessPassed
+      ? 'failed'
+      : belowTimerResolution
+        ? 'inconclusive'
+        : 'passed';
+
     return {
       algorithmId,
+      algorithmVersion: meta.version,
       inputSize,
       seed,
       durationMs,
-      correctnessPassed: passed,
-      verificationSummary: passed
-        ? `Add-wins OR-Set commutative merge verified (${inputSize} active elements).`
+      batchDurationMs,
+      executionsPerBatch,
+      measurementMethod,
+      belowTimerResolution,
+      throughputUnit: meta.throughputUnit,
+      inputFingerprint,
+      rootDigest: null,
+      assertions,
+      verificationStatus,
+      correctnessPassed,
+      outputSummary: `${activeElements.length} active elements`,
+      verificationSummary: correctnessPassed
+        ? `Add-wins OR-Set verified (${activeElements.length} active elements).`
         : 'OR-Set merge invariant failed.',
     };
   }
@@ -1291,17 +1512,71 @@ export async function executeArenaAlgorithm(
       right[key] = i % 10 === 0 ? val + 1 : val;
     }
     const expectedChanges = Math.ceil(inputSize / 10);
+
+    let diffs = computeStructuralDiff(left, right, { maxEntries: inputSize + 10 });
     const start = nowMs();
-    const diffs = computeStructuralDiff(left, right, { maxEntries: inputSize + 10 });
-    const durationMs = Math.max(0, nowMs() - start);
-    const passed = diffs.length === expectedChanges;
+    for (let i = 0; i < executionsPerBatch; i += 1) {
+      diffs = computeStructuralDiff(left, right, { maxEntries: inputSize + 10 });
+    }
+    const batchDurationMs = Math.max(0, nowMs() - start);
+    const durationMs = batchDurationMs / executionsPerBatch;
+    const belowTimerResolution = batchDurationMs === 0;
+
+    // Verification strictly outside timed bracket.
+    const countMatches = diffs.length === expectedChanges;
+    const validPaths = diffs.every((d) => typeof d.path === 'string' && d.path.length > 0);
+    const repeat = computeStructuralDiff(left, right, { maxEntries: inputSize + 10 });
+    const deterministic =
+      repeat.length === diffs.length && repeat.every((d, idx) => d.path === diffs[idx]?.path);
+    const assertions: ArenaAssertion[] = [
+      {
+        id: 'exact_count',
+        label: 'Exact diff count',
+        passed: countMatches,
+        detail: `Expected ${expectedChanges} changed keys, detected ${diffs.length}.`,
+      },
+      {
+        id: 'valid_paths',
+        label: 'Valid JSON paths',
+        passed: validPaths,
+        detail: validPaths
+          ? 'Every diff entry contains a non-empty path.'
+          : 'Empty diff path found.',
+      },
+      {
+        id: 'determinism',
+        label: 'Deterministic output',
+        passed: deterministic,
+        detail: deterministic
+          ? 'Repeated comparison matched path-for-path.'
+          : 'Output order diverged.',
+      },
+    ];
+    const correctnessPassed = assertions.every((a) => a.passed);
+    const verificationStatus: ArenaVerificationStatus = !correctnessPassed
+      ? 'failed'
+      : belowTimerResolution
+        ? 'inconclusive'
+        : 'passed';
+
     return {
       algorithmId,
+      algorithmVersion: meta.version,
       inputSize,
       seed,
       durationMs,
-      correctnessPassed: passed,
-      verificationSummary: passed
+      batchDurationMs,
+      executionsPerBatch,
+      measurementMethod,
+      belowTimerResolution,
+      throughputUnit: meta.throughputUnit,
+      inputFingerprint,
+      rootDigest: null,
+      assertions,
+      verificationStatus,
+      correctnessPassed,
+      outputSummary: `${diffs.length} changed keys of ${inputSize}`,
+      verificationSummary: correctnessPassed
         ? `Detected exactly ${diffs.length} changed keys across ${inputSize} fields.`
         : `Expected ${expectedChanges} diffs, observed ${diffs.length}.`,
     };
@@ -1315,21 +1590,82 @@ export async function executeArenaAlgorithm(
       leftLines.push(base);
       rightLines.push(i % 20 === 0 ? `${base}_edited` : base);
     }
+    const leftText = leftLines.join('\n');
+    const rightText = rightLines.join('\n');
+    const expectedChanges = Math.ceil(inputSize / 20);
+
+    let diff = computeLineDiff(leftText, rightText);
     const start = nowMs();
-    const diff = computeLineDiff(leftLines.join('\n'), rightLines.join('\n'));
-    const durationMs = Math.max(0, nowMs() - start);
-    const passed = diff.addedCount > 0 && diff.removedCount > 0;
+    for (let i = 0; i < executionsPerBatch; i += 1) {
+      diff = computeLineDiff(leftText, rightText);
+    }
+    const batchDurationMs = Math.max(0, nowMs() - start);
+    const durationMs = batchDurationMs / executionsPerBatch;
+    const belowTimerResolution = batchDurationMs === 0;
+
+    // Verification strictly outside timed bracket.
+    const countsMatch =
+      diff.addedCount === expectedChanges && diff.removedCount === expectedChanges;
+    const repeat = computeLineDiff(leftText, rightText);
+    const deterministic =
+      repeat.addedCount === diff.addedCount &&
+      repeat.removedCount === diff.removedCount &&
+      repeat.truncated === diff.truncated;
+    const assertions: ArenaAssertion[] = [
+      {
+        id: 'exact_edits',
+        label: 'Exact edit counts',
+        passed: diff.truncated ? diff.addedCount > 0 && diff.removedCount > 0 : countsMatch,
+        detail: diff.truncated
+          ? `Truncated output reported +${diff.addedCount}/-${diff.removedCount} edits.`
+          : `Expected +${expectedChanges}/-${expectedChanges} edits, observed +${diff.addedCount}/-${diff.removedCount}.`,
+      },
+      {
+        id: 'truncation_check',
+        label: 'Truncation status',
+        passed: !diff.truncated,
+        detail: diff.truncated
+          ? 'Edit script hit Myers truncation bound.'
+          : 'Complete shortest edit script computed.',
+      },
+      {
+        id: 'determinism',
+        label: 'Deterministic output',
+        passed: deterministic,
+        detail: deterministic
+          ? 'Repeated diff produced identical edit counts.'
+          : 'Edit counts changed across runs.',
+      },
+    ];
+    const correctnessPassed = assertions.every((a) => a.passed);
+    const verificationStatus: ArenaVerificationStatus = !correctnessPassed
+      ? 'failed'
+      : belowTimerResolution
+        ? 'inconclusive'
+        : 'passed';
+
     return {
       algorithmId,
+      algorithmVersion: meta.version,
       inputSize,
       seed,
       durationMs,
-      correctnessPassed: passed,
+      batchDurationMs,
+      executionsPerBatch,
+      measurementMethod,
+      belowTimerResolution,
+      throughputUnit: meta.throughputUnit,
+      inputFingerprint,
+      rootDigest: null,
+      assertions,
+      verificationStatus,
+      correctnessPassed,
+      outputSummary: `+${diff.addedCount} / -${diff.removedCount} lines (truncated=${String(diff.truncated)})`,
       verificationSummary: `Myers diff: +${diff.addedCount} / -${diff.removedCount} lines (truncated=${String(diff.truncated)}).`,
     };
   }
 
-  // merkle_tree_build
+  // merkle_tree_build — record fingerprinting happens strictly outside the timed tree-build bracket.
   const records = [];
   for (let i = 0; i < inputSize; i += 1) {
     records.push(
@@ -1347,25 +1683,134 @@ export async function executeArenaAlgorithm(
       }),
     );
   }
-  const start = nowMs();
-  const tree = await buildMerkleTree({
+  const merkleInputFingerprint = await sha256HexUtf8(
+    `${algorithmId}|${meta.version}|n=${inputSize}|seed=${seed}|${records.map((r) => r.digest).join(',')}`,
+  );
+
+  let tree = await buildMerkleTree({
     workspaceId: 'ws-bench',
     projectId: 'proj-bench',
     comparisonMode: 'authoritative-replica-state',
     comparisonBoundary: 'arena-v1',
     records,
   });
-  const durationMs = Math.max(0, nowMs() - start);
-  const passed = tree.manifest.recordCount === inputSize && tree.manifest.rootDigest.length === 64;
+  const start = nowMs();
+  for (let i = 0; i < executionsPerBatch; i += 1) {
+    tree = await buildMerkleTree({
+      workspaceId: 'ws-bench',
+      projectId: 'proj-bench',
+      comparisonMode: 'authoritative-replica-state',
+      comparisonBoundary: 'arena-v1',
+      records,
+    });
+  }
+  const batchDurationMs = Math.max(0, nowMs() - start);
+  const durationMs = batchDurationMs / executionsPerBatch;
+  const belowTimerResolution = batchDurationMs === 0;
+
+  // Correctness verification strictly outside the timed bracket.
+  const validHexRoot = SHA256_HEX_PATTERN.test(tree.manifest.rootDigest);
+  const manifestValid =
+    tree.manifest.recordCount === inputSize &&
+    tree.manifest.tombstoneCount === 0 &&
+    tree.manifest.nodeCount >= 1;
+
+  // Canonical order invariance: reversing input records must yield the exact same root digest.
+  const reversedTree = await buildMerkleTree({
+    workspaceId: 'ws-bench',
+    projectId: 'proj-bench',
+    comparisonMode: 'authoritative-replica-state',
+    comparisonBoundary: 'arena-v1',
+    records: [...records].reverse(),
+  });
+  const orderInvariant = reversedTree.manifest.rootDigest === tree.manifest.rootDigest;
+
+  // Mutation sensitivity: modifying record 0 must produce a strictly different root digest.
+  const mutatedRecords = [...records];
+  const firstRec = mutatedRecords[0];
+  let mutationSensitive = false;
+  if (firstRec) {
+    mutatedRecords[0] = await computeRecordFingerprint('authoritative-replica-state', {
+      workspaceId: 'ws-bench',
+      projectId: 'proj-bench',
+      collectionId: 'items',
+      recordId: firstRec.recordId,
+      recordIncarnation: firstRec.recordIncarnation,
+      schemaVersion: 1,
+      stateKind: 'active',
+      revision: '2',
+      deletedAt: null,
+      payload: { qty: -1 },
+    });
+    const mutatedTree = await buildMerkleTree({
+      workspaceId: 'ws-bench',
+      projectId: 'proj-bench',
+      comparisonMode: 'authoritative-replica-state',
+      comparisonBoundary: 'arena-v1',
+      records: mutatedRecords,
+    });
+    mutationSensitive = mutatedTree.manifest.rootDigest !== tree.manifest.rootDigest;
+  }
+
+  const assertions: ArenaAssertion[] = [
+    {
+      id: 'sha256_format',
+      label: 'Valid SHA-256 root',
+      passed: validHexRoot,
+      detail: validHexRoot
+        ? `64-char lowercase hex (${tree.manifest.rootDigest.slice(0, 12)}…).`
+        : 'Root digest is not valid lowercase hex SHA-256.',
+    },
+    {
+      id: 'manifest_counts',
+      label: 'Manifest integrity',
+      passed: manifestValid,
+      detail: `records=${tree.manifest.recordCount}, nodes=${tree.manifest.nodeCount}, tombstones=${tree.manifest.tombstoneCount}.`,
+    },
+    {
+      id: 'order_invariance',
+      label: 'Canonical order invariance',
+      passed: orderInvariant,
+      detail: orderInvariant
+        ? 'Reversed record sequence produced identical root digest.'
+        : 'Reordering records changed the root digest.',
+    },
+    {
+      id: 'mutation_sensitivity',
+      label: 'Mutation sensitivity',
+      passed: mutationSensitive,
+      detail: mutationSensitive
+        ? 'Single-record modification produced a distinct root digest.'
+        : 'Root digest did not change after record mutation.',
+    },
+  ];
+  const correctnessPassed = assertions.every((a) => a.passed);
+  const verificationStatus: ArenaVerificationStatus = !correctnessPassed
+    ? 'failed'
+    : belowTimerResolution
+      ? 'inconclusive'
+      : 'passed';
+
   return {
     algorithmId,
+    algorithmVersion: meta.version,
     inputSize,
     seed,
     durationMs,
-    correctnessPassed: passed,
-    verificationSummary: passed
-      ? `Merkle tree built for ${inputSize} records (root=${tree.manifest.rootDigest.slice(0, 12)}…).`
-      : 'Merkle manifest count mismatch.',
+    batchDurationMs,
+    executionsPerBatch,
+    measurementMethod,
+    belowTimerResolution,
+    throughputUnit: meta.throughputUnit,
+    inputFingerprint: merkleInputFingerprint,
+    rootDigest: tree.manifest.rootDigest,
+    assertions,
+    verificationStatus,
+    correctnessPassed,
+    outputSummary: `${tree.manifest.nodeCount} nodes · root ${tree.manifest.rootDigest.slice(0, 12)}…`,
+    verificationSummary: correctnessPassed
+      ? `Merkle tree verified for ${inputSize} records (root=${tree.manifest.rootDigest.slice(0, 12)}…).`
+      : 'Merkle tree integrity assertion failed.',
   };
 }
 

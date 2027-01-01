@@ -246,7 +246,7 @@ export function PermissionMatrix({ currentRole }: { readonly currentRole?: Works
         <div
           role="group"
           aria-label="Filter permissions by category"
-          className="scrollbar-none flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain"
+          className="scrollbar-none flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain pr-2"
         >
           {CATEGORY_FILTER_OPTIONS.map((opt) => {
             const active = categoryFilter === opt.id;
@@ -269,7 +269,7 @@ export function PermissionMatrix({ currentRole }: { readonly currentRole?: Works
           })}
         </div>
 
-        <div className="flex shrink-0 items-center gap-3">
+        <div className="flex shrink-0 items-center gap-3 border-l border-[var(--border)] pl-2 sm:border-l-0 sm:pl-0">
           <div className="hidden items-center gap-3 text-[0.6875rem] text-[var(--foreground-muted)] sm:flex">
             <span className="inline-flex items-center gap-1">
               <Icon name="check" size={12} className="text-[var(--success-foreground)]" />

@@ -28,6 +28,31 @@ describe('Phase 22: topology projection, bounded traffic buffer, validation & un
 
     // 3 devices + Transport Gate + Fastify API + PG + Realtime = 7 nodes
     expect(proj.nodes.length).toBe(7);
+    expect(proj.nodes.find((n) => n.kind === 'authoritative-database')?.status).toBe('unknown');
+    const device = devices[0];
+    if (!device) throw new Error('Missing device');
+    mgr.isolateTransport(device.identity.deviceId);
+    const isolated = projectTopologyGraph({
+      workspaceId: WS,
+      projectId: PROJ,
+      devices: mgr.listDevices(),
+      databaseReady: false,
+    });
+    expect(isolated.nodes.find((n) => n.kind === 'authoritative-database')?.status).toBe(
+      'unavailable',
+    );
+    expect(
+      isolated.edges.find((e) => e.sourceNodeId === 'virtual-device:' + device.identity.deviceId)
+        ?.state,
+    ).toBe('isolated');
+    expect(
+      isolated.nodes.find((n) => n.resourceId === device.identity.deviceId)?.metadata['replicaId'],
+    ).toBe(device.identity.replicaId);
+    expect(
+      projectTopologyGraph({ workspaceId: WS, projectId: 'other', devices }).nodes.some(
+        (n) => n.kind === 'virtual-device',
+      ),
+    ).toBe(false);
     const nodeIds = new Set(proj.nodes.map((n) => n.id));
     for (const e of proj.edges) {
       expect(nodeIds.has(e.sourceNodeId)).toBe(true);

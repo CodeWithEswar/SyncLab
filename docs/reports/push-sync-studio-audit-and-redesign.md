@@ -57,5 +57,5 @@ It was **not** caused by a missing database connection:
 
 ## 5. Honest Remaining Notes
 
-- Live **Push** from an end-user browser form directly into `public.records` is intentionally not fabricated inside the Push Sync studio — records/mutations are authored through authorized project/collection/SDK workflows, and this studio inspects authoritative receipts, change logs, pull cursors, snapshot manifests, and retention dry-runs while keeping fault injection strictly inside **Simulation** mode.
-- The `collections` table in Supabase currently has `1` row and `sync_operations` / `operation_receipts` / `change_log` have `0` rows, so live mode truthfully shows empty states until real operations are pushed.
+- Live **Create & push record** (`CreateAndPushDialog.tsx`) is wired inside **`Live project → Actions ▾`**, posting strict `sync.push.request` batches straight to `POST /v1/sync/push` over HTTPS (commits `records`, `sync_operations`, `operation_receipts`, and `change_log` atomically in PostgreSQL; does not queue offline in OPFS SQLite first).
+- The `collections` table in Supabase currently has `1` row and `sync_operations` / `operation_receipts` / `change_log` start at `0` rows until the first authorized push is submitted.

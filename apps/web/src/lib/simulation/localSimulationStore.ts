@@ -86,6 +86,8 @@ export async function listLocalSimulations(
 export async function saveLocalSimulation<TState>(input: {
   readonly scope: SimulationScopeKey;
   readonly existingSessionId?: string;
+  readonly expectedRevision?: number;
+  readonly replaceCheckpoint?: boolean;
   readonly name: string;
   readonly description: string | null;
   readonly scenarioId: string | null;
@@ -114,7 +116,16 @@ export async function saveLocalSimulation<TState>(input: {
         )
       : undefined;
 
-    const sessionId = existing?.id ?? makeId();
+    if (existing && existing.namespace !== namespace) throw new Error('Simulation scope changed.');
+    if (
+      input.expectedRevision !== undefined &&
+      (existing?.revision ?? 0) !== input.expectedRevision
+    )
+      throw new Error('Simulation changed in another tab. Reload before continuing.');
+    const sessionId =
+      existing?.id ??
+      (input.expectedRevision === 0 ? input.existingSessionId : undefined) ??
+      makeId();
     const nextSeq = (existing?.latestCheckpointSeq ?? 0) + 1;
     const nextRev = (existing?.revision ?? 0) + 1;
 
@@ -142,7 +153,7 @@ export async function saveLocalSimulation<TState>(input: {
     };
 
     const checkpoint: StoredCheckpoint<TState> = {
-      id: makeId(),
+      id: input.replaceCheckpoint ? 'latest:' + sessionId : makeId(),
       namespace,
       sessionId,
       sequenceNumber: nextSeq,

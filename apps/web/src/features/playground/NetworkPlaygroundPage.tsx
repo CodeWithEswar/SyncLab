@@ -1,808 +1,758 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas } from './Canvas';
+import { ExecutionTerminalPanel, type ExecutionTargetOption } from './ExecutionTerminalPanel';
 import {
-  Background,
-  BackgroundVariant,
-  Controls,
-  Handle,
-  MiniMap,
-  Position,
-  ReactFlow,
-  ReactFlowProvider,
-  type Edge,
-  type Node,
-  type NodeProps,
-  type OnNodesChange,
-} from '@xyflow/react';
-import '@xyflow/react/dist/style.css';
-import type { GraphPoint, TopologyLayoutMode } from '@synclab/algorithms';
+  executeTopologyOperation,
+  type ConsoleEvent,
+  type TopologyOperationId,
+} from './topology-console';
+import { usePresentation } from './presentation';
+import { DeviceActivity } from '../devices/DeviceActivity';
+import { compareInventory } from '../devices/InventoryComparison';
+import { useQuery } from '@tanstack/react-query';
+import { z } from 'zod';
+import { fetchPublicStatusSnapshot } from '../status/status-api';
+import { Link, useOutletContext } from 'react-router';
+import type { ShellOutletContext } from '../../layouts/application-shell/ApplicationShell';
+import { useDeviceRegistry } from '../devices/registry';
+import { useMemo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ReactFlowProvider } from '@xyflow/react';
 import {
-  BUILTIN_DEVICE_TEMPLATES,
   BoundedTrafficEventBuffer,
-  PresentationUndoStack,
-  VirtualDeviceRuntimeManager,
   projectTopologyGraph,
   type ManagedDeviceRecord,
-  type TopologyEdge,
-  type TopologyNode,
   type TopologyTrafficEvent,
 } from '@synclab/core';
 import {
+  Icon,
+  Sheet,
+  SheetContent,
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+  Skeleton,
   Alert,
   Badge,
   Button,
-  FieldLabel,
-  FormField,
   KeyValueList,
-  PanelBody,
-  PanelHeader,
-  Select,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
 } from '@synclab/ui';
-import { ContentPanel, PageHeader, PageLayout } from '../../layouts/page-layout/PageLayout';
+import { PageLayout } from '../../layouts/page-layout/PageLayout';
 
-const LAB_WORKSPACE_ID = '00000000-0000-4000-8000-000000000001';
-const LAB_PROJECT_ID = '00000000-0000-4000-8000-000000000002';
-
-const LAYOUT_OPTIONS: { value: TopologyLayoutMode; label: string }[] = [
-  { value: 'layered-horizontal', label: 'Layered horizontal' },
-  { value: 'layered-vertical', label: 'Layered vertical' },
-  { value: 'radial', label: 'Radial layout' },
-  { value: 'manual', label: 'Manual coordinates' },
-];
-
-interface FlowNodeData {
-  readonly domain: TopologyNode;
-  readonly [key: string]: unknown;
-}
-
-interface FlowEdgeData {
-  readonly domain: TopologyEdge;
-  readonly [key: string]: unknown;
-}
-
-function statusTone(status: string): 'success' | 'warning' | 'danger' | 'info' | 'neutral' {
-  if (
-    status === 'running' ||
-    status === 'reachable' ||
-    status === 'connected_via_api' ||
-    status === 'active'
-  ) {
-    return 'success';
-  }
-  if (status === 'paused' || status === 'isolated' || status === 'signal_only') return 'warning';
-  if (status === 'unreachable' || status === 'failed') return 'danger';
-  return 'neutral';
-}
-
-const SyncLabNodeCard = memo(function SyncLabNodeCard({
+const services = z.array(
+  z.object({
+    id: z.string(),
+    stale: z.boolean(),
+    status: z.string(),
+    lastCheckedAt: z.string().nullable(),
+    latestLatencyMs: z.number().nullable(),
+  }),
+);
+const links = {
+  devices: 'Devices',
+  storage: 'Local storage',
+  queues: 'Queues',
+  sync: 'Push sync',
+  datasets: 'Datasets',
+  conflicts: 'Conflicts',
+  chaos: 'Chaos',
+  convergence: 'Convergence',
+  benchmarks: 'Benchmarks',
+};
+function PlaygroundWorkspace({
+  registry,
   data,
-  selected,
-}: NodeProps<Node<FlowNodeData>>) {
-  const n = data.domain;
-  const isIsolated = n.metadata['transport'] === 'isolated';
-  const borderClass = selected
-    ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]'
-    : isIsolated
-      ? 'border-[var(--warning)]'
-      : 'border-[var(--border)]';
-
-  return (
-    <div
-      className={`min-w-[196px] rounded-[var(--radius-md)] border bg-[var(--surface)] px-3 py-2 text-left text-[var(--foreground)] ${borderClass}`}
-    >
-      <Handle
-        type="target"
-        position={Position.Left}
-        className="!h-2 !w-2 !border-[var(--border)] !bg-[var(--foreground-muted)]"
-      />
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-xs font-semibold">{n.label}</span>
-        <Badge tone={statusTone(n.status)}>{n.status}</Badge>
-      </div>
-      <div className="mt-1 font-mono text-[10px] uppercase tracking-wide text-[var(--foreground-muted)]">
-        {n.kind}
-      </div>
-      {n.kind === 'virtual-device' ? (
-        <div className="mt-2 flex gap-3 font-mono text-[11px] text-[var(--foreground-muted)]">
-          <span>rec:{String(n.metadata['localRecords'] ?? 0)}</span>
-          <span>out:{String(n.metadata['pendingOps'] ?? 0)}</span>
-          <span>cp:{String(n.metadata['checkpoint'] ?? '0')}</span>
-        </div>
-      ) : null}
-      <Handle
-        type="source"
-        position={Position.Right}
-        className="!h-2 !w-2 !border-[var(--border)] !bg-[var(--foreground-muted)]"
-      />
-    </div>
-  );
-});
-
-const NODE_TYPES = {
-  synclabNode: SyncLabNodeCard,
-} as const;
-
-function createInitialManager(): VirtualDeviceRuntimeManager {
-  const mgr = new VirtualDeviceRuntimeManager({
-    workspaceId: LAB_WORKSPACE_ID,
-    projectId: LAB_PROJECT_ID,
-  });
-  const names = ['Device Alpha', 'Device Beta', 'Device Gamma'];
-  for (let i = 0; i < names.length; i++) {
-    const tpl = BUILTIN_DEVICE_TEMPLATES[i] ?? BUILTIN_DEVICE_TEMPLATES[0];
-    if (!tpl) continue;
-    const d = mgr.registerDevice({
-      configurationVersion: 1,
-      displayName: names[i] ?? `Device ${i + 1}`,
-      description: tpl.description,
-      profile: tpl.profile,
-      initialTransportMode: i === 2 ? 'isolated' : 'enabled',
-      maxQueuedOperations: tpl.maxQueuedOperations,
-      autoSyncEnabled: true,
-    });
-    mgr.start(d.identity.deviceId);
-  }
-  return mgr;
-}
-
-function makeTrafficEvent(
-  deviceId: string,
-  executionGeneration: number,
-  operation: TopologyTrafficEvent['operation'],
-  direction: TopologyTrafficEvent['direction'],
-  stage: string,
-  outcome: TopologyTrafficEvent['outcome'],
-  summary: string,
-): TopologyTrafficEvent {
-  return {
-    eventId: `tev-${globalThis.crypto.randomUUID().slice(0, 8)}`,
-    correlationId: `cor-${globalThis.crypto.randomUUID().slice(0, 8)}`,
-    workspaceId: LAB_WORKSPACE_ID,
-    projectId: LAB_PROJECT_ID,
-    deviceId,
-    executionGeneration,
-    direction,
-    operation,
-    stage,
-    outcome,
-    summary,
-    observedAt: new Date().toISOString(),
-  };
-}
-
-function PlaygroundWorkspace() {
-  const managerRef = useRef<VirtualDeviceRuntimeManager>(createInitialManager());
+}: {
+  registry: ReturnType<typeof useDeviceRegistry>;
+  data: NonNullable<ReturnType<typeof useDeviceRegistry>['query']['data']>;
+}) {
+  const { workspaceId: LAB_WORKSPACE_ID, projectId: LAB_PROJECT_ID } = registry;
+  const { devices, manager } = data;
   const bufferRef = useRef<BoundedTrafficEventBuffer>(new BoundedTrafficEventBuffer(150));
-  const undoRef = useRef<PresentationUndoStack<Readonly<Record<string, GraphPoint>>>>(
-    new PresentationUndoStack(30),
-  );
 
-  const [devices, setDevices] = useState<readonly ManagedDeviceRecord[]>(() =>
-    managerRef.current.listDevices(),
+  const key = JSON.stringify([
+    'topology.v1',
+    registry.accountId,
+    registry.workspaceId,
+    registry.projectId,
+  ]);
+  const { prefs, set, failed } = usePresentation(key);
+  const { config } = useOutletContext<ShellOutletContext>();
+  const status = useQuery({
+    queryKey: ['topology-monitoring', config.VITE_API_BASE_URL],
+    queryFn: async ({ signal }) =>
+      services.parse(
+        (await fetchPublicStatusSnapshot(config.VITE_API_BASE_URL, '24h', signal)).services,
+      ),
+    refetchInterval: 60000,
+    retry: false,
+  });
+  const evidence = (id: string) =>
+    status.isError ? undefined : status.data?.find((s) => s.id === id);
+  function available(id: string) {
+    const s = evidence(id);
+    return !s || s.stale || !s.lastCheckedAt
+      ? null
+      : s.status === 'operational'
+        ? true
+        : s.status === 'major_outage'
+          ? false
+          : null;
+  }
+  const apiReachable = available('api'),
+    databaseReady = available('database'),
+    realtimeEnabled = Boolean(evidence('realtime'));
+  const [selection, select] = useState<string[]>([]);
+  const [fullscreen, expand] = useState(false);
+  const [narrow, resize] = useState(false);
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (entry) resize(entry.contentRect.width < 900);
+    });
+    if (host.current) observer.observe(host.current);
+    return () => observer.disconnect();
+  }, []);
+  const { layout } = prefs;
+  const profiles = useMemo(
+    () => new Map(devices.map((d) => ['virtual-device:' + d.identity.deviceId, d.config.profile])),
+    [devices],
   );
-  const [layoutMode, setLayoutMode] = useState<TopologyLayoutMode>('layered-horizontal');
-  const [positionOverrides, setPositionOverrides] = useState<Readonly<Record<string, GraphPoint>>>(
-    {},
-  );
+  const projection = useMemo(() => {
+    const graph = projectTopologyGraph({
+      workspaceId: LAB_WORKSPACE_ID,
+      projectId: LAB_PROJECT_ID,
+      devices,
+      apiReachable,
+      databaseReady,
+      realtimeEnabled,
+      layoutMode: layout.mode,
+      savedLayout: {
+        layoutId: 'personal',
+        workspaceId: LAB_WORKSPACE_ID,
+        projectId: LAB_PROJECT_ID,
+        name: 'Personal',
+        formatVersion: 1,
+        revision: 1,
+        layoutMode: layout.mode,
+        nodes: layout.positions.map(({ id, x, y }) => ({
+          nodeId: id,
+          position: { x, y },
+          pinned: true,
+          hidden: false,
+        })),
+        updatedAt: new Date().toISOString(),
+      },
+    });
+    return {
+      ...graph,
+      nodes: graph.nodes.map((n) => {
+        const lab = n.kind === 'virtual-device' ? data.labs.get(n.resourceId) : undefined;
+        if (!lab) return n;
+        const queue = lab.qEngine.getSnapshot(),
+          run = lab.runs[0];
+        return {
+          ...n,
+          metadata: {
+            ...n.metadata,
+            pendingOps: queue.countsByStatus.pending,
+            localRecords: lab.mutStore.listRecords(lab.collectionId).length,
+            collection: lab.collectionId,
+            checkpoint: lab.pullCursor,
+            claimed: queue.countsByStatus.claimed,
+            inFlight: queue.countsByStatus.in_flight,
+            unknownOutcomes: queue.outcomeUnknownCount,
+            deadLetters: queue.deadLetterCount,
+            lastSync: lab.lastSync || null,
+            lastPush: run?.lifecycle ?? null,
+            pushMs: run?.totalDurationMs ?? null,
+            lastPushConflicts: run?.conflictCount ?? null,
+            lastError: run?.errorCategory ?? null,
+          },
+        };
+      }),
+    };
+  }, [
+    LAB_WORKSPACE_ID,
+    LAB_PROJECT_ID,
+    devices,
+    data.labs,
+    layout,
+    apiReachable,
+    databaseReady,
+    realtimeEnabled,
+  ]);
   const [traffic, setTraffic] = useState<readonly TopologyTrafficEvent[]>([]);
   const [droppedCount, setDroppedCount] = useState(0);
   const [consolePaused, setConsolePaused] = useState(false);
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
-  const [fullscreen, setFullscreen] = useState(false);
-  const [showMinimap, setShowMinimap] = useState(true);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [serverRecords, setServerRecords] = useState(0);
+  const [consoleEvents, setConsoleEvents] = useState<readonly ConsoleEvent[]>([]);
+  const [consoleRunning, setConsoleRunning] = useState(false);
+  const [consoleTargetId, setConsoleTargetId] = useState<string>('');
+  const consoleSeqRef = useRef(0);
 
-  // Seed one real initialization event once (TOP-007)
+  // Sync terminal target when user selects a virtual device node on the canvas
   useEffect(() => {
-    const first = managerRef.current.listDevices()[0];
-    if (!first) return;
-    bufferRef.current.push(
-      makeTrafficEvent(
-        first.identity.deviceId,
-        first.executionGeneration,
-        'lifecycle',
-        'local',
-        'topology_initialized',
-        'info',
-        'Projected 3 virtual device runtimes onto real SyncLab infrastructure topology.',
-      ),
-    );
-    setTraffic([...bufferRef.current.list()]);
-  }, []);
+    const sel = selection.at(-1);
+    if (!sel) return;
+    if (sel.startsWith('virtual-device:')) {
+      setConsoleTargetId(sel.slice('virtual-device:'.length));
+    } else if (sel.startsWith('synchronization-api:')) {
+      setConsoleTargetId('service:api');
+    }
+  }, [selection]);
 
-  // Escape exits fullscreen workspace (TOP-023)
-  useEffect(() => {
-    if (!fullscreen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setFullscreen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [fullscreen]);
-
-  const projection = useMemo(
-    () =>
-      projectTopologyGraph({
-        workspaceId: LAB_WORKSPACE_ID,
-        projectId: LAB_PROJECT_ID,
-        devices,
-        layoutMode,
-        apiReachable: true,
-        realtimeEnabled: true,
-        savedLayout:
-          Object.keys(positionOverrides).length > 0
-            ? {
-                layoutId: 'lab-active',
-                workspaceId: LAB_WORKSPACE_ID,
-                projectId: LAB_PROJECT_ID,
-                name: 'Active Lab',
-                formatVersion: 1,
-                revision: 1,
-                layoutMode,
-                nodes: Object.entries(positionOverrides).map(([nodeId, position]) => ({
-                  nodeId,
-                  position,
-                  pinned: true,
-                  hidden: false,
-                })),
-                updatedAt: '2026-12-28T00:00:00.000Z',
-              }
-            : null,
-      }),
-    [devices, layoutMode, positionOverrides],
-  );
-
-  const flowNodes: Node<FlowNodeData>[] = useMemo(
-    () =>
-      projection.nodes.map((n) => ({
-        id: n.id,
-        type: 'synclabNode',
-        position: n.position,
-        data: { domain: n },
-        selected: n.id === selectedNodeId,
-      })),
-    [projection.nodes, selectedNodeId],
-  );
-
-  const flowEdges: Edge<FlowEdgeData>[] = useMemo(
-    () =>
-      projection.edges.map((e) => ({
-        id: e.id,
-        source: e.sourceNodeId,
-        target: e.targetNodeId,
-        label: e.label,
-        data: { domain: e },
-        selected: e.id === selectedEdgeId,
-        animated: false, // TOP-024: restrained motion, never permanently animate every edge
-        style: {
-          stroke:
-            e.state === 'isolated'
-              ? 'var(--warning)'
-              : e.state === 'failure'
-                ? 'var(--danger)'
-                : e.state === 'enabled'
-                  ? 'var(--info)'
-                  : 'var(--border)',
-          strokeDasharray: e.state === 'isolated' ? '5 4' : undefined,
-          strokeWidth: e.id === selectedEdgeId ? 2 : 1.25,
-        },
-      })),
-    [projection.edges, selectedEdgeId],
-  );
-
-  const pushTraffic = useCallback((ev: TopologyTrafficEvent) => {
-    bufferRef.current.push(ev);
-    setTraffic([...bufferRef.current.list()]);
-    setDroppedCount(bufferRef.current.getDroppedCount());
-  }, []);
-
-  const refreshDevices = useCallback(() => {
-    setDevices([...managerRef.current.listDevices()]);
-  }, []);
-
-  const onNodesChange = useCallback<OnNodesChange<Node<FlowNodeData>>>(
-    (changes) => {
-      for (const ch of changes) {
-        if (ch.type === 'position' && ch.position && !ch.dragging) {
-          undoRef.current.record(positionOverrides);
-          const pos = ch.position;
-          setPositionOverrides((prev) => ({
-            ...prev,
-            [ch.id]: { x: Math.round(pos.x), y: Math.round(pos.y) },
-          }));
-          setLayoutMode('manual');
-        }
-      }
-    },
-    [positionOverrides],
-  );
-
-  const runDeviceAction = (
-    fn: (mgr: VirtualDeviceRuntimeManager) => TopologyTrafficEvent | null,
-  ) => {
+  const handleConsoleExecute = async (opId: TopologyOperationId, target: ExecutionTargetOption) => {
+    setConsoleRunning(true);
     try {
-      setErrorMsg(null);
-      const evt = fn(managerRef.current);
-      refreshDevices();
-      if (evt) pushTraffic(evt);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Topology action failed.');
-      refreshDevices();
+      await executeTopologyOperation(opId, {
+        registry,
+        devices,
+        apiBaseUrl: config.VITE_API_BASE_URL,
+        targetId: target.id,
+        targetKind: target.kind,
+        targetLabel: target.label,
+        emit: (ev) => {
+          consoleSeqRef.current += 1;
+          const full: ConsoleEvent = {
+            ...ev,
+            eventId: `${ev.executionId}-${consoleSeqRef.current}`,
+            seq: consoleSeqRef.current,
+            timestamp: new Date().toISOString(),
+          };
+          setConsoleEvents((prev) => [...prev, full].slice(-250));
+        },
+      });
+    } finally {
+      setConsoleRunning(false);
     }
   };
 
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // Consume each registry event once, including events skipped while paused.
+  const observed = useRef(new Set<string>());
+  useEffect(() => {
+    const entries: TopologyTrafficEvent[] = manager
+      .listEvents(150)
+      .filter((e) => e.workspaceId === LAB_WORKSPACE_ID && e.projectId === LAB_PROJECT_ID)
+      .map((e) => ({
+        ...e,
+        operation: 'lifecycle',
+        direction: 'local',
+        stage: e.eventType.replace(/^device\./, ''),
+        outcome: 'info',
+        observedAt: e.occurredAt,
+      }));
+    for (const device of devices) {
+      const lab = data.labs.get(device.identity.deviceId);
+      if (!lab || lab.generation !== device.executionGeneration) continue;
+      for (const run of lab.runs)
+        entries.push({
+          eventId: 'push:' + device.identity.deviceId + ':' + run.runId,
+          correlationId: run.runId,
+          workspaceId: LAB_WORKSPACE_ID,
+          projectId: LAB_PROJECT_ID,
+          deviceId: device.identity.deviceId,
+          executionGeneration: lab.generation,
+          operation: 'push',
+          direction: 'outbound',
+          stage: run.lifecycle,
+          outcome: run.errorCategory ? 'error' : run.unknownCount ? 'uncertain' : 'info',
+          observedAt: run.completedAt,
+          durationMs: run.totalDurationMs,
+          summary:
+            device.config.displayName +
+            ' · Lab push · ' +
+            run.totalDurationMs +
+            ' ms · ' +
+            run.appliedCount +
+            ' applied · ' +
+            run.conflictCount +
+            ' conflicts',
+        });
+    }
+    const recent = entries.sort((a, b) => b.observedAt.localeCompare(a.observedAt)).slice(0, 150);
+    for (const event of [...recent].reverse())
+      if (!observed.current.has(event.eventId)) bufferRef.current.push(event);
+    observed.current = new Set(recent.map((e) => e.eventId));
+    setTraffic([...bufferRef.current.list()]);
+    setDroppedCount(bufferRef.current.getDroppedCount());
+  }, [manager, devices, data.labs, LAB_WORKSPACE_ID, LAB_PROJECT_ID]);
   const handleToggleIsolate = (dev: ManagedDeviceRecord) => {
-    runDeviceAction((mgr) => {
-      if (dev.dimensions.transport === 'isolated') {
-        const next = mgr.enableTransport(dev.identity.deviceId);
-        return makeTrafficEvent(
-          next.identity.deviceId,
-          next.executionGeneration,
-          'lifecycle',
-          'local',
-          'transport_enabled',
-          'ok',
-          `Enabled transport for ${next.config.displayName}.`,
-        );
-      }
-      const next = mgr.isolateTransport(dev.identity.deviceId);
-      return makeTrafficEvent(
-        next.identity.deviceId,
-        next.executionGeneration,
-        'lifecycle',
-        'local',
-        'transport_isolated',
-        'blocked',
-        `Isolated transport for ${next.config.displayName} (siblings unaffected).`,
-      );
-    });
+    try {
+      setErrorMsg(null);
+      if (!registry.can('device:isolate')) throw new Error('Permission denied.');
+      if (dev.dimensions.transport === 'isolated') manager.enableTransport(dev.identity.deviceId);
+      else manager.isolateTransport(dev.identity.deviceId);
+      registry.refresh();
+      void registry
+        .persist()
+        .catch(() => setErrorMsg('Local runtime checkpoint could not be saved.'));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Topology action failed.');
+      registry.refresh();
+    }
   };
-
-  const handleAddRecord = (dev: ManagedDeviceRecord) => {
-    runDeviceAction((mgr) => {
-      mgr.recordObservedMetrics(dev.identity.deviceId, dev.executionGeneration, {
-        localRecordCount: dev.localRecordCount + 1,
-        pendingOperationCount: dev.pendingOperationCount + 1,
-        unknownOutcomeCount: dev.unknownOutcomeCount,
-        unresolvedConflictCount: dev.unresolvedConflictCount,
-        durableCheckpoint: dev.durableCheckpoint,
-      });
-      return makeTrafficEvent(
-        dev.identity.deviceId,
-        dev.executionGeneration,
-        'push',
-        'local',
-        'outbox_queued',
-        'info',
-        `${dev.config.displayName} queued 1 offline mutation (outbox: ${dev.pendingOperationCount + 1}).`,
-      );
-    });
-  };
-
-  const handleSyncDevice = (dev: ManagedDeviceRecord) => {
-    runDeviceAction((mgr) => {
-      if (dev.dimensions.transport === 'isolated') {
-        pushTraffic(
-          makeTrafficEvent(
-            dev.identity.deviceId,
-            dev.executionGeneration,
-            'push',
-            'outbound',
-            'isolated_before_dispatch',
-            'blocked',
-            `Blocked push from ${dev.config.displayName}: transport intentionally isolated.`,
-          ),
-        );
-        throw new Error(
-          `Cannot sync "${dev.config.displayName}": transport is intentionally isolated (TOP-009).`,
-        );
-      }
-      if (dev.dimensions.runtime !== 'running') {
-        throw new Error(
-          `Cannot sync "${dev.config.displayName}": runtime is "${dev.dimensions.runtime}".`,
-        );
-      }
-      const nextTotal = serverRecords + dev.pendingOperationCount;
-      setServerRecords(nextTotal);
-      mgr.recordObservedMetrics(dev.identity.deviceId, dev.executionGeneration, {
-        localRecordCount: Math.max(dev.localRecordCount, nextTotal),
-        pendingOperationCount: 0,
-        unknownOutcomeCount: 0,
-        unresolvedConflictCount: dev.unresolvedConflictCount,
-        durableCheckpoint: String(nextTotal),
-      });
-      return makeTrafficEvent(
-        dev.identity.deviceId,
-        dev.executionGeneration,
-        'receipt',
-        'inbound',
-        'acknowledged_committed',
-        'ok',
-        `${dev.config.displayName} synced to authoritative checkpoint ${nextTotal}.`,
-      );
-    });
-  };
-
-  const selectedNode = projection.nodes.find((n) => n.id === selectedNodeId) ?? null;
-  const selectedDevice =
+  const selectedNode = projection.nodes.find((n) => n.id === selection.at(-1));
+  const selectedEdge = projection.edges.find((e) => e.id === selection.at(-1));
+  const device =
     selectedNode?.kind === 'virtual-device'
-      ? (devices.find((d) => d.identity.deviceId === selectedNode.resourceId) ?? null)
-      : null;
-  const selectedEdge = projection.edges.find((e) => e.id === selectedEdgeId) ?? null;
-
-  return (
-    <PageLayout variant="wide">
-      <div
-        className={
-          fullscreen
-            ? 'fixed inset-0 z-50 flex flex-col gap-3 overflow-auto bg-[var(--background)] p-4'
-            : 'space-y-4'
-        }
-      >
-        <PageHeader
-          title="Network Playground"
-          description="Interactive React Flow topology projection of independent virtual devices, transport gates, Fastify Sync API, Supabase PostgreSQL, and Realtime wake-up signals."
-          status={
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone="warning">Isolated playground</Badge>
-              <Badge tone="info">
-                {projection.nodes.length} nodes / {projection.edges.length} edges
-              </Badge>
-            </div>
-          }
-        />
-
-        <Alert
-          tone="info"
-          title="Projection-only guarantee (TOP-001, TOP-006, TOP-028)"
-          description="React Flow is a read-through presentation of Phase 21 device runtimes — dragging nodes updates coordinates only, never device identity or sync state. No fictional load balancers or peer-to-peer links are rendered."
-        />
-
-        {errorMsg ? <Alert tone="danger" title="Action blocked" description={errorMsg} /> : null}
-
-        <ContentPanel>
-          <PanelBody className="flex flex-wrap items-end justify-between gap-3">
-            <div className="flex flex-wrap items-end gap-2">
-              <div className="w-52">
-                <FormField>
-                  <FieldLabel htmlFor="topology-layout-mode">Layout algorithm</FieldLabel>
-                  <Select
-                    id="topology-layout-mode"
-                    value={layoutMode}
-                    onValueChange={(v) => {
-                      undoRef.current.record(positionOverrides);
-                      setPositionOverrides({});
-                      setLayoutMode(v as TopologyLayoutMode);
-                    }}
-                    options={LAYOUT_OPTIONS}
-                  />
-                </FormField>
-              </div>
+      ? devices.find((d) => d.identity.deviceId === selectedNode.resourceId)
+      : undefined;
+  const service =
+    selectedNode?.kind === 'synchronization-api'
+      ? evidence('api')
+      : selectedNode?.kind === 'authoritative-database'
+        ? evidence('database')
+        : selectedNode?.kind === 'realtime-service'
+          ? evidence('realtime')
+          : undefined;
+  const peer = devices.find((d) => d !== device);
+  const comparison = useQuery({
+    queryKey: [
+      'topology-inventory',
+      key,
+      device?.identity.deviceId,
+      peer?.identity.deviceId,
+      registry.query.dataUpdatedAt,
+    ],
+    enabled: Boolean(device && peer),
+    gcTime: 0,
+    retry: false,
+    queryFn: () => {
+      const a = device && data.labs.get(device.identity.deviceId),
+        b = peer && data.labs.get(peer.identity.deviceId);
+      if (!a || !b) throw new Error('Inventory unavailable');
+      return compareInventory(a, b);
+    },
+  });
+  const title = selectedNode?.label ?? 'Connection';
+  const inspector = (selectedNode || selectedEdge) && (
+    <div className="min-w-0 space-y-4 p-3.5 text-sm [overflow-wrap:anywhere]">
+      {selectedNode && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-[var(--foreground-muted)]">
+              {device
+                ? 'Browser lab · ' + device.dimensions.storage
+                : selectedNode.kind === 'transport-boundary'
+                  ? 'Registered device policies'
+                  : 'Public monitoring · ' +
+                    (service?.stale ? 'stale' : (service?.status ?? 'unknown'))}
+            </p>
+            <Badge
+              size="sm"
+              className="shrink-0 whitespace-nowrap"
+              tone={
+                selectedNode.status === 'running' ||
+                selectedNode.status === 'reachable' ||
+                selectedNode.status === 'ready' ||
+                selectedNode.status === 'active'
+                  ? 'success'
+                  : selectedNode.status === 'paused' ||
+                      selectedNode.status === 'isolated' ||
+                      selectedNode.status === 'signal_only'
+                    ? 'warning'
+                    : selectedNode.status === 'unreachable' || selectedNode.status === 'unavailable'
+                      ? 'danger'
+                      : 'neutral'
+              }
+            >
+              {selectedNode.status.replaceAll('_', ' ')}
+            </Badge>
+          </div>
+          <KeyValueList
+            items={Object.entries({
+              id: selectedNode.id,
+              status: selectedNode.status,
+              ...selectedNode.metadata,
+              ...(service
+                ? { checked: service.lastCheckedAt, latencyMs: service.latestLatencyMs }
+                : {}),
+            }).map(([label, value]) => ({ label, value: String(value ?? 'Unknown'), mono: true }))}
+          />
+          {device ? (
+            <div className="space-y-3 border-t border-[var(--border)] pt-3">
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => {
-                  const prev = undoRef.current.undo(positionOverrides);
-                  if (prev) setPositionOverrides(prev);
-                }}
+                className="w-full"
+                disabled={!registry.can('device:isolate')}
+                onClick={() => handleToggleIsolate(device)}
               >
-                Undo layout
+                {device.dimensions.transport === 'isolated' ? 'Enable transport' : 'Isolate device'}
               </Button>
-              <Button size="sm" variant="outline" onClick={() => setShowMinimap((m) => !m)}>
-                {showMinimap ? 'Hide minimap' : 'Show minimap'}
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => setFullscreen((f) => !f)}>
-                {fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-              </Button>
+              <p className="text-xs text-[var(--foreground-muted)]">
+                Inventory{' '}
+                {peer
+                  ? 'vs ' +
+                    peer.config.displayName +
+                    ' · ' +
+                    (comparison.isError ? 'Unavailable' : (comparison.data ?? 'Comparing…'))
+                  : '· Not verified'}
+              </p>
+              <DeviceActivity registry={registry} id={device.identity.deviceId} />
             </div>
-            <div className="flex items-center gap-2 font-mono text-xs text-[var(--foreground-muted)]">
-              <span>Server records: {serverRecords}</span>
-              <span>Buffer dropped: {droppedCount}</span>
-            </div>
-          </PanelBody>
-        </ContentPanel>
-
-        <div className="grid gap-3 lg:grid-cols-[1fr_320px]">
-          <div className="h-[460px] min-w-0 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--canvas)]">
-            <ReactFlow
-              nodes={flowNodes}
-              edges={flowEdges}
-              nodeTypes={NODE_TYPES}
-              onNodesChange={onNodesChange}
-              onNodeClick={(_e, node) => {
-                setSelectedNodeId(node.id);
-                setSelectedEdgeId(null);
-              }}
-              onEdgeClick={(_e, edge) => {
-                setSelectedEdgeId(edge.id);
-                setSelectedNodeId(null);
-              }}
-              onPaneClick={() => {
-                setSelectedNodeId(null);
-                setSelectedEdgeId(null);
-              }}
-              fitView
-              minZoom={0.4}
-              maxZoom={1.8}
-              proOptions={{ hideAttribution: true }}
+          ) : (
+            <Link
+              to="/status"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)]/45 px-3 text-xs font-medium text-[var(--foreground)] transition-colors hover:border-[var(--foreground-muted)]/50 hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
-              <Background
-                variant={BackgroundVariant.Dots}
-                gap={18}
-                size={1}
-                color="var(--border)"
+              <Icon name="activity" size={13} className="text-[var(--foreground-muted)]" />
+              <span>Service status</span>
+              <Icon name="externalLink" size={12} className="text-[var(--foreground-muted)]" />
+            </Link>
+          )}
+        </>
+      )}
+      {selectedEdge && (
+        <KeyValueList
+          items={[
+            { label: 'Source', value: selectedEdge.sourceNodeId },
+            { label: 'Target', value: selectedEdge.targetNodeId },
+            { label: 'Relationship', value: selectedEdge.relationship },
+            { label: 'State', value: selectedEdge.state },
+            { label: 'Request evidence', value: 'Not measured on this link' },
+          ]}
+        />
+      )}
+      <div className="space-y-2 border-t border-[var(--border)] pt-3">
+        <p className="text-[11px] font-semibold tracking-wide text-[var(--foreground-muted)] uppercase">
+          Open studio
+        </p>
+        <nav aria-label="Related studios" className="grid grid-cols-3 gap-1.5">
+          {Object.entries(links).map(([path, label]) => (
+            <Link
+              relative="path"
+              key={path}
+              to={'../' + path}
+              className="inline-flex h-8 min-w-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--card)] px-2 text-center text-xs whitespace-nowrap text-[var(--foreground-muted)] transition-colors hover:border-[var(--foreground-muted)]/50 hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <span className="truncate">{label}</span>
+            </Link>
+          ))}
+        </nav>
+      </div>
+    </div>
+  );
+  const inspectorOpen = Boolean(inspector) && !narrow;
+  const [inspectorMounted, setInspectorMounted] = useState(inspectorOpen);
+  const [inspectorEntered, setInspectorEntered] = useState(inspectorOpen);
+  const lastInspectorRef = useRef<{ title: string; body: ReactNode }>({
+    title,
+    body: inspector,
+  });
+  if (inspector) {
+    lastInspectorRef.current = { title, body: inspector };
+  }
+
+  useEffect(() => {
+    if (inspectorOpen) {
+      setInspectorMounted(true);
+      const raf = window.requestAnimationFrame(() => {
+        setInspectorEntered(true);
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+    setInspectorEntered(false);
+    const timer = window.setTimeout(() => {
+      setInspectorMounted(false);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [inspectorOpen]);
+
+  return (
+    <PageLayout variant="full">
+      <div
+        ref={host}
+        className={
+          fullscreen
+            ? 'fixed inset-0 z-40 overflow-auto bg-[var(--background)] p-2'
+            : 'min-w-0 space-y-3'
+        }
+      >
+        {!registry.cloud && <h1 className="text-xl font-bold">Network Playground</h1>}
+        {errorMsg && <Alert tone="danger" title="Action blocked" description={errorMsg} />}
+        {failed && (
+          <Alert
+            tone="warning"
+            title="Layout storage unavailable"
+            description="Check browser storage or reset the layout."
+          />
+        )}
+        {droppedCount > 0 && (
+          <Alert
+            tone="warning"
+            title="Incomplete history"
+            description={droppedCount + ' events dropped. Check device activity.'}
+          />
+        )}
+        <div className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]">
+          <div
+            className="relative overflow-hidden"
+            style={{
+              height: fullscreen
+                ? 'calc(100dvh - 5rem)'
+                : 'clamp(420px,calc(100dvh - 19rem),1100px)',
+            }}
+          >
+            <div className="h-full w-full min-w-0">
+              <Canvas
+                graph={projection}
+                profiles={profiles}
+                prefs={prefs}
+                set={set}
+                selection={selection}
+                select={select}
+                fullscreen={fullscreen}
+                expand={() => expand((f) => !f)}
               />
-              <Controls showInteractive={false} />
-              {showMinimap ? (
-                <MiniMap
-                  pannable
-                  zoomable
-                  style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
-                />
-              ) : null}
-            </ReactFlow>
-          </div>
+            </div>
 
-          <ContentPanel>
-            <PanelHeader>
-              <span className="text-xs font-medium text-[var(--foreground)]">
-                {selectedDevice
-                  ? `Node Inspector: ${selectedDevice.config.displayName}`
-                  : selectedNode
-                    ? `Node Inspector: ${selectedNode.label}`
-                    : selectedEdge
-                      ? 'Edge Inspector'
-                      : 'Inspector'}
-              </span>
-            </PanelHeader>
-            <PanelBody className="space-y-3">
-              {selectedDevice ? (
-                <>
-                  <KeyValueList
-                    items={[
-                      { label: 'Replica ID', value: selectedDevice.identity.replicaId, mono: true },
-                      { label: 'Runtime', value: selectedDevice.dimensions.runtime, mono: true },
-                      {
-                        label: 'Transport',
-                        value: selectedDevice.dimensions.transport,
-                        mono: true,
-                      },
-                      {
-                        label: 'Local records',
-                        value: String(selectedDevice.localRecordCount),
-                        mono: true,
-                      },
-                      {
-                        label: 'Pending ops',
-                        value: String(selectedDevice.pendingOperationCount),
-                        mono: true,
-                      },
-                      { label: 'Checkpoint', value: selectedDevice.durableCheckpoint, mono: true },
-                    ]}
-                  />
-                  <div className="flex flex-wrap gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleToggleIsolate(selectedDevice)}
-                    >
-                      {selectedDevice.dimensions.transport === 'isolated'
-                        ? 'Enable transport'
-                        : 'Isolate device'}
-                    </Button>
-                    <Button size="sm" onClick={() => handleAddRecord(selectedDevice)}>
-                      Add record
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleSyncDevice(selectedDevice)}
-                    >
-                      Sync now
-                    </Button>
-                  </div>
-                </>
-              ) : selectedNode ? (
-                <KeyValueList
-                  items={[
-                    { label: 'Node ID', value: selectedNode.id, mono: true },
-                    { label: 'Kind', value: selectedNode.kind, mono: true },
-                    { label: 'Status', value: selectedNode.status, mono: true },
-                    ...Object.entries(selectedNode.metadata).map(([k, v]) => ({
-                      label: k,
-                      value: String(v ?? 'unknown'),
-                      mono: true,
-                    })),
-                  ]}
-                />
-              ) : selectedEdge ? (
-                <KeyValueList
-                  items={[
-                    { label: 'Source', value: selectedEdge.sourceNodeId, mono: true },
-                    { label: 'Target', value: selectedEdge.targetNodeId, mono: true },
-                    { label: 'Relationship', value: selectedEdge.relationship, mono: true },
-                    { label: 'Observed state', value: selectedEdge.state, mono: true },
-                  ]}
-                />
-              ) : (
-                <p className="text-xs text-[var(--foreground-muted)]">
-                  Select a node or edge on the canvas (or use the accessible table below) to inspect
-                  state and execute authorized device actions.
-                </p>
-              )}
-            </PanelBody>
-          </ContentPanel>
-        </div>
-
-        <Tabs defaultValue="traffic">
-          <TabsList>
-            <TabsTrigger value="traffic">Live Traffic Console ({traffic.length})</TabsTrigger>
-            <TabsTrigger value="accessible">Accessible Node List (TOP-022)</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="traffic" className="space-y-3">
-            <ContentPanel>
-              <PanelHeader className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-[var(--foreground)]">
-                  Bounded Event Buffer (max 150 · dropped: {droppedCount})
-                </span>
-                <div className="flex gap-1.5">
+            {inspectorMounted && !narrow ? (
+              <aside
+                aria-label={`${lastInspectorRef.current.title} inspector`}
+                className={
+                  'scrollbar-premium absolute inset-y-0 right-0 z-20 flex w-[min(23rem,42%)] flex-col overflow-auto border-l border-[var(--border)] bg-[var(--card)]/98 shadow-[var(--shadow-popover)] backdrop-blur-md transition-[transform,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ' +
+                  (inspectorEntered
+                    ? 'translate-x-0 opacity-100'
+                    : 'pointer-events-none translate-x-full opacity-0')
+                }
+              >
+                <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--card)]/95 px-3.5 py-2.5 backdrop-blur-sm">
+                  <strong className="truncate text-sm font-semibold text-[var(--foreground)]">
+                    {lastInspectorRef.current.title}
+                  </strong>
                   <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      if (consolePaused) {
-                        bufferRef.current.resume();
-                        setConsolePaused(false);
-                      } else {
-                        bufferRef.current.pause();
-                        setConsolePaused(true);
-                      }
-                    }}
+                    variant="icon"
+                    size="compact"
+                    aria-label="Close inspector"
+                    onClick={() => select([])}
+                    className="size-7 min-h-0 shrink-0 rounded-full p-0 text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
                   >
-                    {consolePaused ? 'Resume console' : 'Pause console'}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      bufferRef.current.clear();
-                      setTraffic([]);
-                    }}
-                  >
-                    Clear console
+                    <Icon name="close" size={14} />
                   </Button>
                 </div>
-              </PanelHeader>
-              <PanelBody>
-                <Table>
+                {lastInspectorRef.current.body}
+              </aside>
+            ) : null}
+          </div>
+          {narrow && (
+            <Sheet
+              open={Boolean(inspector)}
+              onOpenChange={(v) => {
+                if (!v) select([]);
+              }}
+            >
+              <SheetContent title={title}>{inspector}</SheetContent>
+            </Sheet>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-1 border-t border-[var(--border)] px-3 py-1 text-xs text-[var(--foreground-muted)]">
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button size="sm" variant="ghost">
+                  <Icon name="info" size={14} />
+                  Projection mode
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent>
+                Dragging changes only personal coordinates in this browser. Links describe supported
+                relationships, not successful requests. Device controls use authorized local lab
+                services. Public probes are separate from lab activity.
+              </PopoverContent>
+            </Popover>
+            <span>
+              {devices.length
+                ? projection.nodes.length + ' nodes · ' + projection.edges.length + ' connections'
+                : 'No registered devices'}{' '}
+              {prefs.locked ? '· Locked' : ''} {status.isError ? '· Monitoring unavailable' : ''}
+            </span>
+          </div>
+        </div>
+        <ExecutionTerminalPanel
+          devices={devices}
+          selectedTargetId={consoleTargetId}
+          onSelectedTargetChange={setConsoleTargetId}
+          events={consoleEvents}
+          traffic={traffic}
+          droppedCount={droppedCount}
+          consolePaused={consolePaused}
+          onTogglePause={() => {
+            if (consolePaused) {
+              bufferRef.current.resume();
+              setConsolePaused(false);
+            } else {
+              bufferRef.current.pause();
+              setConsolePaused(true);
+            }
+          }}
+          onClearTraffic={() => {
+            bufferRef.current.clear();
+            setTraffic([]);
+          }}
+          onClearTerminal={() => setConsoleEvents([])}
+          running={consoleRunning}
+          onExecute={handleConsoleExecute}
+          accessibleContent={
+            <div className="space-y-4">
+              <div className="scrollbar-premium overflow-x-auto">
+                <Table className="min-w-[520px]">
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Operation</TableHead>
-                      <TableHead>Direction</TableHead>
-                      <TableHead>Stage</TableHead>
-                      <TableHead>Outcome</TableHead>
-                      <TableHead>Summary</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {traffic.map((ev) => (
-                      <TableRow key={ev.eventId}>
-                        <TableCell className="font-mono text-xs">{ev.operation}</TableCell>
-                        <TableCell className="font-mono text-xs">{ev.direction}</TableCell>
-                        <TableCell className="font-mono text-xs">{ev.stage}</TableCell>
-                        <TableCell>
-                          <Badge
-                            tone={
-                              ev.outcome === 'ok'
-                                ? 'success'
-                                : ev.outcome === 'blocked' || ev.outcome === 'uncertain'
-                                  ? 'warning'
-                                  : ev.outcome === 'error'
-                                    ? 'danger'
-                                    : 'info'
-                            }
-                          >
-                            {ev.outcome}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-xs text-[var(--foreground-muted)]">
-                          {ev.summary}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </PanelBody>
-            </ContentPanel>
-          </TabsContent>
-
-          <TabsContent value="accessible">
-            <ContentPanel>
-              <PanelHeader>
-                <span className="text-xs font-medium text-[var(--foreground)]">
-                  Keyboard &amp; Screen-Reader Equivalent Controls
-                </span>
-              </PanelHeader>
-              <PanelBody>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Device</TableHead>
-                      <TableHead>Runtime</TableHead>
-                      <TableHead>Transport</TableHead>
-                      <TableHead>Pending</TableHead>
-                      <TableHead>Actions</TableHead>
+                      <TableHead className="whitespace-nowrap">Device</TableHead>
+                      <TableHead className="whitespace-nowrap">Runtime</TableHead>
+                      <TableHead className="whitespace-nowrap">Transport</TableHead>
+                      <TableHead className="text-right whitespace-nowrap">Pending</TableHead>
+                      <TableHead className="text-right whitespace-nowrap">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {devices.map((dev) => (
                       <TableRow key={dev.identity.deviceId}>
-                        <TableCell className="text-xs font-medium">
-                          {dev.config.displayName}
+                        <TableCell className="align-middle text-xs font-medium whitespace-nowrap">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-xs"
+                            onClick={() => select(['virtual-device:' + dev.identity.deviceId])}
+                          >
+                            {dev.config.displayName}
+                          </Button>
                         </TableCell>
-                        <TableCell className="font-mono text-xs">
+                        <TableCell className="align-middle font-mono text-xs whitespace-nowrap">
                           {dev.dimensions.runtime}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="align-middle">
                           <Badge
+                            size="sm"
+                            className="shrink-0 whitespace-nowrap"
                             tone={dev.dimensions.transport === 'isolated' ? 'warning' : 'info'}
                           >
                             {dev.dimensions.transport}
                           </Badge>
                         </TableCell>
-                        <TableCell className="font-mono text-xs">
-                          {dev.pendingOperationCount}
+                        <TableCell className="align-middle text-right font-mono text-xs tabular-nums">
+                          {data.labs.get(dev.identity.deviceId)?.qEngine.getSnapshot()
+                            .countsByStatus.pending ?? '—'}
                         </TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap gap-1">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => handleToggleIsolate(dev)}
-                            >
-                              {dev.dimensions.transport === 'isolated' ? 'Enable' : 'Isolate'}
-                            </Button>
-                            <Button size="sm" onClick={() => handleAddRecord(dev)}>
-                              + Record
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => handleSyncDevice(dev)}
-                            >
-                              Sync
-                            </Button>
-                          </div>
+                        <TableCell className="align-middle text-right whitespace-nowrap">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 shrink-0 px-3 text-xs whitespace-nowrap [overflow-wrap:normal]"
+                            disabled={!registry.can('device:isolate')}
+                            onClick={() => handleToggleIsolate(dev)}
+                          >
+                            {dev.dimensions.transport === 'isolated' ? 'Enable' : 'Isolate'}
+                          </Button>
                         </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
-              </PanelBody>
-            </ContentPanel>
-          </TabsContent>
-        </Tabs>
+              </div>
+
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-medium tracking-[0.04em] text-[var(--foreground-muted)] uppercase">
+                    Nodes ({projection.nodes.length})
+                  </p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    {projection.nodes.map((node) => {
+                      const rawKind = node.id.split(':')[0] ?? 'node';
+                      const kindLabel =
+                        rawKind === 'virtual-device'
+                          ? 'Device'
+                          : rawKind === 'transport-boundary'
+                            ? 'Transport'
+                            : rawKind === 'synchronization-api'
+                              ? 'API'
+                              : rawKind === 'authoritative-database'
+                                ? 'Database'
+                                : rawKind;
+                      return (
+                        <button
+                          key={node.id}
+                          type="button"
+                          onClick={() => select([node.id])}
+                          className="flex min-w-0 cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-navigation)] border border-[var(--code-border)] bg-[var(--surface-elevated)]/20 px-3 py-2 text-left transition-colors duration-[var(--duration-fast)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-elevated)]/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                        >
+                          <span className="min-w-0 truncate text-xs font-medium text-[var(--foreground)]">
+                            {node.label}
+                          </span>
+                          <Badge size="sm" tone="neutral" className="shrink-0 whitespace-nowrap">
+                            {kindLabel}
+                          </Badge>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-medium tracking-[0.04em] text-[var(--foreground-muted)] uppercase">
+                    Connections ({projection.edges.length})
+                  </p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {projection.edges.map((edge) => (
+                      <button
+                        key={edge.id}
+                        type="button"
+                        onClick={() => select([edge.id])}
+                        className="flex min-w-0 cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-navigation)] border border-[var(--code-border)] bg-[var(--surface-elevated)]/15 px-3 py-2 text-left transition-colors duration-[var(--duration-fast)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-elevated)]/35 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--foreground-muted)]">
+                          <Icon
+                            name="arrowRight"
+                            size={12}
+                            className="shrink-0 text-[var(--foreground-subtle)]"
+                          />
+                          <span className="truncate font-mono text-[11px] text-[var(--foreground)]">
+                            {edge.label}
+                          </span>
+                        </span>
+                        <Badge size="sm" tone="neutral" className="shrink-0 whitespace-nowrap">
+                          edge
+                        </Badge>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          }
+        />
       </div>
     </PageLayout>
   );
 }
 
 export default function NetworkPlaygroundPage() {
-  return (
-    <ReactFlowProvider>
-      <PlaygroundWorkspace />
+  const registry = useDeviceRegistry();
+  if (registry.query.isError)
+    return (
+      <Alert title="Devices unavailable" tone="danger" description={registry.query.error.message} />
+    );
+  if (!registry.query.data) return <Skeleton className="h-96" />;
+  return !registry.can('topology:read') ? (
+    <Alert
+      tone="danger"
+      title="Topology access denied"
+      description="Contact your workspace administrator."
+    />
+  ) : (
+    <ReactFlowProvider
+      key={JSON.stringify([registry.accountId, registry.workspaceId, registry.projectId])}
+    >
+      <PlaygroundWorkspace
+        registry={registry}
+        data={registry.query.data}
+        key={registry.accountId + registry.projectId}
+      />
     </ReactFlowProvider>
   );
 }

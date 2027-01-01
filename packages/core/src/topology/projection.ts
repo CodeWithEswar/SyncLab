@@ -29,6 +29,7 @@ export function projectTopologyGraph(input: {
   readonly savedLayout?: TopologyLayoutV1 | null;
   readonly layoutMode?: TopologyLayoutMode;
   readonly apiReachable?: boolean | null;
+  readonly databaseReady?: boolean | null;
   readonly realtimeEnabled?: boolean;
 }): TopologyGraphProjection {
   const layoutMap = new Map((input.savedLayout?.nodes ?? []).map((n) => [n.nodeId, n] as const));
@@ -82,7 +83,7 @@ export function projectTopologyGraph(input: {
       state:
         dev.dimensions.transport === 'isolated'
           ? 'isolated'
-          : dev.dimensions.runtime === 'running'
+          : dev.dimensions.transport === 'enabled'
             ? 'enabled'
             : 'unknown',
       label: dev.dimensions.transport === 'isolated' ? 'isolated' : 'transport',
@@ -109,10 +110,16 @@ export function projectTopologyGraph(input: {
     pinned: layoutMap.get(transportNodeId)?.pinned ?? false,
     hidden: layoutMap.get(transportNodeId)?.hidden ?? false,
     presentationVersion: TOPOLOGY_FORMAT_VERSION,
-    status: 'active',
+    status: !scopedDevices.length
+      ? 'unknown'
+      : scopedDevices.every((d) => d.dimensions.transport === 'isolated')
+        ? 'isolated'
+        : scopedDevices.some((d) => d.dimensions.transport === 'isolated')
+          ? 'mixed'
+          : 'enabled',
     metadata: {
       isolatedDevices: scopedDevices.filter((d) => d.dimensions.transport === 'isolated').length,
-      phase23Ready: true,
+      registeredDevices: scopedDevices.length,
     },
   });
 
@@ -146,11 +153,13 @@ export function projectTopologyGraph(input: {
     pinned: layoutMap.get(dbNodeId)?.pinned ?? false,
     hidden: layoutMap.get(dbNodeId)?.hidden ?? false,
     presentationVersion: TOPOLOGY_FORMAT_VERSION,
-    status: input.apiReachable === true ? 'connected_via_api' : 'unknown',
-    metadata: {
-      rlsEnabled: true,
-      credentialsExposed: false,
-    },
+    status:
+      input.databaseReady === true
+        ? 'ready'
+        : input.databaseReady === false
+          ? 'unavailable'
+          : 'unknown',
+    metadata: { readiness: input.databaseReady ?? null },
   });
 
   if (input.realtimeEnabled) {
@@ -189,7 +198,12 @@ export function projectTopologyGraph(input: {
     sourceNodeId: apiNodeId,
     targetNodeId: dbNodeId,
     relationship: 'sync-api-to-database',
-    state: input.apiReachable === true ? 'enabled' : 'unknown',
+    state:
+      input.databaseReady === true
+        ? 'enabled'
+        : input.databaseReady === false
+          ? 'failure'
+          : 'unknown',
     label: 'authoritative tx',
   });
 

@@ -98,6 +98,33 @@ export const AUDIT_EVENT_REGISTRY: readonly AuditEventDefinition[] = [
     retention: 'workspace_lifecycle',
   },
   {
+    id: 'device.registered',
+    category: 'project',
+    scope: 'project',
+    verb: 'registered a virtual device',
+    icon: 'add',
+    visibility: 'admin_owner',
+    retention: 'workspace_lifecycle',
+  },
+  {
+    id: 'device.updated',
+    category: 'project',
+    scope: 'project',
+    verb: 'updated a virtual device',
+    icon: 'edit',
+    visibility: 'admin_owner',
+    retention: 'workspace_lifecycle',
+  },
+  {
+    id: 'project.device_quota_reached',
+    category: 'project',
+    scope: 'project',
+    verb: 'reached the virtual device quota',
+    icon: 'add',
+    visibility: 'admin_owner',
+    retention: 'workspace_lifecycle',
+  },
+  {
     id: 'project.created',
     category: 'project',
     scope: 'project',
@@ -283,6 +310,12 @@ const SAFE_METADATA_KEYS = new Set<string>([
   'geometry',
   'palette',
   'variation',
+  'projectId',
+  'deviceId',
+  'replicaId',
+  'deviceProfile',
+  'count',
+  'limit',
 ]);
 
 export type SafeAuditMetadata = Readonly<Record<string, string | number | boolean>>;

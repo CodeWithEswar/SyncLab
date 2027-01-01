@@ -183,7 +183,7 @@ export function ProjectOverviewPanel({ workspace, project }: ProjectOverviewPane
       scopeTone: 'neutral',
       metric:
         typeof res?.devices === 'number'
-          ? `${res.devices} ${res.devices === 1 ? 'device' : 'devices'}${typeof res.activeDevices === 'number' ? ` · ${res.activeDevices} active` : ''}`
+          ? `${res.devices} ${res.devices === 1 ? 'device' : 'devices'} registered`
           : isLoading
             ? 'Loading…'
             : 'Unavailable',
@@ -362,14 +362,7 @@ export function ProjectOverviewPanel({ workspace, project }: ProjectOverviewPane
         <WorkspaceMetricCard
           label="Devices"
           value={isError ? '—' : formatCount(res?.devices, isLoading)}
-          hint={metricHint(
-            isLoading,
-            isError,
-            typeof res?.activeDevices === 'number'
-              ? `${res.activeDevices.toLocaleString()} active`
-              : undefined,
-            'Registered replicas',
-          )}
+          hint={metricHint(isLoading, isError, undefined, 'Registered replicas')}
           icon="device"
         />
       </div>
