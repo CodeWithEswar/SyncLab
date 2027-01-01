@@ -278,8 +278,8 @@ describe('@synclab/web Phase 03 Application Shell', () => {
     const accountBtn = screen.getByRole('button', { name: /— Account menu$/ });
     const searchBtn = screen.getAllByRole('button', { name: 'Search — Open command palette' })[0];
     const themeBtn = screen.getByRole('button', { name: 'Change theme' });
-    const helpBtn = screen.getByRole('button', { name: 'Help and shortcuts' });
-    for (const el of [accountBtn, searchBtn, themeBtn, helpBtn]) {
+    expect(screen.queryByRole('button', { name: 'Help and shortcuts' })).not.toBeInTheDocument();
+    for (const el of [accountBtn, searchBtn, themeBtn]) {
       expect(el).toHaveClass('min-h-[var(--control-sm)]');
     }
   });

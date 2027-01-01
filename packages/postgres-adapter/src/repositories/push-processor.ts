@@ -156,6 +156,26 @@ export class PostgresPushProcessor {
             };
           }
 
+          // 2.5. Verify device belongs strictly to (workspaceId, projectId) so
+          // unregistered client UUIDs fail honestly instead of throwing a 23503 FK error
+          // disguised as a retryable outage.
+          const devRes = await tx.query<{ id: string }>(
+            `SELECT id
+             FROM public.devices
+             WHERE workspace_id = $1::uuid AND project_id = $2::uuid AND id = $3::uuid
+             LIMIT 1`,
+            [workspaceId, projectId, deviceId],
+          );
+          if (!devRes.rows[0]) {
+            return {
+              operationId,
+              status: 'rejected',
+              errorCode: 'DEVICE_NOT_REGISTERED',
+              message:
+                'Device is not registered in this project. Register a device in Device Studio before pushing.',
+            };
+          }
+
           // 3. Verify sequential offline dependency receipt if bound (PUSH-018).
           let effectiveBaseRevision: bigint | null =
             envelope.baseRevision !== null ? BigInt(envelope.baseRevision) : null;
@@ -556,6 +576,21 @@ export class PostgresPushProcessor {
         if (retryRead.rows[0]) {
           return receiptToAck(operationId, fingerprint, retryRead.rows[0]);
         }
+      }
+      if (
+        err instanceof StorageError &&
+        (err.code === 'FOREIGN_KEY_VIOLATION' ||
+          err.code === 'CONSTRAINT_VIOLATION' ||
+          err.code === 'AUTHORIZATION_DENIED' ||
+          err.code === 'RESOURCE_NOT_FOUND' ||
+          err.code === 'SCHEMA_INCOMPATIBLE')
+      ) {
+        return {
+          operationId,
+          status: 'rejected',
+          errorCode: err.code,
+          message: err.message,
+        };
       }
       return {
         operationId,

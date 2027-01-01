@@ -31,6 +31,8 @@ export type LocalStorageErrorCode =
   | 'DATABASE_SCOPE_MISMATCH'
   | 'DATABASE_OPEN_FAILED'
   | 'DATABASE_CORRUPTED'
+  | 'SAH_POOL_EXHAUSTED'
+  | 'STORAGE_OWNERSHIP_CONFLICT'
   | 'SCHEMA_INCOMPATIBLE'
   | 'MIGRATION_FAILED'
   | 'TRANSACTION_FAILED'
@@ -54,6 +56,8 @@ const DEFAULT_ERROR_DISPOSITION: Readonly<Record<LocalStorageErrorCode, LocalErr
   DATABASE_SCOPE_MISMATCH: 'non-retryable',
   DATABASE_OPEN_FAILED: 'recovery-required',
   DATABASE_CORRUPTED: 'recovery-required',
+  SAH_POOL_EXHAUSTED: 'recovery-required',
+  STORAGE_OWNERSHIP_CONFLICT: 'user-action',
   SCHEMA_INCOMPATIBLE: 'user-action',
   MIGRATION_FAILED: 'recovery-required',
   TRANSACTION_FAILED: 'non-retryable',
@@ -270,6 +274,16 @@ export interface LocalDiagnosticsSnapshot {
   readonly lastOperationDurationMs: number | null;
   readonly lastIntegrityCheck: IntegrityCheckResult | null;
   readonly lastError: SerializedLocalStorageError | null;
+  readonly vfsName?: string;
+  readonly poolCapacity?: number;
+  readonly occupiedFileSlots?: number;
+  readonly availableFileSlots?: number;
+  readonly poolUtilizationPct?: number;
+  readonly poolSafetyReserve?: number;
+  readonly poolMaxCapacity?: number;
+  readonly poolHealthState?: 'ok' | 'high' | 'critical' | 'exhausted';
+  readonly poolRecoveryAttempts?: number;
+  readonly poolLastExpandedAt?: string | null;
 }
 
 export const localCollectionInputSchema = z

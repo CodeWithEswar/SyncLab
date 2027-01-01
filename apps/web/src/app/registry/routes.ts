@@ -454,6 +454,20 @@ export const APP_ROUTES: readonly AppRouteDefinition[] = [
     keywords: ['react', 'hooks', 'provider', 'useCollection', 'useSyncExternalStore', 'offline'],
   },
   {
+    id: 'case-studies',
+    path: '/case-studies',
+    label: 'Case Studies',
+    description:
+      'Recorded SyncLab engineering workflows with timed chapters, WebVTT captions, and verified evidence.',
+    icon: 'play',
+    group: 'developer',
+    availability: 'available',
+    showInNavigation: true,
+    searchable: true,
+    keywords: ['case studies', 'recordings', 'videos', 'demos', 'workflows', 'offline recovery'],
+    access: 'public',
+  },
+  {
     id: 'examples',
     path: '/examples',
     label: 'Examples',
@@ -637,7 +651,13 @@ export function getPlannedRoutes(): readonly AppRouteDefinition[] {
 }
 
 export function findRouteByPath(pathname: string, isDev: boolean): AppRouteDefinition | undefined {
-  return getAvailableRoutes(isDev).find((route) => route.path === pathname);
+  const routes = getAvailableRoutes(isDev);
+  const exact = routes.find((route) => route.path === pathname);
+  if (exact) return exact;
+  if (pathname.startsWith('/case-studies/')) {
+    return routes.find((route) => route.id === 'case-studies');
+  }
+  return undefined;
 }
 
 /**
@@ -726,6 +746,19 @@ export function getRouteBreadcrumbs(
   const active = findRouteByPath(pathname, isDev);
   if (!active) {
     return [{ label: 'SyncLab', href: '/overview' }, { label: 'Not Found' }];
+  }
+  if (pathname.startsWith('/case-studies/')) {
+    const slug = decodeURIComponent(pathname.slice('/case-studies/'.length).split('/')[0] ?? '');
+    const title = slug
+      .split('-')
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+      .join(' ');
+    return [
+      { label: 'SyncLab', href: '/overview' },
+      { label: 'Case Studies', href: '/case-studies' },
+      { label: title || slug },
+    ];
   }
   if (active.path === '/overview') {
     return [{ label: 'SyncLab' }, { label: 'Overview' }];

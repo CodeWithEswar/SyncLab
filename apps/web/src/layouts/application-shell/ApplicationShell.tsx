@@ -204,7 +204,7 @@ function SidebarInner({
 
       {/* Workspace switcher — sibling below SidebarHeader so top seam stays pixel-aligned at 52px */}
       {!isCollapsedDesktop ? (
-        <div className="shrink-0 border-b border-[var(--border)] px-3 py-2.5">
+        <div className="flex min-h-[4.5rem] shrink-0 items-center border-b border-[var(--border)] px-3 py-2">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -842,13 +842,6 @@ export function ApplicationShell({ config }: { readonly config: WebConfig }) {
               </DropdownMenu>
 
               <NotificationInboxPopover config={config} />
-
-              <IconButton
-                aria-label="Help and shortcuts"
-                icon={<Icon name="info" size={15} />}
-                onClick={() => void navigate('/help')}
-                className="h-9 w-9 rounded-[2.25rem] border border-[var(--border)] bg-[var(--sidebar)] text-[var(--foreground-muted)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
-              />
 
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

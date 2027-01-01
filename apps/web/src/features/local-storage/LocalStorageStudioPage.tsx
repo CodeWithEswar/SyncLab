@@ -423,9 +423,9 @@ export default function LocalStorageStudioPage() {
             <LoadingState label="Checking browser storage runtime…" />
           ) : (
             <>
-              {/* Compact status toolbar */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5">
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {/* Compact status toolbar (single balanced row on mobile, UI-031) */}
+              <div className="flex flex-nowrap items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 sm:px-3.5">
+                <div className="flex min-w-0 items-center gap-2">
                   <Badge
                     tone={
                       isDbReady
@@ -441,6 +441,7 @@ export default function LocalStorageStudioPage() {
                               : 'warning'
                     }
                     size="compact"
+                    className="shrink-0 whitespace-nowrap"
                   >
                     {isDbReady
                       ? localDb.persistenceMode === 'opfs'
@@ -456,11 +457,11 @@ export default function LocalStorageStudioPage() {
                               ? 'OPFS capable · runtime inactive'
                               : 'Memory fallback only'}
                   </Badge>
-                  <Badge tone="neutral" size="compact">
+                  <Badge tone="neutral" size="compact" className="hidden shrink-0 sm:inline-flex">
                     {scope.isGuest ? 'Guest namespace' : 'Account namespace'}
                   </Badge>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                   {quota ? (
                     <span className="hidden text-[0.6875rem] text-[var(--foreground-subtle)] sm:inline">
                       Checked <Timestamp value={quota.checkedAt} mode="relative" />
@@ -471,14 +472,13 @@ export default function LocalStorageStudioPage() {
                       size="sm"
                       variant="primary"
                       loading={localDb.status === 'initializing'}
+                      loadingText="Recovering…"
                       className="h-8 rounded-full px-3 text-xs whitespace-nowrap"
                       onClick={() => void localDb.openDatabase(false)}
                     >
-                      {localDb.status === 'initializing'
-                        ? 'Opening…'
-                        : localDb.status === 'failed' || localDb.status === 'locked'
-                          ? 'Retry DB'
-                          : 'Open DB'}
+                      {localDb.status === 'failed' || localDb.status === 'locked'
+                        ? 'Retry DB'
+                        : 'Open DB'}
                     </Button>
                   ) : null}
                   <Tooltip content="Re-check capabilities, diagnostics, and storage estimate">
@@ -569,47 +569,42 @@ export default function LocalStorageStudioPage() {
 
               {/* Storage utilization */}
               <Card className="space-y-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                  <div className="min-w-0 space-y-0.5">
-                    <h2 className="text-sm font-semibold text-[var(--foreground)]">
+                <div className="space-y-1">
+                  <div className="flex flex-nowrap items-center justify-between gap-2">
+                    <h2 className="min-w-0 truncate text-sm font-semibold text-[var(--foreground)]">
                       Origin storage utilization
                     </h2>
-                    <p className="text-xs text-pretty text-[var(--foreground-muted)]">
-                      Estimate covers all storage on this browser origin, not per-database file
-                      size.
-                    </p>
-                  </div>
-                  {capabilities?.persistentStorage !== true ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      loading={requestingPersist}
-                      className="w-full shrink-0 whitespace-nowrap sm:w-auto"
-                      onClick={() => void handleRequestPersist()}
-                    >
-                      Request persistent
-                    </Button>
-                  ) : (
-                    <Tooltip content="Browser granted best-effort persistent storage permission">
-                      <Badge
-                        tone="success"
-                        size="compact"
-                        className="shrink-0 self-start whitespace-nowrap sm:self-center"
+                    {capabilities?.persistentStorage !== true ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        loading={requestingPersist}
+                        className="h-7 shrink-0 px-2.5 text-xs whitespace-nowrap"
+                        onClick={() => void handleRequestPersist()}
                       >
-                        Persistent
-                      </Badge>
-                    </Tooltip>
-                  )}
+                        Request persistent
+                      </Button>
+                    ) : (
+                      <Tooltip content="Browser granted best-effort persistent storage permission">
+                        <Badge tone="success" size="compact" className="shrink-0 whitespace-nowrap">
+                          Persistent
+                        </Badge>
+                      </Tooltip>
+                    )}
+                  </div>
+                  <p className="text-xs text-pretty text-[var(--foreground-muted)]">
+                    Estimate covers all storage on this browser origin, not per-database file size.
+                  </p>
                 </div>
 
                 {utilizationPct !== null ? (
                   <div className="space-y-1.5">
                     <Progress value={utilizationPct} max={100} label="Origin storage utilization" />
-                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[0.6875rem] text-[var(--foreground-muted)] tabular-nums">
-                      <span>
+                    <div className="flex flex-nowrap items-center justify-between gap-2 font-mono text-[0.6875rem] whitespace-nowrap text-[var(--foreground-muted)] tabular-nums">
+                      <span className="truncate">
                         {formatReadableBytes(quota?.usageBytes ?? null)} used ({utilizationPct}%)
                       </span>
-                      <span>
+                      <span className="shrink-0">
                         {availableBytes !== null
                           ? `${formatReadableBytes(availableBytes)} available`
                           : 'Available unknown'}
@@ -752,7 +747,9 @@ export default function LocalStorageStudioPage() {
                 }
                 title={
                   localDb.status === 'failed'
-                    ? 'SQLite Worker failed to initialize'
+                    ? localDb.errorCode === 'SAH_POOL_EXHAUSTED'
+                      ? 'Local database file pool is full'
+                      : 'SQLite Worker failed to initialize'
                     : localDb.status === 'locked'
                       ? 'Database locked by another browser tab'
                       : isDbReady
@@ -763,8 +760,25 @@ export default function LocalStorageStudioPage() {
                   localDb.errorMessage
                     ? `${localDb.errorCode ? `[${localDb.errorCode}] ` : ''}${localDb.errorMessage}`
                     : isDbReady
-                      ? `Connected via dedicated Web Worker (${localDb.persistenceMode === 'opfs' ? 'opfs-sahpool' : 'temporary in-memory'}) with Web Locks single-writer ownership. Local data is never proof of current server authorization — cloud mutations are always revalidated server-side.`
+                      ? `Connected via dedicated Web Worker (${localDb.persistenceMode === 'opfs' ? (localDb.diagnostics?.vfsName ?? 'opfs-sahpool') : 'temporary in-memory'}) with Web Locks single-writer ownership${
+                          localDb.diagnostics?.poolCapacity !== undefined
+                            ? ` · SAH pool: ${localDb.diagnostics.occupiedFileSlots ?? 0}/${localDb.diagnostics.poolCapacity} slots used (${localDb.diagnostics.availableFileSlots ?? 0} free)`
+                            : ''
+                        }. Local data is never proof of current server authorization — cloud mutations are always revalidated server-side.`
                       : 'SQLite WASM persistence (opfs-sahpool) runs inside a dedicated Web Worker in OPFS-capable browsers. Local data is never proof of current server authorization — cloud mutations are always revalidated server-side.'
+                }
+                action={
+                  localDb.status === 'failed' || localDb.status === 'initializing' ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      loading={localDb.status === 'initializing'}
+                      loadingText="Recovering local storage…"
+                      onClick={() => void localDb.openDatabase(false)}
+                    >
+                      Retry initialization
+                    </Button>
+                  ) : undefined
                 }
               />
             </>
@@ -839,12 +853,48 @@ export default function LocalStorageStudioPage() {
             <Card className="min-w-0 space-y-4 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
               {selectedExplorerTable ? (
                 <>
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
+                  <div className="space-y-1">
+                    <div className="flex flex-nowrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
                         <h2 className="truncate font-mono text-sm font-bold text-[var(--foreground)]">
                           {selectedExplorerTable.name}
                         </h2>
+                        <Badge
+                          tone="neutral"
+                          size="compact"
+                          className="hidden shrink-0 sm:inline-flex"
+                        >
+                          {selectedExplorerTable.category}
+                        </Badge>
+                        {selectedExplorerTable.isInternal ? (
+                          <Badge
+                            tone="warning"
+                            size="compact"
+                            className="hidden shrink-0 sm:inline-flex"
+                          >
+                            Internal restricted
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <Badge
+                        tone={isDbReady ? 'success' : 'neutral'}
+                        size="compact"
+                        className="shrink-0 whitespace-nowrap"
+                      >
+                        {isDbReady && !selectedExplorerTable.isInternal
+                          ? `${liveRowsPage?.totalCount ?? localDb.tableCounts?.[selectedExplorerTable.name] ?? 0} rows`
+                          : 'Schema only'}
+                      </Badge>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                      <p className="text-xs text-[var(--foreground-muted)]">
+                        Added in v{selectedExplorerTable.introducedInVersion} ·{' '}
+                        {selectedExplorerTable.columns.length}{' '}
+                        {selectedExplorerTable.columns.length === 1 ? 'column' : 'columns'} ·{' '}
+                        {selectedExplorerTable.indexes.length}{' '}
+                        {selectedExplorerTable.indexes.length === 1 ? 'index' : 'indexes'}
+                      </p>
+                      <div className="flex shrink-0 items-center gap-1.5 sm:hidden">
                         <Badge tone="neutral" size="compact">
                           {selectedExplorerTable.category}
                         </Badge>
@@ -854,21 +904,7 @@ export default function LocalStorageStudioPage() {
                           </Badge>
                         ) : null}
                       </div>
-                      <p className="text-xs text-[var(--foreground-muted)]">
-                        Added in v{selectedExplorerTable.introducedInVersion} ·{' '}
-                        {selectedExplorerTable.columns.length} columns ·{' '}
-                        {selectedExplorerTable.indexes.length} indexes
-                      </p>
                     </div>
-                    <Badge
-                      tone={isDbReady ? 'success' : 'neutral'}
-                      size="compact"
-                      className="shrink-0 whitespace-nowrap"
-                    >
-                      {isDbReady && !selectedExplorerTable.isInternal
-                        ? `${liveRowsPage?.totalCount ?? localDb.tableCounts?.[selectedExplorerTable.name] ?? 0} rows`
-                        : 'Schema only'}
-                    </Badge>
                   </div>
 
                   {selectedExplorerTable.isInternal ? (
@@ -1181,6 +1217,67 @@ export default function LocalStorageStudioPage() {
             <LoadingState label="Probing runtime capabilities…" />
           ) : (
             <div className="space-y-4">
+              {isDbReady && localDb.diagnostics?.poolCapacity !== undefined ? (
+                <Card className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 space-y-0.5">
+                      <h3 className="text-sm font-semibold text-[var(--foreground)]">
+                        SQLite file pool (OPFS SAH Pool)
+                      </h3>
+                      <p className="text-xs text-[var(--foreground-muted)]">
+                        File-handle allocation capacity — distinct from browser disk quota.
+                      </p>
+                    </div>
+                    <Badge
+                      tone={
+                        localDb.diagnostics.poolHealthState === 'ok'
+                          ? 'success'
+                          : localDb.diagnostics.poolHealthState === 'high'
+                            ? 'warning'
+                            : 'danger'
+                      }
+                      size="compact"
+                      className="shrink-0 capitalize"
+                    >
+                      {localDb.diagnostics.poolHealthState ?? 'ok'}
+                    </Badge>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--sidebar)]/40 p-3">
+                      <p className="text-[11px] text-[var(--foreground-muted)]">
+                        Occupied / Capacity
+                      </p>
+                      <p className="mt-0.5 font-mono text-sm font-semibold text-[var(--foreground)] tabular-nums">
+                        {localDb.diagnostics.occupiedFileSlots ?? 0} /{' '}
+                        {localDb.diagnostics.poolCapacity}
+                      </p>
+                    </div>
+                    <div className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--sidebar)]/40 p-3">
+                      <p className="text-[11px] text-[var(--foreground-muted)]">Available slots</p>
+                      <p className="mt-0.5 font-mono text-sm font-semibold text-[var(--foreground)] tabular-nums">
+                        {localDb.diagnostics.availableFileSlots ?? 0}
+                      </p>
+                    </div>
+                    <div className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--sidebar)]/40 p-3">
+                      <p className="text-[11px] text-[var(--foreground-muted)]">Utilization</p>
+                      <p className="mt-0.5 font-mono text-sm font-semibold text-[var(--foreground)] tabular-nums">
+                        {localDb.diagnostics.poolUtilizationPct ?? 0}%
+                      </p>
+                    </div>
+                    <div className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--sidebar)]/40 p-3">
+                      <p className="text-[11px] text-[var(--foreground-muted)]">
+                        Reserve / Max / Recoveries
+                      </p>
+                      <p className="mt-0.5 font-mono text-sm font-semibold text-[var(--foreground)] tabular-nums">
+                        {localDb.diagnostics.poolSafetyReserve ?? 8} /{' '}
+                        {localDb.diagnostics.poolMaxCapacity ?? 128} /{' '}
+                        {localDb.diagnostics.poolRecoveryAttempts ?? 0}
+                      </p>
+                    </div>
+                  </div>
+                </Card>
+              ) : null}
+
               {isDbReady ? (
                 <Card className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0 space-y-0.5">

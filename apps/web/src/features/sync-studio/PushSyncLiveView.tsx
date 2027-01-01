@@ -1,4 +1,5 @@
 import { useReplicaPicker } from '../devices/ReplicaPicker';
+import { useDeviceRegistry } from '../devices/registry';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { crossTabBus } from '../../lib/realtime/cross-tab-bus';
@@ -202,6 +203,7 @@ export function PushSyncLiveView({
   }, [identity?.userId, isAuth, project.id, queryClient, workspace.id]);
 
   // Shared browser OPFS SQLite Worker status (same scope as Local Storage & Queue Studio).
+  const deviceRegistry = useDeviceRegistry();
   const replica = useReplicaPicker();
   const localScope = useMemo(
     () => ({
@@ -242,6 +244,10 @@ export function PushSyncLiveView({
   const handlePull = async () => {
     if (replica.lab) return;
     if (!isAuth || syncing) return;
+    const targetDeviceId =
+      replica.selected?.identity.deviceId ??
+      deviceRegistry.query.data?.rows[0]?.id ??
+      browserDeviceId;
     setSyncing(true);
     try {
       const token = await getAccessToken();
@@ -254,7 +260,7 @@ export function PushSyncLiveView({
           requestId: generateOperationId(),
           workspaceId: workspace.id,
           projectId: project.id,
-          deviceId: browserDeviceId,
+          deviceId: targetDeviceId,
           streamId: 'default',
           cursor: lastPullCursor,
           limit: 50,
@@ -331,6 +337,17 @@ export function PushSyncLiveView({
   const handleCreateAndPush = async (input: CreateAndPushInput) => {
     if (replica.lab) return;
     if (!isAuth || syncing) return;
+    const registeredDeviceId =
+      replica.selected?.identity.deviceId ?? deviceRegistry.query.data?.rows[0]?.id ?? null;
+    if (!registeredDeviceId) {
+      notify({
+        title: 'Register a device first',
+        description:
+          'Open Device Studio and register a virtual device in this project before pushing live records.',
+        variant: 'warning',
+      });
+      return;
+    }
     setSyncing(true);
     try {
       const token = await getAccessToken();
@@ -352,14 +369,14 @@ export function PushSyncLiveView({
           batchId: generateBatchId(),
           workspaceId: workspace.id,
           projectId: project.id,
-          deviceId: browserDeviceId,
+          deviceId: registeredDeviceId,
           operations: [
             {
               protocolVersion: PROTOCOL_VERSION,
               operationId,
               workspaceId: workspace.id,
               projectId: project.id,
-              deviceId: browserDeviceId,
+              deviceId: registeredDeviceId,
               collectionId: input.collectionId,
               recordId: input.recordId,
               operation,

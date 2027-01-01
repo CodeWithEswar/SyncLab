@@ -58,6 +58,7 @@ export function useLocalDatabase(options: UseLocalDatabaseOptions): UseLocalData
 
   const schedulerRef = useRef<BoundedWorkerScheduler | null>(null);
   const activeDbIdRef = useRef<string | null>(null);
+  const openInFlightRef = useRef<Promise<void> | null>(null);
   const mountedRef = useRef(true);
   const onOpenedRef = useRef(onOpened);
   onOpenedRef.current = onOpened;
@@ -99,7 +100,11 @@ export function useLocalDatabase(options: UseLocalDatabaseOptions): UseLocalData
   }, []);
 
   const openDatabase = useCallback(
-    async (allowMemoryFallback = false) => {
+    async (allowMemoryFallback = false): Promise<void> => {
+      if (openInFlightRef.current) {
+        return openInFlightRef.current;
+      }
+
       if (typeof Worker !== 'function' || typeof WebAssembly !== 'object') {
         setStatus('unsupported');
         setErrorCode('STORAGE_UNSUPPORTED');
@@ -107,7 +112,7 @@ export function useLocalDatabase(options: UseLocalDatabaseOptions): UseLocalData
         return;
       }
 
-      // Always recycle a dead scheduler before retrying so clicking "Open DB" recovers cleanly.
+      // Always recycle a dead scheduler before retrying so clicking "Retry DB" recovers cleanly.
       if (status === 'failed' || status === 'locked') {
         resetScheduler();
       }
@@ -124,45 +129,53 @@ export function useLocalDatabase(options: UseLocalDatabaseOptions): UseLocalData
       setErrorMessage(null);
       setErrorCode(null);
 
-      try {
-        const res = await scheduler.send<LocalDbOpenResponse>(databaseId, 'open', {
-          allowMemoryFallback,
-          scope,
-        });
-        if (!mountedRef.current || schedulerRef.current !== scheduler) return;
-        activeDbIdRef.current = databaseId;
-        setPersistenceMode(res.persistenceMode);
-        setDiagnostics(res.diagnostics);
-        setSchema(res.schema);
-        setLastIntegrityCheck(res.diagnostics.lastIntegrityCheck);
-        setStatus('ready');
+      const task = (async () => {
+        try {
+          const res = await scheduler.send<LocalDbOpenResponse>(databaseId, 'open', {
+            allowMemoryFallback,
+            scope,
+          });
+          if (!mountedRef.current || schedulerRef.current !== scheduler) return;
+          activeDbIdRef.current = databaseId;
+          setPersistenceMode(res.persistenceMode);
+          setDiagnostics(res.diagnostics);
+          setSchema(res.schema);
+          setLastIntegrityCheck(res.diagnostics.lastIntegrityCheck);
+          setStatus('ready');
 
-        const counts = await scheduler.send<Record<string, number>>(
-          databaseId,
-          'getTableCounts',
-          {},
-        );
-        if (!mountedRef.current || schedulerRef.current !== scheduler) return;
-        setTableCounts(counts);
-        onOpenedRef.current?.();
-      } catch (err) {
-        if (!mountedRef.current || schedulerRef.current !== scheduler) return;
-        const code = err instanceof LocalStorageError ? err.code : 'DATABASE_OPEN_FAILED';
-        const message =
-          err instanceof Error ? err.message : 'Unable to open browser SQLite database.';
-        if (
-          code === 'WORKER_TERMINATED' ||
-          code === 'WORKER_INITIALIZATION_FAILED' ||
-          code === 'WASM_INITIALIZATION_FAILED' ||
-          code === 'DATABASE_OPEN_FAILED' ||
-          code === 'DATABASE_LOCK_UNAVAILABLE'
-        ) {
-          resetScheduler();
+          const counts = await scheduler.send<Record<string, number>>(
+            databaseId,
+            'getTableCounts',
+            {},
+          );
+          if (!mountedRef.current || schedulerRef.current !== scheduler) return;
+          setTableCounts(counts);
+          onOpenedRef.current?.();
+        } catch (err) {
+          if (!mountedRef.current || schedulerRef.current !== scheduler) return;
+          const code = err instanceof LocalStorageError ? err.code : 'DATABASE_OPEN_FAILED';
+          const message =
+            err instanceof Error ? err.message : 'Unable to open browser SQLite database.';
+          if (
+            code === 'WORKER_TERMINATED' ||
+            code === 'WORKER_INITIALIZATION_FAILED' ||
+            code === 'WASM_INITIALIZATION_FAILED' ||
+            code === 'SAH_POOL_EXHAUSTED' ||
+            code === 'DATABASE_OPEN_FAILED' ||
+            code === 'DATABASE_LOCK_UNAVAILABLE'
+          ) {
+            resetScheduler();
+          }
+          setErrorCode(code);
+          setErrorMessage(message);
+          setStatus(code === 'DATABASE_LOCK_UNAVAILABLE' ? 'locked' : 'failed');
+        } finally {
+          openInFlightRef.current = null;
         }
-        setErrorCode(code);
-        setErrorMessage(message);
-        setStatus(code === 'DATABASE_LOCK_UNAVAILABLE' ? 'locked' : 'failed');
-      }
+      })();
+
+      openInFlightRef.current = task;
+      return task;
     },
     [databaseId, ensureScheduler, resetScheduler, scope, status],
   );

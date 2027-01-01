@@ -12,6 +12,30 @@ import {
   type TableRowsPage,
 } from '@synclab/storage-contracts';
 import { LOCAL_MIGRATIONS, LOCAL_SCHEMA_VERSION } from '../migrations/registry.js';
+import {
+  SAH_POOL_MIN_FREE_SLOTS,
+  isSahPoolFullError,
+  sharedSahPoolManager,
+  type SahPoolUtilLike,
+} from './sah-pool-manager.js';
+
+export {
+  SAH_POOL_CRITICAL_UTILIZATION_PCT,
+  SAH_POOL_GROWTH_STEP,
+  SAH_POOL_HIGH_UTILIZATION_PCT,
+  SAH_POOL_INITIAL_CAPACITY,
+  SAH_POOL_MAX_CAPACITY,
+  SAH_POOL_MIN_FREE_SLOTS,
+  SAH_POOL_VFS_NAME,
+  SahPoolManager,
+  classifyPoolHealth,
+  computeTargetPoolCapacity,
+  isSahPoolFullError,
+  sharedSahPoolManager,
+  type SahPoolDiagnostics,
+  type SahPoolHealthState,
+  type SahPoolUtilLike,
+} from './sah-pool-manager.js';
 
 export interface BrowserOpenOptions {
   readonly databaseId: string;
@@ -102,15 +126,18 @@ export class BrowserSqliteSession {
     let db: SqliteOo1Db | null = null;
     let persistenceMode: PersistenceMode = 'opfs';
     let poolUtilActive = false;
+    let activePoolUtil: SahPoolUtilLike | null = null;
 
     try {
       if (typeof sqlite3.installOpfsSAHPoolVfs === 'function') {
-        const poolUtil = await sqlite3.installOpfsSAHPoolVfs({
-          name: 'opfs-sahpool-synclab',
-          initialCapacity: 6,
-          clearOnInit: false,
+        const poolUtil = await sharedSahPoolManager.getOrInstall(async (opts) => {
+          return (await sqlite3.installOpfsSAHPoolVfs(opts)) as unknown as SahPoolUtilLike;
         });
+        activePoolUtil = poolUtil;
         poolUtilActive = true;
+        // Ensure existing persisted pools (including legacy 6-slot pools) have
+        // bounded free slots for the database file + rollback journal before opening.
+        await sharedSahPoolManager.ensureHeadroom(poolUtil, SAH_POOL_MIN_FREE_SLOTS);
         db = new poolUtil.OpfsSAHPoolDb(`/${options.databaseId}.sqlite3`) as unknown as SqliteOo1Db;
         persistenceMode = 'opfs';
       } else if (options.allowMemoryFallback) {
@@ -160,44 +187,56 @@ export class BrowserSqliteSession {
       }
 
       if (options.scope) {
-        const existing = db.selectObjects(
-          'SELECT database_id, account_id, workspace_id, project_id, device_id FROM local_metadata LIMIT 1;',
-        )[0];
-        const now = new Date().toISOString();
-        if (!existing) {
-          db.exec(
-            `INSERT INTO local_metadata
-               (database_id, account_id, workspace_id, project_id, device_id, schema_version, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
-            {
-              bind: [
-                options.databaseId,
-                options.scope.accountId,
-                options.scope.workspaceId,
-                options.scope.projectId,
-                options.scope.deviceId,
-                LOCAL_SCHEMA_VERSION,
-                now,
-                now,
-              ],
-            },
-          );
-        } else if (
-          String(existing['database_id']) !== options.databaseId ||
-          String(existing['account_id']) !== options.scope.accountId ||
-          String(existing['workspace_id']) !== options.scope.workspaceId ||
-          String(existing['project_id']) !== options.scope.projectId ||
-          String(existing['device_id']) !== options.scope.deviceId
-        ) {
-          throw new LocalStorageError(
-            'DATABASE_SCOPE_MISMATCH',
-            'Existing database metadata does not match the requested identity/workspace scope.',
+        const updateScopeMetadata = () => {
+          const existing = db?.selectObjects(
+            'SELECT database_id, account_id, workspace_id, project_id, device_id FROM local_metadata LIMIT 1;',
+          )[0];
+          const now = new Date().toISOString();
+          if (!existing) {
+            db?.exec(
+              `INSERT INTO local_metadata
+                 (database_id, account_id, workspace_id, project_id, device_id, schema_version, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+              {
+                bind: [
+                  options.databaseId,
+                  options.scope?.accountId ?? '',
+                  options.scope?.workspaceId ?? '',
+                  options.scope?.projectId ?? '',
+                  options.scope?.deviceId ?? '',
+                  LOCAL_SCHEMA_VERSION,
+                  now,
+                  now,
+                ],
+              },
+            );
+          } else if (
+            String(existing['database_id']) !== options.databaseId ||
+            String(existing['account_id']) !== options.scope?.accountId ||
+            String(existing['workspace_id']) !== options.scope?.workspaceId ||
+            String(existing['project_id']) !== options.scope?.projectId ||
+            String(existing['device_id']) !== options.scope?.deviceId
+          ) {
+            throw new LocalStorageError(
+              'DATABASE_SCOPE_MISMATCH',
+              'Existing database metadata does not match the requested identity/workspace scope.',
+            );
+          } else {
+            db?.exec(
+              'UPDATE local_metadata SET schema_version = ?, updated_at = ? WHERE database_id = ?;',
+              { bind: [LOCAL_SCHEMA_VERSION, now, options.databaseId] },
+            );
+          }
+        };
+
+        if (activePoolUtil) {
+          await sharedSahPoolManager.runWithPoolRecovery(
+            activePoolUtil,
+            { minFreeSlots: 4, safeToRetry: true },
+            updateScopeMetadata,
           );
         } else {
-          db.exec(
-            'UPDATE local_metadata SET schema_version = ?, updated_at = ? WHERE database_id = ?;',
-            { bind: [LOCAL_SCHEMA_VERSION, now, options.databaseId] },
-          );
+          updateScopeMetadata();
         }
       }
 
@@ -206,6 +245,15 @@ export class BrowserSqliteSession {
       db?.close();
       if (err instanceof LocalStorageError) throw err;
       const detail = err instanceof Error ? err.message : String(err);
+      if (isSahPoolFullError(err)) {
+        const diag = sharedSahPoolManager.getDiagnostics(activePoolUtil);
+        const usage = diag ? ` (${diag.occupiedFileSlots}/${diag.poolCapacity} slots used)` : '';
+        throw new LocalStorageError(
+          'SAH_POOL_EXHAUSTED',
+          `Local database storage has reached its file allocation capacity${usage}. Existing local data has been preserved.`,
+          { cause: err },
+        );
+      }
       throw new LocalStorageError(
         'DATABASE_OPEN_FAILED',
         `Unable to open browser SQLite database: ${detail.slice(0, 180)}`,
@@ -282,6 +330,8 @@ export class BrowserSqliteSession {
     const ver = Number(db.selectValue('PRAGMA user_version') ?? 0);
     this.lastOperationDurationMs = Math.round((performance.now() - started) * 100) / 100;
 
+    const poolDiag = this.poolUtilActive ? sharedSahPoolManager.getDiagnostics() : null;
+
     return {
       databaseId: this.databaseId,
       persistenceMode: this.persistenceMode,
@@ -294,6 +344,20 @@ export class BrowserSqliteSession {
       lastOperationDurationMs: this.lastOperationDurationMs,
       lastIntegrityCheck: this.lastIntegrityCheck,
       lastError: null,
+      ...(poolDiag
+        ? {
+            vfsName: poolDiag.vfsName,
+            poolCapacity: poolDiag.poolCapacity,
+            occupiedFileSlots: poolDiag.occupiedFileSlots,
+            availableFileSlots: poolDiag.availableFileSlots,
+            poolUtilizationPct: poolDiag.utilizationPct,
+            poolSafetyReserve: poolDiag.safetyReserve,
+            poolMaxCapacity: poolDiag.maxCapacity,
+            poolHealthState: poolDiag.healthState,
+            poolRecoveryAttempts: poolDiag.recoveryAttempts,
+            poolLastExpandedAt: poolDiag.lastExpandedAt,
+          }
+        : {}),
     };
   }
 

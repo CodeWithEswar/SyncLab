@@ -475,7 +475,7 @@ function Console({
 
       {/* Compact unified device management toolbar */}
       <Card className="flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3 sm:p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-nowrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
             <Badge
               tone={cloud ? 'info' : 'neutral'}
@@ -517,12 +517,15 @@ function Console({
             {can('device:create') ? (
               <Button
                 size="sm"
+                aria-label="Register device"
                 disabled={!remaining}
-                className="h-9 rounded-full px-3.5 text-xs whitespace-nowrap"
+                className="h-9 min-w-9 shrink-0 rounded-full px-2.5 text-xs whitespace-nowrap min-[380px]:px-3.5 [&>span]:gap-1.5"
                 onClick={() => setForm({ initial: defaults })}
               >
                 <Icon name="add" size={14} />
-                Register device
+                <span className="hidden min-[380px]:inline">
+                  Register<span className="hidden sm:inline"> device</span>
+                </span>
               </Button>
             ) : null}
             <DropdownMenu modal={false}>

@@ -98,8 +98,11 @@ body::-webkit-scrollbar-corner,
   }
 }
 
-.scrollbar-stable {
-  scrollbar-gutter: stable;
+/* Reserve scrollbar lane on desktop only so mobile viewports have no extra right-edge gap */
+@media (min-width: 768px) {
+  .scrollbar-stable {
+    scrollbar-gutter: stable;
+  }
 }
 
 .scrollbar-horizontal {

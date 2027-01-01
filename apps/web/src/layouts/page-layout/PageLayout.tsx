@@ -23,7 +23,7 @@ export function PageLayout({
   return (
     <div
       className={cn(
-        'mx-auto flex w-full min-w-0 flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8',
+        'mx-auto flex w-full min-w-0 flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8 has-[>[data-slot=page-header]]:pt-0',
         VARIANT_MAX_WIDTH[variant],
         className,
       )}
@@ -57,7 +57,10 @@ export function PageHeader({
   return (
     <div
       data-slot="page-header"
-      className={cn('flex min-w-0 flex-col gap-4 border-b border-[var(--border)] pb-5', className)}
+      className={cn(
+        'flex min-h-[4.5rem] min-w-0 flex-col justify-center gap-3 border-b border-[var(--border)] py-2.5',
+        className,
+      )}
     >
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-[1_1_20rem] items-start gap-3">

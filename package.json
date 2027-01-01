@@ -25,6 +25,10 @@
     "check:perf": "node scripts/check-performance.mjs",
     "check:gates": "node scripts/check-boundaries.mjs && node scripts/check-exports.mjs && node scripts/check-docs.mjs && node scripts/check-security.mjs && node scripts/check-performance.mjs",
     "release:manifest": "node scripts/generate-release-manifest.mjs",
+    "media:produce": "node scripts/media/produce-case-studies.mjs",
+    "media:validate": "node scripts/media/produce-case-studies.mjs --validate-only",
+    "media:narrate": "node scripts/media/produce-case-studies.mjs --narrate-only",
+    "media:captions": "node scripts/media/produce-case-studies.mjs --captions-only",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:boundaries && pnpm test && pnpm build"
   },
   "devDependencies": {

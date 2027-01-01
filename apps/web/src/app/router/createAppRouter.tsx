@@ -67,6 +67,10 @@ const SdkExplorerPage = lazy(() => import('../../features/sdk/SdkExplorerPage'))
 const CliExplorerPage = lazy(() => import('../../features/cli/CliExplorerPage'));
 const ReactStudioPage = lazy(() => import('../../features/react-studio/ReactStudioPage'));
 const ExamplesGalleryPage = lazy(() => import('../../features/examples/ExamplesGalleryPage'));
+const CaseStudiesStudioPage = lazy(
+  () => import('../../features/case-studies/CaseStudiesStudioPage'),
+);
+const CaseStudyDetailPage = lazy(() => import('../../features/case-studies/CaseStudyDetailPage'));
 const DocsPortalPage = lazy(() => import('../../features/docs/DocsPortalPage'));
 const DocsArticleView = lazy(() => import('../../features/docs/DocsArticleView'));
 const DocsLayout = lazy(() =>
@@ -140,6 +144,8 @@ export function buildAppRoutes(config: WebConfig): RouteObject[] {
     { path: 'cli', element: <CliExplorerPage /> },
     { path: 'react', element: <ReactStudioPage /> },
     { path: 'examples', element: <ExamplesGalleryPage /> },
+    { path: 'case-studies', element: <CaseStudiesStudioPage /> },
+    { path: 'case-studies/:slug', element: <CaseStudyDetailPage /> },
     { path: 'security', element: <SecurityCenterPage /> },
     { path: 'w/:workspaceSlug/p/:projectSlug', element: <ProjectDetailPage mode="overview" /> },
     { path: 'w/:workspaceSlug/p/:projectSlug/data', element: <DataFoundationPage /> },

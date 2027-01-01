@@ -294,7 +294,7 @@ export const SIMULATION_SCENARIOS: readonly SimulationScenario[] = [
           const claim = ctx.runtime.qEngine.claimNextBatch({
             ownerId: 'sim-worker-1',
             ttlMs: DEFAULT_LEASE_TTL_MS,
-            maxOperations: 5,
+            maxOperations: 1,
           });
           if (claim.status !== 'claimed' || !claim.operations[0]) {
             return 'No eligible root operations.';
@@ -302,7 +302,7 @@ export const SIMULATION_SCENARIOS: readonly SimulationScenario[] = [
           ctx.state.lastClaimedOpId = claim.operations[0].operationId;
           ctx.state.lastClaimedOwner = claim.lease.ownerId;
           ctx.state.lastFencingToken = claim.lease.fencingToken;
-          return `Claimed 1 op; skipped ${claim.skipped.length} dependent op(s) (${claim.skipped[0]?.reason ?? 'blocked'}).`;
+          return `Claimed ${claim.operations.length} op(s); skipped ${claim.skipped.length} dependent op(s) (${claim.skipped[0]?.reason ?? 'none'}).`;
         },
       },
       {
