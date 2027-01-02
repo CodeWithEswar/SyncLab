@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router';
 import {
   BUILTIN_DEVICE_TEMPLATES,
   type DeviceConfigurationV1,
@@ -16,12 +16,13 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  EmptyState,
   Icon,
-  Input,
   Popover,
   PopoverContent,
   PopoverTrigger,
   Progress,
+  SearchInput,
   SegmentedControl,
   Select,
   Skeleton,
@@ -38,8 +39,14 @@ import {
   TabsTrigger,
   cn,
 } from '@synclab/ui';
-import { PageLayout } from '../../layouts/page-layout/PageLayout';
+import type { ShellOutletContext } from '../../layouts/application-shell/ApplicationShell';
+import { PageHeader, PageLayout } from '../../layouts/page-layout/PageLayout';
+import { useProjectRealtimeScope } from '../../lib/realtime/useRealtimeSync';
+import { useAuth } from '../auth/providers/AuthProvider';
 import { ExpandableTable } from '../local-storage/ExpandableTable';
+import { ProjectScopeSelector } from '../operation-studio/ProjectScopeSelector';
+import { useProjectsQuery, useWorkspacesListQuery } from '../workspaces/useWorkspaceQueries';
+import type { ProjectDto, WorkspaceSummaryDto } from '../workspaces/workspace-api';
 import { DeviceActivity } from './DeviceActivity';
 import { DeviceArtwork } from './DeviceArtwork';
 import { DeviceDetailView } from './DeviceDetailView';
@@ -47,6 +54,51 @@ import { DeviceForm } from './DeviceForm';
 import { ReplicaStorage, type Observation } from './ReplicaStorage';
 import { defaults, profiles } from './profiles';
 import { useDeviceRegistry } from './registry';
+
+const LAST_DEVICES_PROJECT_KEY = 'synclab.devices.lastProject.v1';
+
+interface SavedProjectRef {
+  readonly workspaceSlug: string;
+  readonly projectSlug: string;
+}
+
+function readLastDevicesProject(): SavedProjectRef | null {
+  try {
+    const raw = window.localStorage.getItem(LAST_DEVICES_PROJECT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedProjectRef>;
+    if (
+      typeof parsed.workspaceSlug === 'string' &&
+      parsed.workspaceSlug.length > 0 &&
+      typeof parsed.projectSlug === 'string' &&
+      parsed.projectSlug.length > 0
+    ) {
+      return { workspaceSlug: parsed.workspaceSlug, projectSlug: parsed.projectSlug };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLastDevicesProject(ref: SavedProjectRef): void {
+  try {
+    window.localStorage.setItem(LAST_DEVICES_PROJECT_KEY, JSON.stringify(ref));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+const STATUS_CHIPS: readonly {
+  readonly value: 'all' | 'ready' | 'running' | 'paused' | 'isolated';
+  readonly label: string;
+}[] = [
+  { value: 'all', label: 'All' },
+  { value: 'running', label: 'Running' },
+  { value: 'ready', label: 'Ready' },
+  { value: 'paused', label: 'Paused' },
+  { value: 'isolated', label: 'Isolated' },
+];
 
 const GRID_CLASS = 'grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
 const BLANK_FILTERS = { Runtime: 'all', Profile: 'all', Transport: 'all', Storage: 'all' };
@@ -74,9 +126,151 @@ function storageTone(status: Observation['status']): 'success' | 'warning' | 'da
 
 type Registry = ReturnType<typeof useDeviceRegistry>;
 
-export default function DeviceStudioPage() {
-  const registry = useDeviceRegistry();
-  const { query, accountId, projectId } = registry;
+function StandaloneAuthenticatedDevices() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const wsParam = searchParams.get('ws') ?? undefined;
+  const projectParam = searchParams.get('project') ?? undefined;
+
+  const workspacesQuery = useWorkspacesListQuery();
+  const workspaces = useMemo(() => workspacesQuery.data ?? [], [workspacesQuery.data]);
+  const [selectedWsSlug, setSelectedWsSlug] = useState<string | null>(null);
+
+  const activeWorkspace = useMemo(() => {
+    if (wsParam) {
+      const match = workspaces.find((ws) => ws.slug === wsParam);
+      if (match) return match;
+    }
+    if (selectedWsSlug) {
+      const match = workspaces.find((ws) => ws.slug === selectedWsSlug);
+      if (match) return match;
+    }
+    const last = readLastDevicesProject();
+    if (last) {
+      const match = workspaces.find((ws) => ws.slug === last.workspaceSlug);
+      if (match) return match;
+    }
+    return workspaces[0] ?? null;
+  }, [selectedWsSlug, workspaces, wsParam]);
+
+  const projectsQuery = useProjectsQuery(activeWorkspace?.id);
+  const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
+
+  const targetProject = useMemo(() => {
+    if (projectParam) {
+      const match = projects.find((p) => p.slug === projectParam);
+      if (match) return match;
+    }
+    const last = readLastDevicesProject();
+    if (last && activeWorkspace && last.workspaceSlug === activeWorkspace.slug) {
+      const match = projects.find((p) => p.slug === last.projectSlug);
+      if (match) return match;
+    }
+    return projects.find((p) => p.status === 'active') ?? projects[0] ?? null;
+  }, [activeWorkspace, projectParam, projects]);
+
+  // Keep `/devices?ws=<ws>&project=<proj>` synchronized without leaving the sidebar route
+  // or rendering ProjectStudioHost's double workspace/project hero chrome.
+  useEffect(() => {
+    if (!activeWorkspace || !targetProject) return;
+    writeLastDevicesProject({
+      workspaceSlug: activeWorkspace.slug,
+      projectSlug: targetProject.slug,
+    });
+    if (wsParam !== activeWorkspace.slug || projectParam !== targetProject.slug) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('ws', activeWorkspace.slug);
+          next.set('project', targetProject.slug);
+          return next;
+        },
+        { replace: true },
+      );
+    }
+  }, [activeWorkspace, projectParam, setSearchParams, targetProject, wsParam]);
+
+  if (workspacesQuery.isLoading || (activeWorkspace && projectsQuery.isLoading)) {
+    return (
+      <PageLayout variant="wide">
+        <div className="space-y-4">
+          <Skeleton className="h-14 w-full rounded-[var(--radius-card)]" />
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <Skeleton key={i} className="h-20 w-full rounded-[var(--radius-card)]" />
+            ))}
+          </div>
+          <Skeleton className="h-64 w-full rounded-[var(--radius-card)]" />
+        </div>
+      </PageLayout>
+    );
+  }
+
+  if (!activeWorkspace || !targetProject) {
+    return (
+      <PageLayout variant="wide" className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-xl font-bold">Device Studio</h1>
+          <ProjectScopeSelector
+            workspaces={workspaces}
+            selectedWorkspace={activeWorkspace}
+            projects={projects}
+            selectedProject={targetProject}
+            loading={false}
+            onSelectWorkspace={(ws) => setSelectedWsSlug(ws.slug)}
+            onSelectProject={(ws, proj) => {
+              writeLastDevicesProject({ workspaceSlug: ws.slug, projectSlug: proj.slug });
+              setSearchParams(
+                (prev) => {
+                  const next = new URLSearchParams(prev);
+                  next.set('ws', ws.slug);
+                  next.set('project', proj.slug);
+                  return next;
+                },
+                { replace: true },
+              );
+            }}
+            className="w-full sm:w-auto sm:min-w-[16rem] sm:max-w-[24rem]"
+          />
+        </div>
+        <EmptyState
+          titleAs="h2"
+          icon="device"
+          title="Select a project to manage devices"
+          description="Device Studio registers and monitors devices scoped to an authorized workspace and project."
+          primaryAction={
+            activeWorkspace ? (
+              <Button asChild size="sm" variant="primary">
+                <Link to={`/w/${encodeURIComponent(activeWorkspace.slug)}/projects`}>
+                  Create or select project
+                </Link>
+              </Button>
+            ) : (
+              <Button asChild size="sm" variant="primary">
+                <Link to="/workspaces">Open workspaces</Link>
+              </Button>
+            )
+          }
+        />
+      </PageLayout>
+    );
+  }
+
+  return (
+    <ProjectScopedDevices
+      workspaceSlug={activeWorkspace.slug}
+      projectSlug={targetProject.slug}
+      cloud
+    />
+  );
+}
+
+function ProjectScopedDevices(override?: {
+  readonly workspaceSlug?: string;
+  readonly projectSlug?: string;
+  readonly cloud?: boolean;
+}) {
+  const registry = useDeviceRegistry(override);
+  const { query, accountId, workspaceId, projectId } = registry;
   if (query.isError) {
     return (
       <PageLayout variant="wide">
@@ -106,12 +300,21 @@ export default function DeviceStudioPage() {
   }
   return (
     <Console
-      key={accountId + projectId}
+      key={`${accountId}:${workspaceId}:${projectId}`}
       registry={registry}
       data={query.data}
       accountId={accountId}
     />
   );
+}
+
+export default function DeviceStudioPage() {
+  const { projectSlug } = useParams();
+  const { accessMode } = useAuth();
+  if (accessMode === 'authenticated' && !projectSlug) {
+    return <StandaloneAuthenticatedDevices />;
+  }
+  return <ProjectScopedDevices />;
 }
 
 function Console({
@@ -125,10 +328,83 @@ function Console({
 }) {
   const { manager, devices } = data;
   const { can, cloud, workspaceId, projectId } = registry;
+  const { config } = useOutletContext<ShellOutletContext>();
+  const navigate = useNavigate();
+  const params = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const isInsideProjectShell = Boolean(params.workspaceSlug && params.projectSlug);
+
+  // Keep authorized project devices synchronized across tabs/sessions via centralized realtime.
+  useProjectRealtimeScope(
+    config,
+    cloud ? workspaceId : undefined,
+    cloud ? projectId : undefined,
+  );
+
+  // Persist last active cloud project so standalone `/devices` restores it automatically.
+  useEffect(() => {
+    if (cloud && registry.workspaceSlug && registry.projectSlug) {
+      writeLastDevicesProject({
+        workspaceSlug: registry.workspaceSlug,
+        projectSlug: registry.projectSlug,
+      });
+    }
+  }, [cloud, registry.projectSlug, registry.workspaceSlug]);
+
+  const workspacesQuery = useWorkspacesListQuery();
+  const workspaces = useMemo(() => workspacesQuery.data ?? [], [workspacesQuery.data]);
+  const [wsOverrideSlug, setWsOverrideSlug] = useState<string | null>(null);
+  const selectorWorkspace: WorkspaceSummaryDto | null = useMemo(() => {
+    if (wsOverrideSlug) {
+      const m = workspaces.find((w) => w.slug === wsOverrideSlug);
+      if (m) return m;
+    }
+    if (registry.workspaceSlug) {
+      const m = workspaces.find((w) => w.slug === registry.workspaceSlug);
+      if (m) return m;
+    }
+    return workspaces[0] ?? null;
+  }, [registry.workspaceSlug, workspaces, wsOverrideSlug]);
+  const selectorProjectsQuery = useProjectsQuery(selectorWorkspace?.id);
+  const selectorProjects = useMemo(
+    () => selectorProjectsQuery.data ?? [],
+    [selectorProjectsQuery.data],
+  );
+  const selectorProject: ProjectDto | null = useMemo(
+    () => selectorProjects.find((p) => p.id === projectId) ?? null,
+    [projectId, selectorProjects],
+  );
+
+  const handleSelectWorkspace = useCallback((ws: WorkspaceSummaryDto) => {
+    setWsOverrideSlug(ws.slug);
+  }, []);
+
+  const handleSelectProject = useCallback(
+    (ws: WorkspaceSummaryDto, proj: ProjectDto) => {
+      writeLastDevicesProject({ workspaceSlug: ws.slug, projectSlug: proj.slug });
+      setWsOverrideSlug(ws.slug);
+      if (isInsideProjectShell) {
+        void navigate(
+          `/w/${encodeURIComponent(ws.slug)}/p/${encodeURIComponent(proj.slug)}/devices`,
+        );
+      } else {
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.set('ws', ws.slug);
+            next.set('project', proj.slug);
+            next.delete('device');
+            return next;
+          },
+          { replace: true },
+        );
+      }
+    },
+    [isInsideProjectShell, navigate, setSearchParams],
+  );
   const [tab, setTab] = useState('devices');
   const [inspectorTab, setInspectorTab] = useState('overview');
   const [form, setForm] = useState<{ initial: DeviceConfigurationV1; id?: string } | null>(null);
-  const [searchParams, setSearchParams] = useSearchParams();
   const selected = searchParams.get('device') ?? '';
   const inspect = useCallback(
     (id: string) => {
@@ -459,7 +735,28 @@ function Console({
 
   return (
     <PageLayout variant="wide">
-      <h1 className="sr-only">Device Studio</h1>
+      {!isInsideProjectShell ? (
+        <PageHeader
+          title="Device Studio"
+          {...(cloud
+            ? {
+                actionsClassName: 'w-full sm:w-auto',
+                actions: (
+                  <ProjectScopeSelector
+                    workspaces={workspaces}
+                    selectedWorkspace={selectorWorkspace}
+                    projects={selectorProjects}
+                    selectedProject={selectorProject}
+                    loading={workspacesQuery.isLoading || selectorProjectsQuery.isLoading}
+                    onSelectWorkspace={handleSelectWorkspace}
+                    onSelectProject={handleSelectProject}
+                    className="w-full sm:w-auto sm:min-w-[15rem] sm:max-w-[22rem]"
+                  />
+                ),
+              }
+            : {})}
+        />
+      ) : null}
 
       {devices.filter(isOpen).map((d) => (
         <ReplicaStorage
@@ -475,16 +772,17 @@ function Console({
 
       {/* Compact unified device management toolbar */}
       <Card className="flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3 sm:p-3.5">
-        <div className="flex flex-nowrap items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <Badge
-              tone={cloud ? 'info' : 'neutral'}
-              size="compact"
-              dot
-              className="shrink-0 whitespace-nowrap"
-            >
-              {cloud ? 'Project registry' : 'Local lab'}
-            </Badge>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            {cloud ? (
+              <Badge tone="info" size="compact" dot className="shrink-0 whitespace-nowrap">
+                Project registry
+              </Badge>
+            ) : (
+              <Badge tone="neutral" size="compact" dot className="shrink-0 whitespace-nowrap">
+                Local lab
+              </Badge>
+            )}
             <Popover>
               <PopoverTrigger asChild>
                 <Button
@@ -556,12 +854,12 @@ function Console({
         {tab === 'devices' ? (
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-nowrap sm:items-center">
             <div className="min-w-0 flex-1">
-              <Input
+              <SearchInput
                 aria-label="Search devices"
                 placeholder="Search devices, profiles, or IDs…"
                 value={search}
                 onChange={(e) => find(e.target.value)}
-                className="h-9"
+                onClear={() => find('')}
               />
             </div>
 
@@ -729,6 +1027,42 @@ function Console({
         </div>
 
         <TabsContent value="devices" className="min-w-0 space-y-3">
+          {/* Single-line quick status filter chips on mobile */}
+          {devices.length > 0 ? (
+            <div
+              role="group"
+              aria-label="Quick device status filters"
+              className="scrollbar-none -mx-3.5 flex items-center gap-1.5 overflow-x-auto px-3.5 pb-0.5 sm:-mx-6 sm:px-6 md:hidden"
+            >
+              {STATUS_CHIPS.map((chip) => {
+                const isIsolatedChip = chip.value === 'isolated';
+                const selected = isIsolatedChip
+                  ? filters.Transport === 'isolated'
+                  : filters.Runtime === chip.value && filters.Transport === 'all';
+                return (
+                  <button
+                    key={chip.value}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() =>
+                      isIsolatedChip
+                        ? filter({ ...filters, Runtime: 'all', Transport: 'isolated' })
+                        : filter({ ...filters, Runtime: chip.value, Transport: 'all' })
+                    }
+                    className={cn(
+                      'inline-flex h-8 shrink-0 cursor-pointer items-center rounded-full border px-3 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]',
+                      selected
+                        ? 'border-[var(--foreground)] bg-[var(--foreground)] text-[var(--background)]'
+                        : 'border-[var(--border)] bg-[var(--card)] text-[var(--foreground-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--foreground)]',
+                    )}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
           {!matches.length ? (
             <Card className="flex flex-col items-center justify-center gap-2 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] px-5 py-10 text-center">
               <SystemStateIllustration
@@ -741,7 +1075,9 @@ function Console({
               <p className="max-w-sm text-xs text-[var(--foreground-muted)]">
                 {devices.length
                   ? 'Try adjusting your search query or clearing active filters.'
-                  : 'Register a virtual replica to experiment with offline queues, transport isolation, and synchronization.'}
+                  : cloud && registry.projectName
+                    ? `Register a virtual replica in ${registry.projectName} to experiment with offline queues, transport isolation, and synchronization.`
+                    : 'Register a virtual replica to experiment with offline queues, transport isolation, and synchronization.'}
               </p>
               {devices.length ? (
                 <Button
@@ -753,6 +1089,16 @@ function Console({
                   }}
                 >
                   Clear filters
+                </Button>
+              ) : can('device:create') && remaining > 0 ? (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  className="mt-1"
+                  onClick={() => setForm({ initial: defaults })}
+                  leadingIcon={<Icon name="add" size={14} />}
+                >
+                  Register first device
                 </Button>
               ) : null}
             </Card>

@@ -124,10 +124,25 @@ export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDependen
       projectStatus: project.status,
     });
 
+    if (!(await deps.syncPushService.isActiveDevice(workspace.id, project.id, req.deviceId))) {
+      throw new AppError(403, 'FORBIDDEN', 'An active project device is required.');
+    }
+
+    // A validated multi-operation upload can outlive the default idle socket budget.
+    // Keep the original request/body deadlines and restore the socket on response completion.
+    const socket = request.raw.socket;
+    if (req.operations.length > 1 && typeof socket.setTimeout === 'function') {
+      const previous = socket.timeout ?? 0;
+      socket.setTimeout(60_000);
+      reply.raw.once('finish', () => {
+        if (!socket.destroyed) socket.setTimeout(previous);
+      });
+    }
     // Sequential processing inside bounded batch preserves causal offline dependency ordering.
     const started = performance.now();
     const results: OperationAcknowledgement[] = [];
     for (const op of req.operations) {
+      if (reply.raw.destroyed || socket.destroyed) return;
       const fingerprint = await computeOperationFingerprint(op, DEFAULT_PROTOCOL_LIMITS);
       const dependsOnOperationId = req.operationDependencies?.[op.operationId];
       const ack = await deps.syncPushService.processOperation({
@@ -314,6 +329,10 @@ export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDependen
       projectStatus: project.status,
     });
 
+    if (!(await deps.syncPushService.isActiveDevice(ws.id, project.id, req.deviceId))) {
+      throw new AppError(403, 'FORBIDDEN', 'An active project device is required.');
+    }
+
     let afterSequence = 0n;
     if (req.cursor !== null) {
       const parsedCursor = parseScopedCursor(req.cursor);
@@ -414,6 +433,10 @@ export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDependen
       projectStatus: project.status,
     });
 
+    if (!(await deps.syncPushService.isActiveDevice(ws.id, project.id, req.deviceId))) {
+      throw new AppError(403, 'FORBIDDEN', 'An active project device is required.');
+    }
+
     const page = await deps.syncPushService.readSnapshotPage(
       ws.id,
       project.id,
@@ -424,6 +447,7 @@ export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDependen
       req.limit,
     );
 
+    if (!page) throw new AppError(409, 'SNAPSHOT_INVALIDATED', 'Restart snapshot recovery.');
     const body: SnapshotBootstrapResponseV1 = {
       messageType: 'sync.snapshot.response',
       protocolVersion: PROTOCOL_VERSION,
@@ -477,6 +501,10 @@ export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDependen
       membershipStatus: member.status,
       projectStatus: project.status,
     });
+
+    if (!(await deps.syncPushService.isActiveDevice(ws.id, project.id, req.deviceId))) {
+      throw new AppError(403, 'FORBIDDEN', 'An active project device is required.');
+    }
 
     const parsedCursor = parseScopedCursor(req.appliedCursor);
     if (

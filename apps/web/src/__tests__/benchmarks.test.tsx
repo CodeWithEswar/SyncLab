@@ -38,7 +38,7 @@ describe('Benchmark Studio (Phase 30)', () => {
     );
 
     expect(
-      await screen.findByRole('heading', { name: 'Benchmark Studio' }, { timeout: 8000 }),
+      await screen.findByRole('heading', { name: 'Benchmarks' }, { timeout: 8000 }),
     ).toBeInTheDocument();
 
     expect(screen.getAllByText('600').length).toBeGreaterThanOrEqual(2);

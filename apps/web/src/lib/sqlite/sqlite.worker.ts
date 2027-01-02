@@ -33,6 +33,19 @@ const verifyIntegrityPayloadSchema = z
   })
   .strict();
 
+const passphrasePayloadSchema = z
+  .object({
+    passphrase: z.string().min(1).max(256),
+  })
+  .strict();
+
+const rotatePassphrasePayloadSchema = z
+  .object({
+    currentPassphrase: z.string().min(1).max(256),
+    newPassphrase: z.string().min(10).max(256),
+  })
+  .strict();
+
 let activeSession: BrowserSqliteSession | null = null;
 let releaseLockFn: (() => void) | null = null;
 
@@ -138,7 +151,54 @@ async function handleAction(databaseId: string, action: string, rawPayload: unkn
         throw new LocalStorageError('DATABASE_NOT_READY', 'Database session is not open.');
       }
       const payload = listTableRowsPayloadSchema.parse(rawPayload);
-      return activeSession.listTableRows(payload.tableName, payload.limit, payload.offset);
+      return activeSession.listTableRowsDecrypted(
+        payload.tableName,
+        payload.limit,
+        payload.offset,
+      );
+    }
+    case 'getEncryptionStatus': {
+      if (!activeSession || activeSession.databaseId !== databaseId) {
+        throw new LocalStorageError('DATABASE_NOT_READY', 'Database session is not open.');
+      }
+      return activeSession.getEncryptionStatus();
+    }
+    case 'enableEncryption': {
+      if (!activeSession || activeSession.databaseId !== databaseId) {
+        throw new LocalStorageError('DATABASE_NOT_READY', 'Database session is not open.');
+      }
+      const payload = passphrasePayloadSchema.parse(rawPayload);
+      return activeSession.enableEncryption(payload.passphrase);
+    }
+    case 'unlockEncryption': {
+      if (!activeSession || activeSession.databaseId !== databaseId) {
+        throw new LocalStorageError('DATABASE_NOT_READY', 'Database session is not open.');
+      }
+      const payload = passphrasePayloadSchema.parse(rawPayload);
+      return activeSession.unlockEncryption(payload.passphrase);
+    }
+    case 'lockEncryption': {
+      if (!activeSession || activeSession.databaseId !== databaseId) {
+        throw new LocalStorageError('DATABASE_NOT_READY', 'Database session is not open.');
+      }
+      return activeSession.lockEncryption();
+    }
+    case 'rotateEncryptionPassphrase': {
+      if (!activeSession || activeSession.databaseId !== databaseId) {
+        throw new LocalStorageError('DATABASE_NOT_READY', 'Database session is not open.');
+      }
+      const payload = rotatePassphrasePayloadSchema.parse(rawPayload);
+      return activeSession.rotateEncryptionPassphrase(
+        payload.currentPassphrase,
+        payload.newPassphrase,
+      );
+    }
+    case 'disableEncryption': {
+      if (!activeSession || activeSession.databaseId !== databaseId) {
+        throw new LocalStorageError('DATABASE_NOT_READY', 'Database session is not open.');
+      }
+      const payload = passphrasePayloadSchema.parse(rawPayload);
+      return activeSession.disableEncryption(payload.passphrase);
     }
     case 'verifyIntegrity': {
       if (!activeSession || activeSession.databaseId !== databaseId) {

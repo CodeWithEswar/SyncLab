@@ -1,0 +1,201 @@
+{
+  "schemaVersion": 1,
+  "package": "@synclab/sdk",
+  "version": "0.1.0-alpha.1",
+  "private": true,
+  "commitSha": "ae203fa2079d9b2894cfc4f630b4f65f74efbfc8",
+  "generatedAt": "2027-01-02T16:41:14.447Z",
+  "environment": {
+    "nodeVersion": "v24.18.0",
+    "platform": "win32-x64"
+  },
+  "counts": {
+    "verified": 7,
+    "unsupported": 1,
+    "partially_verified": 5,
+    "not_tested": 1,
+    "blocked": 4
+  },
+  "items": [
+    {
+      "id": "PKG-EXPORTS",
+      "category": "Package release",
+      "requirement": "Public ESM exports & declarations",
+      "status": "verified",
+      "measured": "Shared package export check PASSED (1023 source files across 12 packages).",
+      "durationMs": 2055,
+      "evidenceRef": "scripts/check-exports.mjs",
+      "limitation": "Package remains private: true and unpublished on npm."
+    },
+    {
+      "id": "PKG-BOUNDARIES",
+      "category": "Security & isolation",
+      "requirement": "Package boundaries & zero server leaks in browser root",
+      "status": "verified",
+      "measured": "Boundary & hygiene check PASSED (15 workspace packages verified, 0 violations).",
+      "durationMs": 845,
+      "evidenceRef": "scripts/check-boundaries.mjs",
+      "limitation": "PluginContext is an API boundary, not a JS sandbox."
+    },
+    {
+      "id": "SEC-STATIC",
+      "category": "Security & isolation",
+      "requirement": "Static security scan & SQL RLS coverage",
+      "status": "verified",
+      "measured": "Security check PASSED (875 src files, 69 SQL tables w/ RLS, 38 migrations, 180 dist assets, 0 errors). · Live RLS 69/69",
+      "durationMs": 541,
+      "evidenceRef": "docs/reports/sdk/evidence/supabase-rls-readonly.json",
+      "limitation": "Live aggregate query confirms RLS enabled; does not prove every policy edge case."
+    },
+    {
+      "id": "SEC-ENCRYPTION",
+      "category": "Security & isolation",
+      "requirement": "Local SQLite database encryption at rest",
+      "status": "unsupported",
+      "measured": "Not wired into createNodeSyncClient / createSqliteClient",
+      "durationMs": 0,
+      "evidenceRef": "packages/sdk/src/node.ts",
+      "limitation": "payload-crypto.ts exists in @synclab/sqlite-adapter, but full DB encryption requires SQLCipher/VFS integration. Keep local directories OS-private."
+    },
+    {
+      "id": "STR-DURABILITY",
+      "category": "Storage & durability",
+      "requirement": "SQLite durability, WAL reopen & future-schema refusal",
+      "status": "verified",
+      "measured": "Verified in production-readiness.test.ts + sqlite-adapter integration suites",
+      "durationMs": 0,
+      "evidenceRef": "packages/sdk/src/production-readiness.test.ts",
+      "limitation": "Browser OPFS durability verified on Chromium/Firefox in prior run; Windows WebKit 26 lacks createSyncAccessHandle."
+    },
+    {
+      "id": "STR-EXHAUSTION",
+      "category": "Storage & durability",
+      "requirement": "Storage exhaustion rollback & retry recovery",
+      "status": "partially_verified",
+      "measured": "Simulated via PRAGMA max_page_count in storage-recovery.test.ts",
+      "durationMs": 0,
+      "evidenceRef": "packages/sdk/src/storage-recovery.test.ts",
+      "limitation": "Physical disk-full testing across target OS/browsers still pending."
+    },
+    {
+      "id": "CONC-WRITERS",
+      "category": "Scale & concurrency",
+      "requirement": "Single-writer contract & concurrent access safety",
+      "status": "partially_verified",
+      "measured": "Browser Web Locks enforced; Node SQLite uses WAL + busy_timeout=5000",
+      "durationMs": 0,
+      "evidenceRef": "packages/sqlite-adapter/src/node/node-sqlite-adapter.ts",
+      "limitation": "Multi-process Node writer ownership is intentionally unsupported; operate one writer per replica directory."
+    },
+    {
+      "id": "SCL-SNAPSHOT",
+      "category": "Scale & concurrency",
+      "requirement": "Bounded snapshot recovery (>10K rows)",
+      "status": "partially_verified",
+      "measured": "50 pages × 200 rows = 10,000 rows max per cycle on stable boundary",
+      "durationMs": 0,
+      "evidenceRef": "packages/sdk/src/sqlite.ts",
+      "limitation": "Concurrent server writes return HTTP 409; projects >10K rows need chunked recovery."
+    },
+    {
+      "id": "SCL-BENCH",
+      "category": "Scale & concurrency",
+      "requirement": "Local 100 / 1K / 10K microbenchmark ladder",
+      "status": "verified",
+      "measured": "10K SQLite rejected op #10,001 & reopened cleanly (257 ops/s concurrent; 697 ops/s quieter baseline)",
+      "durationMs": 0,
+      "evidenceRef": "docs/reports/sdk/evidence/sdk-measure.log",
+      "limitation": "50K–1M record tiers and sustained internet latency remain unbenchmarked."
+    },
+    {
+      "id": "CNF-POLICY",
+      "category": "Scale & concurrency",
+      "requirement": "Conflict resolution & CRDT integration",
+      "status": "partially_verified",
+      "measured": "Manual resolution enforced on durable SQLite; 6 CRDT types re-exported at /crdt",
+      "durationMs": 0,
+      "evidenceRef": "packages/sdk/src/sqlite.ts",
+      "limitation": "Automatic 3-way merge & durable CRDT record sync are not enabled on persistent SDK clients."
+    },
+    {
+      "id": "OFF-EXTENDED",
+      "category": "Storage & durability",
+      "requirement": "Extended offline operation & token refresh",
+      "status": "partially_verified",
+      "measured": "7-day accelerated virtual clock + token refresh verified in production-readiness.test.ts",
+      "durationMs": 0,
+      "evidenceRef": "packages/sdk/src/production-readiness.test.ts",
+      "limitation": "Accelerated virtual clock does not replace real multi-day field soak testing."
+    },
+    {
+      "id": "PKG-CONSUMER",
+      "category": "Package release",
+      "requirement": "Isolated external packed tarball consumer",
+      "status": "verified",
+      "measured": "9 tarballs, 50 files in SDK, strict NodeNext, SSR, SQLite reopen, CLI scaffold",
+      "durationMs": 0,
+      "evidenceRef": "docs/reports/sdk/evidence/sdk-consumer.log",
+      "limitation": "Unpublished private tarballs require local overrides or private registry."
+    },
+    {
+      "id": "RT-NODE22",
+      "category": "Runtime compatibility",
+      "requirement": "Node.js 22 LTS compatibility matrix",
+      "status": "not_tested",
+      "measured": "Executed locally on v24.18.0 (win32-x64)",
+      "durationMs": 0,
+      "evidenceRef": ".github/workflows/ci.yml",
+      "limitation": "CI runs Node 24; Node 22 matrix verification pending."
+    },
+    {
+      "id": "RT-BROWSER",
+      "category": "Runtime compatibility",
+      "requirement": "Cross-browser Playwright (Chromium, Firefox, WebKit)",
+      "status": "blocked",
+      "measured": "Prior 336/336 layout baseline predates 26-page Explorer refresh",
+      "durationMs": 0,
+      "evidenceRef": "apps/web/scripts/verify-sdk-browser.mjs",
+      "limitation": "Windows WebKit 26 lacks OPFS createSyncAccessHandle; Playwright re-run requires local browser executables."
+    },
+    {
+      "id": "RT-MOBILE",
+      "category": "Runtime compatibility",
+      "requirement": "Physical Android Chrome & iOS Safari devices",
+      "status": "blocked",
+      "measured": "Awaiting physical device lab",
+      "durationMs": 0,
+      "evidenceRef": "docs/reports/sdk/SDK_PRODUCTION_READINESS_REPORT.md",
+      "limitation": "Playwright emulation does not substitute for physical mobile testing."
+    },
+    {
+      "id": "AUTH-OAUTH",
+      "category": "Security & isolation",
+      "requirement": "Hosted Google OAuth session lifecycle",
+      "status": "blocked",
+      "measured": "Password auth verified in prior live run; Google OAuth untested",
+      "durationMs": 0,
+      "evidenceRef": "apps/api/scripts/verify-sdk-supabase.mjs",
+      "limitation": "Requires authorized staging Google OAuth credentials."
+    },
+    {
+      "id": "LOAD-SOAK",
+      "category": "Scale & concurrency",
+      "requirement": "Sustained production traffic & multi-hour soak",
+      "status": "blocked",
+      "measured": "Only local 1,000-row loopback PG run & 12-op hosted push executed",
+      "durationMs": 0,
+      "evidenceRef": "docs/reports/sdk/SDK_BENCHMARK_REPORT.md",
+      "limitation": "Requires isolated staging environment and load budget approval."
+    },
+    {
+      "id": "DOC-CHECK",
+      "category": "Package release",
+      "requirement": "Documentation links & registry consistency",
+      "status": "verified",
+      "measured": "209 UI components, 209 covered, 365 application exports, 173 CSS properties, 186 articles, 127 examples",
+      "durationMs": 7652,
+      "evidenceRef": "scripts/check-docs.mjs",
+      "limitation": "docs/reports/ checked separately."
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { CrdtTypeRegistry } from '@synclab/core';
 import {
   CAPABILITY_REGISTRY,
   DEFAULT_PROTOCOL_LIMITS,
@@ -6,8 +7,13 @@ import {
   PLANNED_SERVER_CAPABILITIES,
   PROTOCOL_COMPATIBILITY_MATRIX,
   PROTOCOL_VERSION,
+  ProtocolError,
   SUPPORTED_PROTOCOL_VERSIONS,
+  compressPayloadJson,
+  computeJsonSha256,
   computeOperationFingerprint,
+  crdtMergeRequestV1Schema,
+  decompressPayloadJson,
   handshakeRequestSchema,
   negotiateProtocolVersion,
   operationEnvelopeV1Schema,
@@ -150,6 +156,114 @@ export function registerProtocolRoutes(
       authorized,
       executed: false,
       note: 'Validation only. Schema validity does not execute or commit mutations.',
+    };
+  });
+
+  app.post('/v1/protocol/compress', guard, async (request) => {
+    const auth = getAuthContext(request);
+    if (!auth) throw new AppError(401, 'AUTH_REQUIRED', 'Sign in to continue.');
+    try {
+      return await compressPayloadJson(request.body, {
+        maxInputBytes: DEFAULT_PROTOCOL_LIMITS.maxRequestBytes,
+      });
+    } catch (err) {
+      if (err instanceof ProtocolError) {
+        const status = err.code === 'PAYLOAD_LIMIT_EXCEEDED' ? 413 : 400;
+        throw new AppError(status, err.code, err.message);
+      }
+      throw err;
+    }
+  });
+
+  app.post('/v1/protocol/decompress', guard, async (request) => {
+    const auth = getAuthContext(request);
+    if (!auth) throw new AppError(401, 'AUTH_REQUIRED', 'Sign in to continue.');
+    try {
+      return await decompressPayloadJson(request.body, {
+        maxDecompressedBytes: DEFAULT_PROTOCOL_LIMITS.maxRequestBytes,
+      });
+    } catch (err) {
+      if (err instanceof ProtocolError) {
+        const status = err.code === 'PAYLOAD_LIMIT_EXCEEDED' ? 413 : 400;
+        throw new AppError(status, err.code, err.message);
+      }
+      throw err;
+    }
+  });
+
+  const crdtRegistry = new CrdtTypeRegistry();
+  function toJsonSafe(input: unknown): unknown {
+    if (typeof input === 'bigint') return input.toString();
+    if (Array.isArray(input)) return input.map(toJsonSafe);
+    if (typeof input === 'object' && input !== null) {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+        out[k] = toJsonSafe(v);
+      }
+      return out;
+    }
+    return input;
+  }
+
+  app.post('/v1/protocol/crdt/merge', guard, async (request) => {
+    const auth = getAuthContext(request);
+    const token = getVerifiedBearerToken(request);
+    if (!auth || !token) throw new AppError(401, 'AUTH_REQUIRED', 'Sign in to continue.');
+
+    const parsed = crdtMergeRequestV1Schema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new AppError(
+        400,
+        'INVALID_MESSAGE',
+        parsed.error.issues[0]?.message ?? 'Invalid CRDT merge request.',
+      );
+    }
+
+    const req = parsed.data;
+    if (deps.governanceRepository) {
+      const ws = await deps.governanceRepository.getWorkspaceByIdOrSlug(token, req.workspaceId);
+      if (!ws) throw new AppError(404, 'WORKSPACE_NOT_FOUND', 'Workspace not found.');
+      const member = await deps.governanceRepository.getMembership(token, ws.id, auth.userId);
+      if (!member || member.status !== 'active') {
+        throw new AppError(404, 'WORKSPACE_NOT_FOUND', 'Workspace not found.');
+      }
+    }
+
+    const crdt = crdtRegistry.get(req.crdtType, req.crdtVersion);
+    if (!crdt) {
+      throw new AppError(
+        400,
+        'INVALID_OPERATION',
+        `Unsupported CRDT type or version: ${req.crdtType}@${req.crdtVersion}.`,
+      );
+    }
+
+    let mergedRaw: unknown;
+    try {
+      const localState = crdt.validate(req.localState);
+      const remoteState = crdt.validate(req.remoteState);
+      mergedRaw = crdt.validate(crdt.merge(localState, remoteState));
+      if (Buffer.byteLength(JSON.stringify(mergedRaw)) > 65536)
+        throw new Error('CRDT state exceeds bounds.');
+    } catch {
+      throw new AppError(400, 'INVALID_PAYLOAD', 'Invalid, incompatible or oversized CRDT state.');
+    }
+
+    const mergedState = toJsonSafe(mergedRaw);
+    const projectedValue = toJsonSafe(crdt.value(mergedRaw));
+    const { sha256 } = await computeJsonSha256(mergedState, DEFAULT_PROTOCOL_LIMITS);
+
+    return {
+      messageType: 'sync.crdt.merge.result' as const,
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: req.requestId,
+      crdtType: req.crdtType,
+      crdtVersion: req.crdtVersion,
+      mergedState,
+      value: projectedValue,
+      digestSha256: sha256,
+      executed: false,
+      note: 'Deterministic CRDT semilattice merge computed server-side via @synclab/algorithms.',
     };
   });
 }

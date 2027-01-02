@@ -37,7 +37,11 @@ export interface ParsedTableDef {
   readonly isInternal: boolean;
 }
 
-const INTERNAL_SENSITIVE_TABLES = new Set<string>(['local_fencing_state', 'local_leases']);
+const INTERNAL_SENSITIVE_TABLES = new Set<string>([
+  'local_fencing_state',
+  'local_leases',
+  'local_encryption_config',
+]);
 
 function categorizeTable(name: string): LocalTableCategory {
   if (name === 'local_migrations' || name === 'local_metadata' || name === 'local_sequence_state') {

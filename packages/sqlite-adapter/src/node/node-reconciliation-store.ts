@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { ReplicaDatabase, ReplicaOwner } from '../replica.js';
 import type {
   LocalReceiptEvidence,
   MutationContext,
@@ -6,7 +6,6 @@ import type {
   ReconcileOperationOutcomeInput,
   ReconcileOperationOutcomeResult,
 } from '@synclab/core';
-import type { NodeSqliteAdapter } from './node-sqlite-adapter.js';
 
 /**
  * Node.js SQLite durable `PushReconciliationStore` (`PUSH-015`, `PUSH-021`).
@@ -17,8 +16,8 @@ import type { NodeSqliteAdapter } from './node-sqlite-adapter.js';
  */
 export class NodeSqliteReconciliationStore implements PushReconciliationStore {
   constructor(
-    private readonly adapter: NodeSqliteAdapter,
-    private readonly dbProvider: () => DatabaseSync,
+    private readonly adapter: ReplicaOwner,
+    private readonly dbProvider: () => ReplicaDatabase,
   ) {}
 
   public getScopeContext(): MutationContext {

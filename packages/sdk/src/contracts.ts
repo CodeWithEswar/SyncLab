@@ -1,3 +1,5 @@
+import { SdkError } from './errors.js';
+import { signatures } from './generated.js';
 import { z } from 'zod';
 
 export type SdkLifecycleState =
@@ -20,14 +22,14 @@ export const SDK_LIFECYCLE_TRANSITIONS: Readonly<
 > = {
   created: ['initializing', 'disposing'],
   initializing: ['ready', 'failed', 'disposing'],
-  ready: ['starting', 'paused', 'recovering', 'degraded', 'disposing'],
+  ready: ['stopping', 'starting', 'paused', 'recovering', 'degraded', 'disposing'],
   starting: ['running', 'paused', 'failed', 'disposing'],
   running: ['paused', 'stopping', 'recovering', 'degraded', 'disposing'],
   paused: ['starting', 'running', 'stopping', 'disposing'],
   stopping: ['stopped', 'disposing'],
   stopped: ['starting', 'running', 'disposing'],
   recovering: ['ready', 'running', 'degraded', 'failed', 'disposing'],
-  degraded: ['recovering', 'running', 'paused', 'stopping', 'disposing'],
+  degraded: ['starting', 'recovering', 'running', 'paused', 'stopping', 'disposing'],
   failed: ['recovering', 'initializing', 'disposing'],
   disposing: ['disposed'],
   disposed: [],
@@ -59,11 +61,29 @@ export function defineCollection<
   TName extends string,
   TSchema extends z.ZodType<{ readonly id: string } & Record<string, unknown>>,
 >(definition: CollectionDefinition<TName, TSchema>): CollectionDefinition<TName, TSchema> {
-  if (!/^[a-z][a-z0-9_-]{1,63}$/.test(definition.name)) {
-    throw new Error(`Collection name "${definition.name}" must match ^[a-z][a-z0-9_-]{1,63}$.`);
+  if (
+    !definition ||
+    typeof definition.name !== 'string' ||
+    !/^[a-z][a-z0-9_-]{1,63}$/.test(definition.name) ||
+    typeof definition.schema?.safeParse !== 'function' ||
+    !['manual', 'three-way-merge', 'server-wins', 'field-level-merge', 'last-write-wins'].includes(
+      definition.conflictPolicy,
+    )
+  ) {
+    throw new SdkError({
+      code: 'CONFIGURATION_INVALID',
+      message: 'Invalid collection definition.',
+    });
   }
-  if (!Number.isInteger(definition.schemaVersion) || definition.schemaVersion < 1) {
-    throw new Error('schemaVersion must be a positive integer.');
+  if (
+    !Number.isInteger(definition.schemaVersion) ||
+    definition.schemaVersion < 1 ||
+    definition.schemaVersion > 1000
+  ) {
+    throw new SdkError({
+      code: 'CONFIGURATION_INVALID',
+      message: 'schemaVersion must be an integer from 1 to 1000.',
+    });
   }
   return Object.freeze({ ...definition });
 }
@@ -151,13 +171,23 @@ export interface SdkStorageAdapter {
     readonly record: StoredRecordEnvelope;
     readonly operation: PendingOperationRecord;
   }): Promise<{ readonly duplicate: boolean }>;
-  listPendingOperations(): Promise<readonly PendingOperationRecord[]>;
+  listEligibleOperations?(limit: number): Promise<readonly PendingOperationRecord[]>;
+  listPendingOperations(options?: {
+    limit: number;
+    offset: number;
+  }): Promise<readonly PendingOperationRecord[]>;
   updateOperationStatus(
     operationId: string,
     status: MutationOutcomeStatus,
     incrementAttempt?: boolean,
   ): Promise<void>;
   getCheckpoint(): Promise<string | null>;
+  applyPage?(
+    changes: readonly StoredRecordEnvelope[],
+    cursor: string,
+    previous: string | null,
+  ): Promise<void>;
+  pendingCount?(): Promise<number>;
   setCheckpoint(cursor: string): Promise<void>;
   listConflicts(): Promise<readonly SdkConflictRecord[]>;
   recordConflict(conflict: SdkConflictRecord): Promise<void>;
@@ -177,6 +207,7 @@ export interface TransportPushOutcome {
 export interface TransportPullResponse {
   readonly changes: readonly StoredRecordEnvelope[];
   readonly nextCursor: string;
+  readonly hasMore?: boolean;
 }
 
 export interface SdkTransportAdapter {
@@ -254,6 +285,7 @@ export interface SdkEventMap {
     readonly recordId: string;
     readonly status: MutationOutcomeStatus;
   };
+  readonly change: { readonly collection: string; readonly recordId: string };
   readonly conflict: SdkConflictRecord;
   readonly error: {
     readonly code: string;
@@ -279,6 +311,10 @@ export interface SyncClientConfig<
   readonly plugins?: readonly SyncPlugin[];
   readonly requiredCapabilities?: readonly (keyof AdapterCapabilities)[];
   readonly maxQueryLimit?: number;
+  readonly batchSize?: number;
+  readonly maxPages?: number;
+  readonly timeoutMs?: number;
+  readonly subscribeWakeups?: (notify: () => void) => () => void;
 }
 
 export const clientScopeSchema = z
@@ -297,69 +333,53 @@ export interface SdkMethodMeta {
   readonly description: string;
 }
 
-export const SDK_METHOD_REGISTRY: readonly SdkMethodMeta[] = [
-  {
-    name: 'createSyncClient',
-    signature: 'createSyncClient(config: SyncClientConfig): SyncClient',
-    stability: 'experimental',
-    description:
-      'Constructs an isolated client instance without global singletons or side effects.',
-  },
-  {
-    name: 'client.initialize',
-    signature: 'initialize(): Promise<void>',
-    stability: 'experimental',
-    description:
-      'Negotiates adapter capabilities, initializes storage scope, and activates plugins.',
-  },
-  {
-    name: 'client.collection.create',
-    signature: 'collection(name).create(input, options?): Promise<MutationResult>',
-    stability: 'experimental',
-    description:
-      'Validates payload, computes canonical SHA-256 fingerprint, and commits local+outbox atomically.',
-  },
-  {
-    name: 'client.sync',
-    signature: 'sync(options?): Promise<SyncExecutionSummary>',
-    stability: 'experimental',
-    description: 'Deduplicates concurrent calls and executes push followed by incremental pull.',
-  },
-  {
-    name: 'client.conflicts.resolve',
-    signature: 'conflicts.resolve(input): Promise<StoredRecordEnvelope>',
-    stability: 'experimental',
-    description:
-      'Resolves an open conflict explicitly through versioned evidence rather than raw overwrite.',
-  },
-  {
-    name: 'client.consistency.createManifest',
-    signature: 'consistency.createManifest(collection): Promise<CollectionManifest>',
-    stability: 'experimental',
-    description: 'Computes deterministic SHA-256 record manifest across local collection state.',
-  },
-  {
-    name: 'client.dispose',
-    signature: 'dispose(): Promise<void>',
-    stability: 'experimental',
-    description:
-      'Idempotently unsubscribes listeners, disposes plugins, and releases adapter handles.',
-  },
-];
-
+const descriptions: Record<(typeof signatures)[number]['name'], string> = {
+  createSyncClient: 'Validate configuration and construct a client without opening storage.',
+  'client.initialize':
+    'Open scoped storage and activate plugins. Concurrent callers share initialization.',
+  'client.start': 'Enable synchronization and subscribed wakeups. No polling loop is started.',
+  'client.pause': 'Abort active synchronization and keep local editing available.',
+  'client.resume': 'Return to running and catch up on configured wakeups.',
+  'client.stop': 'Stop synchronization while preserving the queue.',
+  'client.dispose': 'Fence late responses, unsubscribe and close storage permanently.',
+  'client.getStatus': 'Read lifecycle, checkpoint and queue counts.',
+  'client.getDiagnostics': 'Inspect adapter, capabilities, queue and subscriptions.',
+  'client.getPendingOperations':
+    'Inspect an outbox page with retained receipts. Up to 500 operations per page.',
+  'client.collection': 'Bind the named schema to a typed collection handle.',
+  'client.sync': 'Push eligible operations then pull incremental changes.',
+  'client.push': 'Send a bounded batch and reconcile receipts.',
+  'client.pull': 'Apply pages and commit checkpoints atomically.',
+  'client.subscribe': 'Receive typed client events until unsubscribe or disposal.',
+  'client.conflicts.list': 'Inspect stored conflict evidence.',
+  'client.conflicts.get': 'Find one conflict by identifier.',
+  'client.conflicts.resolve': 'Apply a validated manual resolution on a supporting adapter.',
+  'client.consistency.createManifest': 'Digest all local records and tombstones in ID order.',
+  'client.collection.get': 'Read one record including its revision and deletion flag.',
+  'client.collection.list': 'Read a bounded page. Tombstones are hidden by default.',
+  'client.collection.create': 'Validate a record and commit it with its operation.',
+  'client.collection.update': 'Validate merged fields against the current revision.',
+  'client.collection.remove': 'Commit a tombstone and enqueue deletion.',
+  'client.collection.subscribe': 'Observe local operations and their delivery outcomes.',
+};
+export const SDK_METHOD_REGISTRY: readonly SdkMethodMeta[] = signatures.map((m) => ({
+  ...m,
+  stability: 'experimental',
+  description: descriptions[m.name],
+}));
 export interface RuntimeCompatibilityRow {
   readonly runtime: string;
   readonly adapter: string;
-  readonly status: 'verified_local' | 'planned' | 'not_supported';
+  readonly status: 'verified_local' | 'experimental' | 'planned' | 'not_supported';
   readonly notes: string;
 }
 
 export const SDK_RUNTIME_COMPATIBILITY_MATRIX: readonly RuntimeCompatibilityRow[] = [
   {
     runtime: 'Node.js >= 22 LTS',
-    adapter: 'SQLite / @synclab/sdk',
+    adapter: '@synclab/sdk/node',
     status: 'verified_local',
-    notes: 'Verified via Vitest and external tarball import on Node v24.18.0.',
+    notes: 'Node 24 test target. Requires node:sqlite. Other Node versions untested.',
   },
   {
     runtime: 'Testing (non-durable)',
@@ -370,20 +390,21 @@ export const SDK_RUNTIME_COMPATIBILITY_MATRIX: readonly RuntimeCompatibilityRow[
   {
     runtime: 'Browser (Chromium)',
     adapter: 'SQLite WASM + OPFS',
-    status: 'planned',
-    notes: 'Root SDK is SSR-safe and browser-compatible; OPFS E2E blocked pending Playwright.',
+    status: 'experimental',
+    notes:
+      'Chromium worker reload tested in an isolated local laboratory. Subject to quota and eviction.',
   },
   {
-    runtime: 'Next.js / SSR',
+    runtime: 'Headless ESM import',
     adapter: '@synclab/sdk root import',
     status: 'verified_local',
     notes: 'Zero window/document/navigator/node: access during module evaluation.',
   },
   {
     runtime: 'React Hooks SDK',
-    adapter: 'Phase 33 package',
-    status: 'planned',
-    notes: 'Framework-specific React provider and hooks deferred to Phase 33.',
+    adapter: '@synclab/react',
+    status: 'experimental',
+    notes: 'Provider and hooks use the public client. See React Studio.',
   },
   {
     runtime: 'React Native / Expo',

@@ -283,6 +283,49 @@ describe('Real 3-Device Bidirectional SQLite Sync & Cross-Phase Integration (Pha
     }
   });
 
+  it('refuses to activate a partial snapshot at the page budget and preserves the old checkpoint', async () => {
+    const server = new FakeAuthoritativeServer();
+    const dev = openDevice(makeDir(), crypto.randomUUID(), server);
+    try {
+      const engine = new SnapshotBootstrapEngine(dev.pullStore, {
+        pull: server.pull,
+        async bootstrap(req) {
+          const result = await server.bootstrap(req);
+          const response = result.response;
+          if (!response) throw new Error('Missing snapshot');
+          const record: SnapshotRecord = {
+            collectionId: COL as SnapshotRecord['collectionId'],
+            recordId: REC as SnapshotRecord['recordId'],
+            recordRevision: '1',
+            schemaVersion: 1,
+            payload: { title: 'Incomplete' },
+            updatedAt: new Date().toISOString(),
+            deletedAt: null,
+          };
+          return {
+            ...result,
+            response: {
+              ...response,
+              records: [record],
+              manifest: { ...response.manifest, totalRecords: 2 },
+              hasMore: true,
+              nextAfterRecordId: record.recordId,
+            },
+          };
+        },
+      });
+      const result = await engine.executeBootstrap(
+        { ...dev.ctx, executionGeneration: crypto.randomUUID() },
+        { maxPages: 1, pageSize: 1 },
+      );
+      expect(result.lifecycle).toBe('failed');
+      expect(dev.pullStore.getCheckpoint('default')).toBeNull();
+      expect(dev.mutStore.getRecord(REC)).toBeNull();
+    } finally {
+      dev.adapter.close();
+    }
+  });
+
   it('Scenario E & fault injection: snapshot bootstrap preserves pending ops, checkpoint rollback prevents partial advance, and Realtime coalesces bursts', async () => {
     const server = new FakeAuthoritativeServer();
     const devA = openDevice(makeDir(), '00000000-0000-4000-8000-0000000000c1', server);

@@ -56,7 +56,7 @@ describe('Push Synchronization Studio (Phase 11)', () => {
     const { container } = renderPushStudio();
 
     expect(
-      await screen.findByRole('heading', { name: 'Synchronization Studio' }, { timeout: 8000 }),
+      await screen.findByRole('heading', { name: 'Synchronization' }, { timeout: 8000 }),
     ).toBeInTheDocument();
     expect(screen.getByText('Simulation')).toBeInTheDocument();
     expect(screen.queryByText(/live PostgreSQL sync requires DATABASE_URL/i)).toBeNull();
@@ -64,7 +64,7 @@ describe('Push Synchronization Studio (Phase 11)', () => {
     // Queue via consolidated Actions menu
     await user.click(screen.getByRole('button', { name: 'More sync actions' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Queue local record' }));
-    await waitFor(() => expect(screen.getByText('Pending: 1')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('1 pending op')).toBeInTheDocument());
 
     // Primary Sync now runs push + pull consistently
     await user.click(screen.getByRole('button', { name: 'Sync now' }));
@@ -74,7 +74,7 @@ describe('Push Synchronization Studio (Phase 11)', () => {
     expect(screen.getByRole('tab', { name: 'Operations (1)' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Requests (1)' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Change Log (1)' })).toBeInTheDocument();
-    expect(screen.getAllByText('Cursor: #1').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Checkpoint #1').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Checking server receipts')).toBeInTheDocument();
     expect(screen.getAllByText('Completed').length).toBeGreaterThanOrEqual(1);
 
@@ -90,17 +90,19 @@ describe('Push Synchronization Studio (Phase 11)', () => {
     renderPushStudio();
 
     expect(
-      await screen.findByRole('heading', { name: 'Synchronization Studio' }, { timeout: 8000 }),
+      await screen.findByRole('heading', { name: 'Synchronization' }, { timeout: 8000 }),
     ).toBeInTheDocument();
 
     // Switch network behavior to Lose response after commit
+    await user.click(screen.getByRole('button', { name: 'Configure' }));
     await user.click(screen.getByRole('combobox', { name: 'Laboratory network behavior' }));
     await user.click(await screen.findByRole('option', { name: 'Lose response after commit' }));
+    await user.click(screen.getByRole('button', { name: 'Close configuration' }));
 
     // Queue local record via Actions menu
     await user.click(screen.getByRole('button', { name: 'More sync actions' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Queue local record' }));
-    await waitFor(() => expect(screen.getByText('Pending: 1')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('1 pending op')).toBeInTheDocument());
 
     // Push under lost-response fault
     await user.click(screen.getByRole('button', { name: 'Sync now' }));
@@ -112,14 +114,18 @@ describe('Push Synchronization Studio (Phase 11)', () => {
     expect(screen.getByRole('tab', { name: 'Requests (1)' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Receipts (1)' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Change Log (1)' })).toBeInTheDocument();
-    expect(screen.getByText('Unknown: 1')).toBeInTheDocument();
+    expect(screen.getByText('Unknown outcomes').nextElementSibling).toHaveTextContent(/^1$/);
 
     // Restore network and click Recover outcome (primary button switches automatically!)
+    await user.click(screen.getByRole('button', { name: 'Configure' }));
     await user.click(screen.getByRole('combobox', { name: 'Laboratory network behavior' }));
     await user.click(await screen.findByRole('option', { name: 'Normal delivery' }));
+    await user.click(screen.getByRole('button', { name: 'Close configuration' }));
     await user.click(screen.getByRole('button', { name: 'Recover outcome' }));
 
-    await waitFor(() => expect(screen.getByText('Unknown: 0')).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByText('Unknown outcomes').nextElementSibling).toHaveTextContent(/^0$/),
+    );
     expect(screen.getByRole('tab', { name: 'Receipts (1)' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Change Log (1)' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Requests (2)' })).toBeInTheDocument();

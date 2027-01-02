@@ -41,6 +41,7 @@ export function createGSetType(
     version: 1,
     initial: () => ({ elements: [] }),
     apply(state, command) {
+      if (command.kind !== 'add') throw new Error('G-Set only supports additions.');
       assertSafeScalarElement(command.element, bounds);
       const set = validateElements(state.elements);
       set.add(command.element);

@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import type { ProtocolErrorCode, ProtocolValidationIssue } from './errors.js';
 import { DEFAULT_PROTOCOL_LIMITS, measureEncodedBytes, type ProtocolLimits } from './limits.js';
+import { crdtMergeRequestV1Schema } from './crdt.js';
 import {
   checkpointAckV1Schema,
   createPushRequestV1Schema,
@@ -158,6 +159,7 @@ export function validateProtocolMessage(
     'sync.push.request': createPushRequestV1Schema(limits),
     'sync.pull.request': pullRequestV1Schema,
     'sync.checkpoint.ack': checkpointAckV1Schema,
+    'sync.crdt.merge': crdtMergeRequestV1Schema,
   };
 
   const schema = messageType ? validatorMap[messageType] : undefined;

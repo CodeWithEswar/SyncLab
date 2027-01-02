@@ -1,3 +1,4 @@
+import { openReplicaStores } from '../replica.js';
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
 import {
   DEFAULT_LOCAL_RESOURCE_LIMITS,
@@ -5,12 +6,25 @@ import {
   type IntegrityCheckResult,
   type LocalDatabaseScope,
   type LocalDiagnosticsSnapshot,
+  type LocalEncryptionStatus,
   type LocalMigrationRecord,
   type LocalSchemaInfo,
   type LocalTableInfo,
   type PersistenceMode,
   type TableRowsPage,
 } from '@synclab/storage-contracts';
+import {
+  ENCRYPTED_PLACEHOLDER,
+  buildPayloadAad,
+  decryptPayloadString,
+  encryptPayloadString,
+  isEncryptedEnvelopeString,
+  isWebCryptoAvailable,
+  rewrapEncryptionKey,
+  setupEncryptionKeyBundle,
+  unwrapEncryptionKey,
+  type LocalEncryptionConfigRow,
+} from '../crypto/payload-crypto.js';
 import { LOCAL_MIGRATIONS, LOCAL_SCHEMA_VERSION } from '../migrations/registry.js';
 import {
   SAH_POOL_MIN_FREE_SLOTS,
@@ -54,8 +68,20 @@ export interface BrowserSqliteOpenResult {
   readonly poolUtilActive: boolean;
 }
 
-const RESTRICTED_INTERNAL_TABLES = new Set<string>(['local_fencing_state', 'local_leases']);
+const RESTRICTED_INTERNAL_TABLES = new Set<string>([
+  'local_fencing_state',
+  'local_leases',
+  'local_encryption_config',
+]);
 const SAFE_SQL_IDENT = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+const ENCRYPTED_COLUMN_SPECS: Readonly<
+  Record<string, { readonly idCol: string; readonly payloadCol: string }>
+> = {
+  local_records: { idCol: 'id', payloadCol: 'payload' },
+  local_record_versions: { idCol: 'id', payloadCol: 'payload_snapshot' },
+  local_outbox: { idCol: 'operation_id', payloadCol: 'canonical_envelope' },
+};
+const MAX_ENCRYPTED_COLUMN_LENGTH = 65_536;
 
 interface SqliteOo1Db {
   exec(sql: string, opts?: { bind?: (string | number | null)[] }): unknown;
@@ -90,6 +116,9 @@ export class BrowserSqliteSession {
   private closed = false;
   private lastIntegrityCheck: IntegrityCheckResult | null = null;
   private lastOperationDurationMs: number | null = null;
+  /** Non-extractable DEK kept strictly in Worker memory while unlocked. */
+  private activeDek: CryptoKey | null = null;
+  private activeKeyId: string | null = null;
 
   private constructor(
     databaseId: string,
@@ -279,6 +308,43 @@ export class BrowserSqliteSession {
     return rows.map((r) => String(r['name'])).filter((n) => SAFE_SQL_IDENT.test(n));
   }
 
+  /** Only a scoped, unencrypted session may expose the mutation repositories. */
+  public openReplica(scope: LocalDatabaseScope) {
+    const db = this.assertOpen();
+    const row = db.selectObjects('SELECT * FROM local_metadata LIMIT 1')[0];
+    if (
+      !row ||
+      row['account_id'] !== scope.accountId ||
+      row['workspace_id'] !== scope.workspaceId ||
+      row['project_id'] !== scope.projectId ||
+      row['device_id'] !== scope.deviceId
+    )
+      throw new LocalStorageError('DATABASE_SCOPE_MISMATCH', 'Replica scope mismatch.');
+    const check = () => {
+      this.assertOpen();
+      if (db.selectValue('SELECT COUNT(*) FROM local_encryption_config'))
+        throw new LocalStorageError(
+          'DATABASE_NOT_READY',
+          'Encrypted replicas require a compatible engine.',
+        );
+    };
+    check();
+    return openReplicaStores(scope, {
+      exec(sql) {
+        check();
+        return db.exec(sql);
+      },
+      prepare(sql) {
+        check();
+        return {
+          get: (...bind) => db.selectObjects(sql, bind)[0],
+          all: (...bind) => db.selectObjects(sql, bind),
+          run: (...bind) => db.exec(sql, { bind }),
+        };
+      },
+    });
+  }
+
   public inspectSchema(): LocalSchemaInfo {
     const db = this.assertOpen();
     const tableNames = this.listExistingTableNames();
@@ -328,6 +394,11 @@ export class BrowserSqliteSession {
       db.selectValue('SELECT count(*) FROM local_records WHERE deleted_at IS NULL;') ?? 0,
     );
     const ver = Number(db.selectValue('PRAGMA user_version') ?? 0);
+    const rawPageCount = Number(db.selectValue('PRAGMA page_count;') ?? 0);
+    const rawPageSize = Number(db.selectValue('PRAGMA page_size;') ?? 0);
+    const pageCount = Number.isFinite(rawPageCount) && rawPageCount >= 0 ? rawPageCount : 0;
+    const pageSize = Number.isFinite(rawPageSize) && rawPageSize >= 0 ? rawPageSize : 0;
+    const databaseSizeBytes = pageCount > 0 && pageSize > 0 ? pageCount * pageSize : undefined;
     this.lastOperationDurationMs = Math.round((performance.now() - started) * 100) / 100;
 
     const poolDiag = this.poolUtilActive ? sharedSahPoolManager.getDiagnostics() : null;
@@ -341,8 +412,10 @@ export class BrowserSqliteSession {
       queueStates,
       pendingOperations: queueStates['pending'] ?? 0,
       recordCount: recCount,
+      ...(databaseSizeBytes !== undefined ? { pageCount, pageSize, databaseSizeBytes } : {}),
       lastOperationDurationMs: this.lastOperationDurationMs,
       lastIntegrityCheck: this.lastIntegrityCheck,
+      encryption: this.getEncryptionStatus(),
       lastError: null,
       ...(poolDiag
         ? {
@@ -409,6 +482,352 @@ export class BrowserSqliteSession {
     return { tableName, columns, rows, totalCount, limit: safeLimit, offset: safeOffset };
   }
 
+  private readEncryptionConfigRow(): LocalEncryptionConfigRow | null {
+    const db = this.assertOpen();
+    const row = db.selectObjects(
+      `SELECT key_id, algorithm, kdf, kdf_iterations, salt_b64, wrap_iv_b64,
+              wrapped_key_b64, canary_iv_b64, canary_ct_b64, enabled_at, rotated_at
+       FROM local_encryption_config WHERE id = 1 LIMIT 1;`,
+    )[0];
+    if (!row) return null;
+    return {
+      keyId: String(row['key_id']),
+      algorithm: 'A256GCM',
+      kdf: 'PBKDF2-SHA256',
+      kdfIterations: Number(row['kdf_iterations']),
+      saltB64: String(row['salt_b64']),
+      wrapIvB64: String(row['wrap_iv_b64']),
+      wrappedKeyB64: String(row['wrapped_key_b64']),
+      canaryIvB64: String(row['canary_iv_b64']),
+      canaryCtB64: String(row['canary_ct_b64']),
+      enabledAt: String(row['enabled_at']),
+      rotatedAt: row['rotated_at'] === null ? null : String(row['rotated_at']),
+    };
+  }
+
+  public getEncryptionStatus(): LocalEncryptionStatus {
+    this.assertOpen();
+    if (!isWebCryptoAvailable()) {
+      return {
+        state: 'unavailable',
+        algorithm: null,
+        kdf: null,
+        kdfIterations: null,
+        keyId: null,
+        scope: null,
+        enabledAt: null,
+        rotatedAt: null,
+      };
+    }
+    let config: LocalEncryptionConfigRow | null = null;
+    try {
+      config = this.readEncryptionConfigRow();
+    } catch {
+      config = null;
+    }
+    if (!config) {
+      return {
+        state: 'disabled',
+        algorithm: null,
+        kdf: null,
+        kdfIterations: null,
+        keyId: null,
+        scope: null,
+        enabledAt: null,
+        rotatedAt: null,
+      };
+    }
+    const unlocked = this.activeDek !== null && this.activeKeyId === config.keyId;
+    return {
+      state: unlocked ? 'unlocked' : 'locked',
+      algorithm: config.algorithm,
+      kdf: config.kdf,
+      kdfIterations: config.kdfIterations,
+      keyId: config.keyId,
+      scope: 'payload-columns',
+      enabledAt: config.enabledAt,
+      rotatedAt: config.rotatedAt,
+    };
+  }
+
+  public async enableEncryption(passphrase: string): Promise<LocalEncryptionStatus> {
+    const db = this.assertOpen();
+    if (this.readEncryptionConfigRow()) {
+      throw new LocalStorageError(
+        'ENCRYPTION_ALREADY_ENABLED',
+        'Payload encryption is already enabled on this local database.',
+      );
+    }
+
+    const { config, dek } = await setupEncryptionKeyBundle(this.databaseId, passphrase);
+
+    // Prepare all encrypted payloads in memory BEFORE opening the write transaction
+    // so we keep the SQLite transaction strictly synchronous and atomic.
+    const updates: { table: string; idCol: string; payloadCol: string; id: string; ct: string }[] =
+      [];
+    for (const [table, spec] of Object.entries(ENCRYPTED_COLUMN_SPECS)) {
+      const rows = db.selectObjects(
+        `SELECT ${quoteIdent(spec.idCol)} AS row_id, ${quoteIdent(spec.payloadCol)} AS payload_val
+         FROM ${quoteIdent(table)};`,
+      );
+      for (const row of rows) {
+        const rowId = String(row['row_id']);
+        const rawVal = row['payload_val'] === null ? '' : String(row['payload_val']);
+        if (isEncryptedEnvelopeString(rawVal)) continue;
+        const ct = await encryptPayloadString(
+          dek,
+          config.keyId,
+          rawVal,
+          buildPayloadAad(this.databaseId, table, rowId, spec.payloadCol),
+        );
+        if (ct.length > MAX_ENCRYPTED_COLUMN_LENGTH) {
+          throw new LocalStorageError(
+            'CONSTRAINT_VIOLATION',
+            `Encrypted payload for ${table}.${rowId} exceeds the 64 KiB column limit.`,
+          );
+        }
+        updates.push({
+          table,
+          idCol: spec.idCol,
+          payloadCol: spec.payloadCol,
+          id: rowId,
+          ct,
+        });
+      }
+    }
+
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      db.exec(
+        `INSERT INTO local_encryption_config
+           (id, key_id, algorithm, kdf, kdf_iterations, salt_b64, wrap_iv_b64,
+            wrapped_key_b64, canary_iv_b64, canary_ct_b64, enabled_at, rotated_at)
+         VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL);`,
+        {
+          bind: [
+            config.keyId,
+            config.algorithm,
+            config.kdf,
+            config.kdfIterations,
+            config.saltB64,
+            config.wrapIvB64,
+            config.wrappedKeyB64,
+            config.canaryIvB64,
+            config.canaryCtB64,
+            config.enabledAt,
+          ],
+        },
+      );
+      for (const upd of updates) {
+        db.exec(
+          `UPDATE ${quoteIdent(upd.table)} SET ${quoteIdent(upd.payloadCol)} = ? WHERE ${quoteIdent(upd.idCol)} = ?;`,
+          { bind: [upd.ct, upd.id] },
+        );
+      }
+      db.exec('COMMIT;');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK;');
+      } catch {
+        // Preserve original error.
+      }
+      throw new LocalStorageError(
+        'TRANSACTION_FAILED',
+        'Failed to enable payload encryption; database rolled back unchanged.',
+        { cause: err },
+      );
+    }
+
+    this.activeDek = dek;
+    this.activeKeyId = config.keyId;
+    return this.getEncryptionStatus();
+  }
+
+  public async unlockEncryption(passphrase: string): Promise<LocalEncryptionStatus> {
+    this.assertOpen();
+    const config = this.readEncryptionConfigRow();
+    if (!config) {
+      throw new LocalStorageError(
+        'ENCRYPTION_NOT_ENABLED',
+        'Payload encryption is not enabled on this local database.',
+      );
+    }
+    const dek = await unwrapEncryptionKey(this.databaseId, config, passphrase);
+    this.activeDek = dek;
+    this.activeKeyId = config.keyId;
+    return this.getEncryptionStatus();
+  }
+
+  public lockEncryption(): LocalEncryptionStatus {
+    this.assertOpen();
+    this.activeDek = null;
+    this.activeKeyId = null;
+    return this.getEncryptionStatus();
+  }
+
+  public async rotateEncryptionPassphrase(
+    currentPassphrase: string,
+    newPassphrase: string,
+  ): Promise<LocalEncryptionStatus> {
+    const db = this.assertOpen();
+    const config = this.readEncryptionConfigRow();
+    if (!config) {
+      throw new LocalStorageError(
+        'ENCRYPTION_NOT_ENABLED',
+        'Payload encryption is not enabled on this local database.',
+      );
+    }
+    const rotated = await rewrapEncryptionKey(
+      this.databaseId,
+      config,
+      currentPassphrase,
+      newPassphrase,
+    );
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      db.exec(
+        `UPDATE local_encryption_config
+         SET kdf_iterations = ?, salt_b64 = ?, wrap_iv_b64 = ?, wrapped_key_b64 = ?, rotated_at = ?
+         WHERE id = 1;`,
+        {
+          bind: [
+            rotated.config.kdfIterations,
+            rotated.config.saltB64,
+            rotated.config.wrapIvB64,
+            rotated.config.wrappedKeyB64,
+            rotated.config.rotatedAt,
+          ],
+        },
+      );
+      db.exec('COMMIT;');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK;');
+      } catch {
+        // Preserve original error.
+      }
+      throw new LocalStorageError(
+        'TRANSACTION_FAILED',
+        'Failed to rotate encryption passphrase; previous passphrase remains active.',
+        { cause: err },
+      );
+    }
+    this.activeDek = rotated.dek;
+    this.activeKeyId = rotated.config.keyId;
+    return this.getEncryptionStatus();
+  }
+
+  public async disableEncryption(passphrase: string): Promise<LocalEncryptionStatus> {
+    const db = this.assertOpen();
+    const config = this.readEncryptionConfigRow();
+    if (!config) {
+      throw new LocalStorageError(
+        'ENCRYPTION_NOT_ENABLED',
+        'Payload encryption is not enabled on this local database.',
+      );
+    }
+    const dek = await unwrapEncryptionKey(this.databaseId, config, passphrase);
+
+    const updates: { table: string; idCol: string; payloadCol: string; id: string; pt: string }[] =
+      [];
+    for (const [table, spec] of Object.entries(ENCRYPTED_COLUMN_SPECS)) {
+      const rows = db.selectObjects(
+        `SELECT ${quoteIdent(spec.idCol)} AS row_id, ${quoteIdent(spec.payloadCol)} AS payload_val
+         FROM ${quoteIdent(table)};`,
+      );
+      for (const row of rows) {
+        const rowId = String(row['row_id']);
+        const rawVal = row['payload_val'] === null ? '' : String(row['payload_val']);
+        if (!isEncryptedEnvelopeString(rawVal)) continue;
+        const pt = await decryptPayloadString(
+          dek,
+          rawVal,
+          buildPayloadAad(this.databaseId, table, rowId, spec.payloadCol),
+        );
+        updates.push({
+          table,
+          idCol: spec.idCol,
+          payloadCol: spec.payloadCol,
+          id: rowId,
+          pt,
+        });
+      }
+    }
+
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      for (const upd of updates) {
+        db.exec(
+          `UPDATE ${quoteIdent(upd.table)} SET ${quoteIdent(upd.payloadCol)} = ? WHERE ${quoteIdent(upd.idCol)} = ?;`,
+          { bind: [upd.pt, upd.id] },
+        );
+      }
+      db.exec('DELETE FROM local_encryption_config WHERE id = 1;');
+      db.exec('COMMIT;');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK;');
+      } catch {
+        // Preserve original error.
+      }
+      throw new LocalStorageError(
+        'TRANSACTION_FAILED',
+        'Failed to disable payload encryption; database remained encrypted.',
+        { cause: err },
+      );
+    }
+
+    this.activeDek = null;
+    this.activeKeyId = null;
+    return this.getEncryptionStatus();
+  }
+
+  public async listTableRowsDecrypted(
+    tableName: string,
+    limit = 25,
+    offset = 0,
+  ): Promise<TableRowsPage> {
+    const page = this.listTableRows(tableName, limit, offset);
+    const spec = ENCRYPTED_COLUMN_SPECS[tableName];
+    if (!spec) return page;
+
+    const dek = this.activeDek;
+    const processedRows: Record<string, string | number | null>[] = [];
+    for (const row of page.rows) {
+      const val = row[spec.payloadCol];
+      if (typeof val !== 'string' || !isEncryptedEnvelopeString(val)) {
+        processedRows.push(row);
+        continue;
+      }
+      if (!dek) {
+        processedRows.push({
+          ...row,
+          [spec.payloadCol]: ENCRYPTED_PLACEHOLDER,
+        });
+        continue;
+      }
+      const rowId = String(row[spec.idCol] ?? '');
+      try {
+        const decrypted = await decryptPayloadString(
+          dek,
+          val,
+          buildPayloadAad(this.databaseId, tableName, rowId, spec.payloadCol),
+        );
+        processedRows.push({
+          ...row,
+          [spec.payloadCol]: decrypted,
+        });
+      } catch {
+        processedRows.push({
+          ...row,
+          [spec.payloadCol]: '[Decryption failed — integrity check mismatch]',
+        });
+      }
+    }
+
+    return { ...page, rows: processedRows };
+  }
+
   public verifyIntegrity(mode: 'quick' | 'full' = 'quick'): IntegrityCheckResult {
     const db = this.assertOpen();
     const started = performance.now();
@@ -431,6 +850,8 @@ export class BrowserSqliteSession {
   public close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.activeDek = null;
+    this.activeKeyId = null;
     this.db.close();
   }
 }

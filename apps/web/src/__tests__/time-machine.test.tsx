@@ -15,7 +15,7 @@ const TEST_CONFIG = loadWebConfig({
 });
 
 describe('Deterministic Time Machine (Phase 28)', () => {
-  it('reconstructs SIM-0028 forward/backward, verifies snapshot checksum, creates immutable fork & passes axe-core', async () => {
+  it('reconstructs SIM-0028 forward/backward, verifies snapshot checksums, creates immutable fork & passes axe-core', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
     const user = userEvent.setup();
     const router = createTestRouter(TEST_CONFIG, ['/time-machine']);
@@ -38,7 +38,7 @@ describe('Deterministic Time Machine (Phase 28)', () => {
     );
 
     expect(
-      await screen.findByRole('heading', { name: 'Deterministic Time Machine' }, { timeout: 8000 }),
+      await screen.findByRole('heading', { name: 'Time Machine' }, { timeout: 8000 }),
     ).toBeInTheDocument();
 
     await waitFor(() => expect(screen.getByText('Snapshot: verified')).toBeInTheDocument());
@@ -50,6 +50,7 @@ describe('Deterministic Time Machine (Phase 28)', () => {
     await waitFor(() => expect(screen.getAllByText('100').length).toBeGreaterThanOrEqual(3));
 
     await user.click(screen.getByRole('button', { name: 'Fork experiment' }));
+    await user.click(await screen.findByRole('button', { name: 'Create isolated fork' }));
     expect(await screen.findByText(/Isolated fork created: SIM-0028-FORK-1/)).toBeInTheDocument();
 
     const results = await axe.run(container, {

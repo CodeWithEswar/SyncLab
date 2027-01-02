@@ -1,3 +1,4 @@
+import { SDK_VERSION } from '@synclab/sdk';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 import {
@@ -29,6 +30,8 @@ import {
 } from './docs-registry';
 import { isPageVisibleInSidebar } from './docs-visibility';
 import { DocsSearchDialog } from './DocsSearchDialog';
+import { FloatingMobileToc } from './FloatingMobileToc';
+import type { DocsGroup, DocsInternalNavItem, DocsSearchEntry } from './docs-types';
 import './docs.css';
 
 const DOCS_SIDEBAR_STORAGE_KEY = 'synclab-docs-sidebar-collapsed';
@@ -80,6 +83,7 @@ function DocsTreeGroupList({
     };
     update();
 
+    activeItemRef.current?.scrollIntoView?.({ block: 'nearest' });
     const listEl = listRef.current;
     if (!listEl || typeof ResizeObserver === 'undefined') return undefined;
     const ro = new ResizeObserver(update);
@@ -169,11 +173,23 @@ function DocsTreeGroupList({
  * Completely independent from ApplicationShell — never loads private workspace
  * data, SQLite workers, sync coordinators, or Realtime subscriptions.
  */
-export function DocsLayout() {
+interface DocsCollection {
+  label?: string;
+  home?: string;
+  article: DocsInternalNavItem;
+  groups: readonly DocsGroup[];
+  search: readonly DocsSearchEntry[];
+  children: React.ReactNode;
+}
+
+export function DocsLayout({ collection }: { collection?: DocsCollection } = {}) {
+  const groups = collection?.groups ?? DOCS_GROUPS;
+  const current = collection?.article;
+
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const matchedPage = useMemo(() => findDocsPageByPath(pathname), [pathname]);
-  const article = useMemo(() => findDocsArticle(pathname), [pathname]);
+  const matchedPage = useMemo(() => current ?? findDocsPageByPath(pathname), [pathname, current]);
+  const article = useMemo(() => current ?? findDocsArticle(pathname), [pathname, current]);
   const coverage = useMemo(() => getDocsCoverageSummary(), []);
   const headings = useMemo(() => matchedPage?.headings ?? [], [matchedPage]);
 
@@ -190,7 +206,7 @@ export function DocsLayout() {
     visible: boolean;
   }>({ top: 0, height: 0, visible: false });
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(DOCS_GROUPS.map((g) => [g.id, g.defaultExpanded])),
+    Object.fromEntries(groups.map((g) => [g.id, g.defaultExpanded])),
   );
 
   const mainScrollRef = useRef<HTMLElement | null>(null);
@@ -202,6 +218,7 @@ export function DocsLayout() {
   const toggleSidebarCollapsed = useCallback(() => {
     setCollapsed((prev) => {
       const next = !prev;
+
       try {
         localStorage.setItem(DOCS_SIDEBAR_STORAGE_KEY, String(next));
       } catch {
@@ -225,8 +242,15 @@ export function DocsLayout() {
   // Global Ctrl/Cmd+K shortcut scoped to docs shell.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      if (
+        !event.isComposing &&
+        !event.shiftKey &&
+        !event.altKey &&
+        (event.ctrlKey || event.metaKey) &&
+        event.key.toLowerCase() === 'k'
+      ) {
         event.preventDefault();
+
         setSearchOpen(true);
       }
     };
@@ -258,7 +282,7 @@ export function DocsLayout() {
   // Reset article scroll (or scroll to URL hash), active heading, and auto-expand active group.
   const { hash } = useLocation();
   useEffect(() => {
-    const activeGroup = DOCS_GROUPS.find((g) =>
+    const activeGroup = groups.find((g) =>
       g.items.some((i) => i.kind === 'page' && i.path === article.path),
     );
     if (activeGroup) {
@@ -270,23 +294,30 @@ export function DocsLayout() {
       manualLockTimerRef.current = null;
     }
     const root = mainScrollRef.current;
-    if (hash) {
+    if (hash && (!current || headings.some((h) => h.id === hash.slice(1)))) {
       const targetId = hash.slice(1);
-      const timer = window.setTimeout(() => {
+      const go = () => {
         const el = document.getElementById(targetId);
         if (el && root) {
           const offset =
             el.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop - 20;
           if (typeof root.scrollTo === 'function') {
-            root.scrollTo({ top: Math.max(0, offset), behavior: 'smooth' });
+            root.scrollTo({ top: Math.max(0, offset), behavior: 'instant' });
           } else {
             root.scrollTop = Math.max(0, offset);
           }
           setActiveHeadingId(targetId);
+          return true;
         }
-      }, 60);
+        return false;
+      };
       setMobileTocOpen(false);
-      return () => window.clearTimeout(timer);
+      if (go() || !root) return;
+      const observer = new MutationObserver(() => {
+        if (go()) observer.disconnect();
+      });
+      observer.observe(root, { childList: true, subtree: true });
+      return () => observer.disconnect();
     }
     if (root) {
       if (typeof root.scrollTo === 'function') {
@@ -299,7 +330,7 @@ export function DocsLayout() {
     setScrollProgress(0);
     setMobileTocOpen(false);
     return undefined;
-  }, [article.path, headings, hash]);
+  }, [article.path, headings, hash, groups, current]);
 
   // Accurate scroll-position spy + reading progress tracker rooted at the docs article container.
   useEffect(() => {
@@ -439,37 +470,44 @@ export function DocsLayout() {
     };
   }, []);
 
-  const scrollToHeading = useCallback((id: string) => {
-    const el = document.getElementById(id);
-    const root = mainScrollRef.current;
-    if (!el || !root) return;
-    const reduced =
-      document.documentElement.dataset['motion'] === 'reduce' ||
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const offset =
-      el.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop - 20;
-    const nextTop = Math.max(0, offset);
-    manualTargetRef.current = { id, until: Date.now() + (reduced ? 120 : 650) };
-    if (manualLockTimerRef.current !== null) {
-      window.clearTimeout(manualLockTimerRef.current);
-    }
-    manualLockTimerRef.current = window.setTimeout(
-      () => {
-        manualTargetRef.current = null;
-        manualLockTimerRef.current = null;
-      },
-      reduced ? 150 : 680,
-    );
-    setActiveHeadingId(id);
-    setMobileTocOpen(false);
-    if (typeof root.scrollTo === 'function') {
-      root.scrollTo({ top: nextTop, behavior: reduced ? 'auto' : 'smooth' });
-    } else {
-      root.scrollTop = nextTop;
-    }
-  }, []);
+  const scrollToHeading = useCallback(
+    (id: string) => {
+      const el = document.getElementById(id);
+      const root = mainScrollRef.current;
+      if (!el || !root) return;
+      const reduced =
+        document.documentElement.dataset['motion'] === 'reduce' ||
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const offset =
+        el.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop - 20;
+      const nextTop = Math.max(0, offset);
+      manualTargetRef.current = { id, until: Date.now() + (reduced ? 120 : 650) };
+      if (manualLockTimerRef.current !== null) {
+        window.clearTimeout(manualLockTimerRef.current);
+      }
+      manualLockTimerRef.current = window.setTimeout(
+        () => {
+          manualTargetRef.current = null;
+          manualLockTimerRef.current = null;
+        },
+        reduced ? 150 : 680,
+      );
+      if (current) {
+        void navigate({ hash: '#' + id }, { replace: true, preventScrollReset: true });
+      }
+      setActiveHeadingId(id);
+      setMobileTocOpen(false);
+      if (typeof root.scrollTo === 'function') {
+        root.scrollTo({ top: nextTop, behavior: reduced ? 'auto' : 'smooth' });
+      } else {
+        root.scrollTop = nextTop;
+      }
+    },
+    [current, navigate],
+  );
 
   const scrollToTop = useCallback(() => {
+    if (current && hash) void navigate({ hash: '' }, { replace: true, preventScrollReset: true });
     const root = mainScrollRef.current;
     if (!root) return;
     manualTargetRef.current = null;
@@ -484,7 +522,7 @@ export function DocsLayout() {
     if (headings[0]?.id) {
       setActiveHeadingId(headings[0].id);
     }
-  }, [headings]);
+  }, [headings, current, hash, navigate]);
 
   const progressPercent = Math.round(scrollProgress * 100);
 
@@ -510,53 +548,63 @@ export function DocsLayout() {
           className="flex h-9 w-full items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--background)] px-3 text-xs text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
         >
           <Icon name="search" size={14} />
-          <span className="flex-1 truncate text-left">Search docs…</span>
+          <span className="flex-1 truncate text-left">
+            {current
+              ? collection?.label
+                ? 'Search SDK…'
+                : 'Search design system…'
+              : 'Search docs…'}
+          </span>
           <Kbd className="hidden sm:inline-flex">Ctrl K</Kbd>
         </button>
 
-        <div
-          className="grid grid-cols-6 gap-1"
-          role="navigation"
-          aria-label="Documentation sections"
-        >
-          {DOCS_SECTIONS.map((sec) => {
-            const active = article.section === sec.id;
-            return (
-              <Tooltip key={sec.id} content={sec.label}>
-                <button
-                  type="button"
-                  onClick={() => handleNavigate(sec.to)}
-                  aria-label={sec.label}
-                  aria-current={active ? 'true' : undefined}
-                  className={cn(
-                    'grid h-9 w-full place-items-center rounded-[var(--radius-navigation)] border transition-colors',
-                    active
-                      ? 'border-[var(--interactive-outline)] bg-[var(--selected-background)] text-[var(--interactive-foreground)]'
-                      : 'border-transparent text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]',
-                  )}
-                >
-                  <Icon name={sec.icon} size={17} />
-                </button>
-              </Tooltip>
-            );
-          })}
-        </div>
-
-        <Select
-          aria-label="Documentation version"
-          value="current"
-          onValueChange={() => {
-            // Only the current workspace prerelease exists.
-          }}
-          options={[{ value: 'current', label: 'Current (0.1.0-alpha.1)' }]}
-        />
+        {current ? null : (
+          <>
+            {' '}
+            <div
+              className="grid grid-cols-6 gap-1"
+              role="navigation"
+              aria-label="Documentation sections"
+            >
+              {DOCS_SECTIONS.map((sec) => {
+                const active = article.section === sec.id;
+                return (
+                  <Tooltip key={sec.id} content={sec.label}>
+                    <button
+                      type="button"
+                      onClick={() => handleNavigate(sec.to)}
+                      aria-label={sec.label}
+                      aria-current={active ? 'true' : undefined}
+                      className={cn(
+                        'grid h-9 w-full place-items-center rounded-[var(--radius-navigation)] border transition-colors',
+                        active
+                          ? 'border-[var(--interactive-outline)] bg-[var(--selected-background)] text-[var(--interactive-foreground)]'
+                          : 'border-transparent text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]',
+                      )}
+                    >
+                      <Icon name={sec.icon} size={17} />
+                    </button>
+                  </Tooltip>
+                );
+              })}
+            </div>
+            <Select
+              aria-label="Documentation version"
+              value="current"
+              onValueChange={() => {
+                // Only the current workspace prerelease exists.
+              }}
+              options={[{ value: 'current', label: 'Current (' + SDK_VERSION + ')' }]}
+            />
+          </>
+        )}
       </div>
 
       <nav
         aria-label="Documentation navigation"
         className="scrollbar-auto-hide min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3.5"
       >
-        {DOCS_GROUPS.map((group) => {
+        {groups.map((group) => {
           const isOpen = openGroups[group.id] ?? group.defaultExpanded;
           const visibleItems = group.items.filter(
             (item) => item.kind === 'external' || isPageVisibleInSidebar(item.status),
@@ -596,36 +644,58 @@ export function DocsLayout() {
         })}
       </nav>
 
-      <div className="shrink-0 space-y-2 border-t border-[var(--border)] px-3 py-2.5 text-xs">
-        <p className="px-1 font-mono text-[0.6875rem] text-[var(--foreground-subtle)] tabular-nums">
-          {coverage.published} published · {coverage.totalCategories} categories
-        </p>
-        <div className="flex items-center gap-4 px-1 text-[var(--foreground-muted)]">
-          <a
-            href={DOCS_GITHUB_REPO}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 hover:text-[var(--foreground)]"
-          >
-            <Icon name="github" size={14} />
-            GitHub
-          </a>
-          <a
-            href={DOCS_ISSUES_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 hover:text-[var(--foreground)]"
-          >
-            <Icon name="alert" size={14} />
-            Report issue
-          </a>
+      <div className="shrink-0 border-t border-[var(--border)] px-3 py-2 text-xs">
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <p className="min-w-0 truncate px-1 font-mono text-[0.6875rem] text-[var(--foreground-subtle)] tabular-nums">
+            {current
+              ? (collection?.label ?? 'Design System')
+              : `${coverage.published} published · ${coverage.totalCategories} categories`}
+          </p>
+          <div className="flex shrink-0 items-center gap-1 text-[var(--foreground-muted)]">
+            {current ? (
+              <Tooltip content="Documentation">
+                <Link
+                  to="/docs"
+                  aria-label="Documentation"
+                  className="inline-flex size-8 items-center justify-center rounded-full transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <Icon name="book" size={15} />
+                </Link>
+              </Tooltip>
+            ) : null}
+            <Tooltip content="GitHub repository">
+              <a
+                href={DOCS_GITHUB_REPO}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="GitHub repository"
+                className="inline-flex size-8 items-center justify-center rounded-full transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <Icon name="github" size={15} />
+              </a>
+            </Tooltip>
+            <Tooltip content="Report issue">
+              <a
+                href={DOCS_ISSUES_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Report issue"
+                className="inline-flex size-8 items-center justify-center rounded-full transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <Icon name="alert" size={15} />
+              </a>
+            </Tooltip>
+          </div>
         </div>
       </div>
     </div>
   );
 
   return (
-    <div className="docs-shell" data-sidebar-collapsed={collapsed ? 'true' : 'false'}>
+    <div
+      className={cn('docs-shell', current && 'design-docs', collection?.label && 'sdk-docs')}
+      data-sidebar-collapsed={collapsed ? 'true' : 'false'}
+    >
       <a
         href="#docs-article-main"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-tooltip)] focus:rounded-[var(--radius-button)] focus:bg-[var(--primary)] focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-[var(--primary-foreground)]"
@@ -650,7 +720,7 @@ export function DocsLayout() {
             className="hidden h-9 w-9 shrink-0 rounded-[var(--radius-icon-button)] lg:inline-flex"
           />
           <Link
-            to="/docs"
+            to={current ? (collection?.home ?? '/dev/design-system') : '/docs'}
             className="inline-flex h-9 min-w-0 items-center gap-2 rounded-[var(--radius-navigation)] px-1 sm:gap-2.5 sm:px-1.5 focus-visible:outline-2 focus-visible:outline-[var(--ring)]"
           >
             <SyncLabLogo size={20} className="shrink-0 sm:hidden" />
@@ -660,7 +730,7 @@ export function DocsLayout() {
             </span>
             <span className="hidden items-center gap-1.5 text-sm font-medium text-[var(--foreground-muted)] sm:inline-flex">
               <Icon name="book" size={15} />
-              Docs
+              {current ? (collection?.label ?? 'Design System') : 'Docs'}
             </span>
           </Link>
         </div>
@@ -675,6 +745,11 @@ export function DocsLayout() {
           >
             Documentation
           </Link>
+          {import.meta.env.DEV && !current && (
+            <Link className="hidden text-xs px-2 xl:block" to="/dev/design-system">
+              Design System
+            </Link>
+          )}
           <a
             href={DOCS_CHANGELOG_URL}
             target="_blank"
@@ -696,7 +771,10 @@ export function DocsLayout() {
             aria-label="Search documentation"
             icon={<Icon name="search" size={16} />}
             onClick={() => setSearchOpen(true)}
-            className="h-9 w-9 shrink-0 rounded-[var(--radius-button)] border border-[var(--border)] bg-[var(--sidebar)] lg:hidden"
+            className={cn(
+              'h-9 w-9 shrink-0 rounded-[var(--radius-button)] border border-[var(--border)] bg-[var(--sidebar)]',
+              !collapsed && 'lg:hidden',
+            )}
           />
           <div className="hidden h-9 items-center sm:flex">
             <ThemeSwitcher />
@@ -728,80 +806,23 @@ export function DocsLayout() {
           tabIndex={-1}
           className="docs-main scrollbar-premium focus:outline-none"
         >
-          <div className="mx-auto w-full max-w-[49rem] px-4 py-6 sm:px-8 sm:py-9 lg:px-10">
-            {headings.length > 0 ? (
-              <div className="mb-6 xl:hidden">
-                <Collapsible open={mobileTocOpen} onOpenChange={setMobileTocOpen}>
-                  <CollapsibleTrigger asChild>
-                    <button
-                      type="button"
-                      className="flex w-full items-center justify-between rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--sidebar)] px-4 py-2.5 text-xs font-medium text-[var(--foreground)]"
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        <Icon
-                          name="hierarchy"
-                          size={14}
-                          className="text-[var(--foreground-muted)]"
-                        />
-                        On this page
-                      </span>
-                      <span className="inline-flex items-center gap-2">
-                        {isScrollable ? (
-                          <span className="font-mono text-[0.6875rem] text-[var(--foreground-muted)] tabular-nums">
-                            {progressPercent}%
-                          </span>
-                        ) : null}
-                        <Icon
-                          name="chevronDown"
-                          size={14}
-                          className={cn(
-                            'motion-safe:transition-transform',
-                            mobileTocOpen && 'rotate-180',
-                          )}
-                        />
-                      </span>
-                    </button>
-                  </CollapsibleTrigger>
-                  <CollapsibleContent className="ui-collapsible-content">
-                    <ul className="mt-2 space-y-1 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--card)] p-2">
-                      {headings.map((h) => {
-                        const active = activeHeadingId === h.id;
-                        return (
-                          <li key={h.id}>
-                            <Tooltip content={h.text} side="top">
-                              <button
-                                type="button"
-                                aria-current={active ? 'location' : undefined}
-                                onClick={() => scrollToHeading(h.id)}
-                                className={cn(
-                                  'w-full truncate rounded-[var(--radius-navigation)] px-3 py-1.5 text-left text-xs transition-colors',
-                                  h.level === 3 && 'pl-6',
-                                  active
-                                    ? 'bg-[var(--selected-background)] font-medium text-[var(--interactive-foreground)]'
-                                    : 'text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]',
-                                )}
-                              >
-                                {h.text}
-                              </button>
-                            </Tooltip>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </CollapsibleContent>
-                </Collapsible>
-              </div>
-            ) : null}
-
-            <Outlet
-              context={
-                {
-                  scrollContainerRef: mainScrollRef,
-                  openSearch: () => setSearchOpen(true),
-                  scrollToHeading,
-                } satisfies DocsOutletContext
-              }
-            />
+          <div
+            className={cn(
+              'mx-auto w-full px-4 pt-4 pb-6 sm:px-8 sm:py-9 lg:px-10',
+              collection?.label ? 'max-w-[65rem]' : 'max-w-[49rem]',
+            )}
+          >
+            {collection?.children ?? (
+              <Outlet
+                context={
+                  {
+                    scrollContainerRef: mainScrollRef,
+                    openSearch: () => setSearchOpen(true),
+                    scrollToHeading,
+                  } satisfies DocsOutletContext
+                }
+              />
+            )}
           </div>
         </main>
 
@@ -927,7 +948,7 @@ export function DocsLayout() {
                 onClick={scrollToTop}
                 className="text-xs text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
               >
-                v0.1.0-alpha.1 · Local prerelease
+                v{SDK_VERSION} · Local prerelease
               </button>
             </div>
           </div>
@@ -940,7 +961,9 @@ export function DocsLayout() {
           title={
             <span className="inline-flex items-center gap-2">
               <SyncLabLogo size={20} />
-              <span className="text-sm font-medium text-[var(--foreground-muted)]">Docs</span>
+              <span className="text-sm font-medium text-[var(--foreground-muted)]">
+                {current ? (collection?.label ?? 'Design System') : 'Docs'}
+              </span>
             </span>
           }
           overlayClassName="lg:hidden"
@@ -957,7 +980,23 @@ export function DocsLayout() {
         </SheetContent>
       </Sheet>
 
-      <DocsSearchDialog open={searchOpen} onOpenChange={setSearchOpen} onSelect={handleNavigate} />
+      <FloatingMobileToc
+        headings={headings}
+        activeHeadingId={activeHeadingId}
+        open={mobileTocOpen}
+        onOpenChange={setMobileTocOpen}
+        onSelectHeading={scrollToHeading}
+        scrollProgress={scrollProgress}
+        isScrollable={isScrollable}
+        articleKey={article.path}
+      />
+
+      <DocsSearchDialog
+        entries={collection?.search}
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        onSelect={handleNavigate}
+      />
     </div>
   );
 }

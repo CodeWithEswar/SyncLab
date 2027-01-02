@@ -160,7 +160,11 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(
           ref={ref}
           type="search"
           value={value}
-          className={cn('pl-9', hasValue && onClear && 'pr-9', className)}
+          className={cn(
+            'pl-9 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none [&::-ms-clear]:hidden',
+            hasValue && onClear && 'pr-9',
+            className,
+          )}
           {...props}
         />
         {hasValue && onClear ? (
@@ -342,7 +346,7 @@ export function Select({
           position="popper"
           collisionPadding={12}
           sideOffset={6}
-          className="z-[var(--z-popover)] max-h-[min(20rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] max-w-[calc(100dvw-1.5rem)] overflow-hidden rounded-[var(--radius-menu)] border border-[var(--border)] bg-[var(--popover)] shadow-[var(--shadow-popover)]"
+          className="z-[var(--z-popover)] max-h-[min(20rem,var(--radix-select-content-available-height))] w-max min-w-[max(var(--radix-select-trigger-width),9.5rem)] max-w-[calc(100dvw-1.5rem)] overflow-hidden rounded-[var(--radius-menu)] border border-[var(--border)] bg-[var(--popover)] shadow-[var(--shadow-popover)]"
         >
           <SelectPrimitive.Viewport className="space-y-0.5 overscroll-contain p-1.5">
             {(() => {

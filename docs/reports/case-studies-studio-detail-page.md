@@ -1,7 +1,17 @@
 # Case Studies Studio, Detail Page & Automated Voiceover Pipeline Report
 
 > Routes: **`/case-studies`** (listing) and **`/case-studies/:slug`** (detail page inside existing `ApplicationShell`).
-> Reusable skill: [`.agents/skills/video-audio-transcript/SKILL.md`](../../.agents/skills/video-audio-transcript/SKILL.md).
+> Reusable skills: [`.agents/skills/video-audio-transcript/SKILL.md`](../../.agents/skills/video-audio-transcript/SKILL.md) and [`.agents/skills/video-motion-effects/SKILL.md`](../../.agents/skills/video-motion-effects/SKILL.md).
+
+## Media Enhancement Pipeline (`video-motion-effects`)
+
+- **Engine:** [scripts/media/enhance_video.py](../../scripts/media/enhance_video.py) (OpenCV `cv2` + NumPy + Pillow + FFmpeg pipe) orchestrated by [scripts/media/enhance-case-studies.mjs](../../scripts/media/enhance-case-studies.mjs).
+- **Real motion targeting (zero fake cursor coordinates):** Compares settled start vs. end frames per cue using downscaled (`320×180`) `cv2.absdiff` heatmaps, rejecting empty dark regions and transient menus. Because Playwright did not export raw pointer coordinate logs, `editing/cursor-events.json` honestly records `"source": "not-captured-by-playwright"` and no fake moving cursor is rendered.
+- **Effects applied (`137` planned across `21` videos):** Calm `easeInOutCubic` camera zoom (`1.14×–1.26×`, center-blended & clamped with zero black borders), rounded `2px` focus borders (`#3b82f6` focus, `#30a46c` verified `PASS`, `#e5484d` honest `FAIL`), selective soft spotlight dimming on verified `check` assertions, whole-word top-zone technical callout pills clear of bottom captions, and a crisp `3px` top playback progress rail.
+- **Synchronization preserved:** Identity `1:1` time mapping (`editing/time-mapping.json`) keeps existing Kokoro voiceover (`-c:a copy`), selectable `mov_text` English subtitle track (`-c:s copy`), WebVTT captions, SRT subtitles, JSON transcripts, and chapters **bit-for-bit synchronized**.
+- **Output & savings:** **21 / 21 `PASS` (`0` failed)**, total size reduced from `548.51 MiB` (`final.mp4`) to **`181.86 MiB`** (`final-enhanced.mp4`, H.264 `CRF 19`, `yuv420p`, `+faststart`). Original silent `final/*.mp4` and unenhanced narrated `output/final.mp4` remain untouched. `humanVisualReview` is honestly marked **`PENDING`** on all 21 exports (pilot `09` frames were visually inspected).
+- **Commands:** `pnpm media:effects --case <slug>`, `pnpm media:preview --case <slug>`, `pnpm media:effects --all`, `pnpm media:render --all`.
+- **Production CDN:** Hosted on Cloudflare R2 bucket `synclab-case-studies` behind custom domain **`https://media.vaahansafe.com`** (rate-limited `*.r2.dev` URL disabled; HTTP `206` byte-range seeking and CORS enabled). Set `VITE_CASE_STUDIES_MEDIA_BASE_URL=https://media.vaahansafe.com` in Vercel and redeploy.
 
 ## Media Production Pipeline (`video-audio-transcript`)
 

@@ -1,3 +1,4 @@
+import { SDK_VERSION, toSdkError } from '../errors.js';
 import type {
   AdapterCapabilities,
   CollectionQueryOptions,
@@ -38,12 +39,15 @@ export function createInMemoryStorageAdapter(): SdkStorageAdapter {
 
   return {
     adapterId: 'synclab-in-memory-non-durable',
-    adapterVersion: '0.1.0-alpha.1',
+    adapterVersion: SDK_VERSION,
     capabilities: NON_DURABLE_CAPABILITIES,
     async initialize(nextScope) {
       if (
         scope &&
-        (scope.workspaceId !== nextScope.workspaceId || scope.replicaId !== nextScope.replicaId)
+        (scope.accountId !== nextScope.accountId ||
+          scope.projectId !== nextScope.projectId ||
+          scope.workspaceId !== nextScope.workspaceId ||
+          scope.replicaId !== nextScope.replicaId)
       ) {
         throw new Error('In-memory storage scope mismatch.');
       }
@@ -52,7 +56,7 @@ export function createInMemoryStorageAdapter(): SdkStorageAdapter {
     },
     async get(collection, id) {
       const rec = records.get(keyFor(collection, id));
-      return rec ? { ...rec, data: { ...rec.data } } : null;
+      return rec ? structuredClone(rec) : null;
     },
     async list(collection, options?: CollectionQueryOptions) {
       const limit = options?.limit ?? 100;
@@ -71,19 +75,97 @@ export function createInMemoryStorageAdapter(): SdkStorageAdapter {
           }
           if (!match) continue;
         }
-        out.push({ ...rec, data: { ...rec.data } });
+        out.push(rec);
+        if (out.length >= offset + limit) break;
       }
-      return out.slice(offset, offset + limit);
+      return structuredClone(out.slice(offset, offset + limit));
     },
     async applyAtomicMutation({ record, operation }) {
       const existingOp = outbox.get(operation.operationId);
-      if (existingOp) return { duplicate: true };
-      records.set(keyFor(record.collection, record.id), { ...record, data: { ...record.data } });
-      outbox.set(operation.operationId, { ...operation });
+      if (existingOp) {
+        if (existingOp.fingerprint !== operation.fingerprint)
+          throw toSdkError(null, 'REVISION_CONFLICT');
+        return { duplicate: true };
+      }
+      if (outbox.size >= 10000) throw toSdkError(null, 'RESOURCE_LIMIT_EXCEEDED');
+      const key = keyFor(record.collection, record.id);
+      const current = records.get(key);
+      if ((current?.revision ?? 0) !== operation.baseRevision && !(record.deleted && !current))
+        throw toSdkError(null, 'REVISION_CONFLICT');
+      const copy = structuredClone({ record, operation });
+      records.set(key, copy.record);
+      outbox.set(operation.operationId, copy.operation);
       return { duplicate: false };
     },
-    async listPendingOperations() {
-      return [...outbox.values()].map((op) => ({ ...op }));
+    async pendingCount() {
+      const openKeys = new Set<string>();
+      for (const c of conflicts.values()) {
+        if (c.status === 'open') openKeys.add(keyFor(c.collection, c.recordId));
+      }
+      let count = 0;
+      for (const o of outbox.values()) {
+        if (
+          o.status === 'pending_sync' ||
+          o.status === 'outcome_unknown' ||
+          o.status === 'locally_committed' ||
+          (o.status === 'conflicted' && openKeys.has(keyFor(o.collection, o.recordId)))
+        ) {
+          count++;
+        }
+      }
+      return count;
+    },
+    async applyPage(changes, cursor, previous) {
+      if (checkpoint !== previous) throw toSdkError(null, 'REVISION_CONFLICT');
+      const openKeys = new Set<string>();
+      for (const c of conflicts.values()) {
+        if (c.status === 'open') openKeys.add(keyFor(c.collection, c.recordId));
+      }
+      const staged = new Map<string, StoredRecordEnvelope>();
+      for (const rec of structuredClone(changes)) {
+        const key = keyFor(rec.collection, rec.id);
+        const old = staged.get(key) ?? records.get(key);
+        if (old && old.revision > rec.revision) continue;
+        if (
+          old &&
+          old.revision === rec.revision &&
+          old.deleted === rec.deleted &&
+          JSON.stringify(old.data) === JSON.stringify(rec.data)
+        )
+          continue;
+        if (
+          old &&
+          (old.revision === rec.revision ||
+            old.deleted ||
+            [...outbox.values()].some(
+              (o) =>
+                o.recordId === rec.id &&
+                o.collection === rec.collection &&
+                (o.status === 'pending_sync' ||
+                  o.status === 'outcome_unknown' ||
+                  o.status === 'locally_committed' ||
+                  (o.status === 'conflicted' && openKeys.has(key))),
+            ))
+        )
+          throw toSdkError(null, 'REVISION_CONFLICT');
+        staged.set(key, rec);
+      }
+      for (const [key, rec] of staged) records.set(key, rec);
+      checkpoint = cursor;
+    },
+    async listEligibleOperations(limit) {
+      const result: PendingOperationRecord[] = [];
+      for (const op of outbox.values()) {
+        if (op.status === 'pending_sync' || op.status === 'outcome_unknown') result.push(op);
+        if (result.length >= limit) break;
+      }
+      return structuredClone(result);
+    },
+    async listPendingOperations(options) {
+      const values = [...outbox.values()];
+      return structuredClone(
+        options ? values.slice(options.offset, options.offset + options.limit) : values,
+      );
     },
     async updateOperationStatus(
       operationId: string,
@@ -105,19 +187,37 @@ export function createInMemoryStorageAdapter(): SdkStorageAdapter {
       checkpoint = cursor;
     },
     async listConflicts() {
-      return [...conflicts.values()].map((c) => ({ ...c }));
+      return structuredClone([...conflicts.values()]);
     },
     async recordConflict(conflict) {
-      conflicts.set(conflict.conflictId, { ...conflict });
+      conflicts.set(conflict.conflictId, structuredClone(conflict));
     },
     async resolveConflictRecord(conflictId, resolvedRecord) {
       const existing = conflicts.get(conflictId);
-      if (!existing) throw new Error(`Conflict "${conflictId}" not found.`);
+      if (!existing || existing.status !== 'open') {
+        throw toSdkError(null, 'REVISION_CONFLICT');
+      }
+      const key = keyFor(resolvedRecord.collection, resolvedRecord.id);
+      const opId = `res_${conflictId}_${resolvedRecord.revision}`;
+      const clonedRecord: StoredRecordEnvelope = structuredClone(resolvedRecord);
       conflicts.set(conflictId, { ...existing, status: 'resolved' });
-      records.set(keyFor(resolvedRecord.collection, resolvedRecord.id), {
-        ...resolvedRecord,
-        data: { ...resolvedRecord.data },
-      });
+      records.set(key, clonedRecord);
+      if (!outbox.has(opId)) {
+        outbox.set(opId, {
+          operationId: opId,
+          idempotencyKey: opId,
+          collection: clonedRecord.collection,
+          recordId: clonedRecord.id,
+          opType: 'update',
+          baseRevision: Math.max(existing.localRevision, existing.remoteRevision),
+          nextRevision: clonedRecord.revision,
+          payload: structuredClone(clonedRecord.data),
+          fingerprint: `resolve:${conflictId}:${resolvedRecord.revision}`,
+          status: 'pending_sync',
+          createdAt: clonedRecord.updatedAt,
+          attempts: 0,
+        });
+      }
     },
     async verifyIntegrity() {
       return {

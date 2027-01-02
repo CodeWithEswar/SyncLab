@@ -1,0 +1,21 @@
+# Icons
+
+Search the semantic Hugeicons registry used by the application.
+
+## Gallery
+
+<IconGallery />
+
+## Usage
+
+```tsx
+import { Icon, IconButton } from '@synclab/ui';
+
+export function Refresh({ run }: { run: () => void }) {
+  return <IconButton aria-label="Refresh" icon={<Icon name="refresh" />} onClick={run} />;
+}
+```
+
+## Size and alignment
+
+Icon defaults to 16px with a 1.75 stroke. Use 14px in dense status text and 18–20px for navigation. Center glyphs with the text. Use leadingIcon to identify an action and trailingIcon for direction. Keep decorative icons hidden and label standalone graphics.

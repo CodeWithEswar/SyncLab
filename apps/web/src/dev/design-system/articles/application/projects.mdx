@@ -1,0 +1,24 @@
+# Project views
+
+The grid card and list row are alternate views of a project. Both need the same workspace scope and archive state. The details shell and studio host supply route context.
+
+export const members =
+  'ProjectGridCard ProjectListRow ProjectDetailsShell ProjectOverviewPanel ProjectStudioHost ProjectSettingsDialog';
+
+## Interaction and accessibility
+
+Never offer deletion based on visible role text alone. Reconcile status changes before enabling a conflicting action.
+
+## Related examples
+
+<Links ids="project-avatar context confirmations" />
+
+## Feature contracts
+
+These components belong to the web application. Inspect their interfaces here without mounting a live feature runtime.
+
+<PropsTable />
+
+## Usage locations
+
+<Usage />

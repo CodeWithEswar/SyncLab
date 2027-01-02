@@ -442,52 +442,7 @@ export function ExecutionTerminalPanel({
                 </div>
               ) : (
                 <div className="space-y-2 sm:space-y-1">
-                  {events.map((ev) => (
-                    <div
-                      key={ev.eventId}
-                      className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-start sm:gap-2 [overflow-wrap:anywhere]"
-                    >
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <span className="text-[10px] text-[var(--foreground-muted)]/70 tabular-nums sm:text-[11px]">
-                          <span className="sm:hidden">
-                            {new Date(ev.timestamp).toISOString().slice(11, 19)}
-                          </span>
-                          <span className="hidden sm:inline">
-                            {new Date(ev.timestamp).toISOString().slice(11, 23)}
-                          </span>
-                        </span>
-                        <span
-                          className={cn(
-                            'text-[10px] font-semibold sm:text-[11px]',
-                            SEVERITY_STYLE[ev.severity],
-                          )}
-                        >
-                          [{ev.phase}]
-                        </span>
-                      </div>
-                      <span
-                        className={cn(
-                          'min-w-0 flex-1',
-                          ev.phase === 'cmd'
-                            ? 'font-semibold text-[var(--foreground)]'
-                            : ev.severity === 'error'
-                              ? 'text-[var(--danger-foreground)]'
-                              : ev.severity === 'warning'
-                                ? 'text-[var(--warning-foreground)]'
-                                : ev.severity === 'success'
-                                  ? 'text-[var(--success-foreground)]'
-                                  : 'text-[var(--code-foreground)]',
-                        )}
-                      >
-                        {ev.message}
-                        {ev.durationMs !== undefined ? (
-                          <span className="ml-2 text-[10px] text-[var(--foreground-muted)] tabular-nums">
-                            ({ev.durationMs.toFixed(1)} ms)
-                          </span>
-                        ) : null}
-                      </span>
-                    </div>
-                  ))}
+                  <TerminalRows events={events} />
                 </div>
               )}
             </div>
@@ -677,5 +632,65 @@ export function ExecutionTerminalPanel({
         ) : null}
       </Tabs>
     </div>
+  );
+}
+
+export function TerminalRows({
+  events,
+}: {
+  events: readonly Pick<
+    ConsoleEvent,
+    'eventId' | 'timestamp' | 'severity' | 'phase' | 'message' | 'durationMs'
+  >[];
+}) {
+  return (
+    <>
+      {events.map((ev) => (
+        <div
+          key={ev.eventId}
+          className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-start sm:gap-2 [overflow-wrap:anywhere]"
+        >
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span className="text-[10px] text-[var(--foreground-muted)]/70 tabular-nums sm:text-[11px]">
+              <span className="sm:hidden">
+                {new Date(ev.timestamp).toISOString().slice(11, 19)}
+              </span>
+              <span className="hidden sm:inline">
+                {new Date(ev.timestamp).toISOString().slice(11, 23)}
+              </span>
+            </span>
+            <span
+              className={cn(
+                'text-[10px] font-semibold sm:text-[11px]',
+                SEVERITY_STYLE[ev.severity],
+              )}
+            >
+              [{ev.phase}]
+            </span>
+          </div>
+          <span
+            className={cn(
+              'min-w-0 flex-1',
+              ev.phase === 'cmd'
+                ? 'font-semibold text-[var(--foreground)]'
+                : ev.severity === 'error'
+                  ? 'text-[var(--danger-foreground)]'
+                  : ev.severity === 'warning'
+                    ? 'text-[var(--warning-foreground)]'
+                    : ev.severity === 'success'
+                      ? 'text-[var(--success-foreground)]'
+                      : 'text-[var(--code-foreground)]',
+            )}
+          >
+            {ev.message}
+            {ev.durationMs !== undefined ? (
+              <span className="ml-2 text-[10px] text-[var(--foreground-muted)] tabular-nums">
+                ({ev.durationMs.toFixed(1)} ms)
+              </span>
+            ) : null}
+          </span>
+        </div>
+      ))}
+    </>
   );
 }

@@ -5,6 +5,7 @@ import {
   type IntegrityCheckResult,
   type LocalDatabaseScope,
   type LocalDiagnosticsSnapshot,
+  type LocalEncryptionStatus,
   type LocalSchemaInfo,
   type PersistenceMode,
   type TableRowsPage,
@@ -36,6 +37,7 @@ export interface UseLocalDatabaseResult {
   readonly schema: LocalSchemaInfo | null;
   readonly tableCounts: Readonly<Record<string, number>> | null;
   readonly lastIntegrityCheck: IntegrityCheckResult | null;
+  readonly encryption: LocalEncryptionStatus | null;
   readonly errorMessage: string | null;
   readonly errorCode: string | null;
   readonly openDatabase: (allowMemoryFallback?: boolean) => Promise<void>;
@@ -46,6 +48,14 @@ export interface UseLocalDatabaseResult {
     limit?: number,
     offset?: number,
   ) => Promise<TableRowsPage | null>;
+  readonly enableEncryption: (passphrase: string) => Promise<LocalEncryptionStatus>;
+  readonly unlockEncryption: (passphrase: string) => Promise<LocalEncryptionStatus>;
+  readonly lockEncryption: () => Promise<LocalEncryptionStatus>;
+  readonly rotateEncryptionPassphrase: (
+    currentPassphrase: string,
+    newPassphrase: string,
+  ) => Promise<LocalEncryptionStatus>;
+  readonly disableEncryption: (passphrase: string) => Promise<LocalEncryptionStatus>;
 }
 
 /**
@@ -59,16 +69,20 @@ export function useLocalDatabase(options: UseLocalDatabaseOptions): UseLocalData
   const schedulerRef = useRef<BoundedWorkerScheduler | null>(null);
   const activeDbIdRef = useRef<string | null>(null);
   const openInFlightRef = useRef<Promise<void> | null>(null);
+  const openGenerationRef = useRef(0);
   const mountedRef = useRef(true);
   const onOpenedRef = useRef(onOpened);
   onOpenedRef.current = onOpened;
 
   const [status, setStatus] = useState<LocalDbSessionStatus>('idle');
+  const statusRef = useRef<LocalDbSessionStatus>('idle');
+  statusRef.current = status;
   const [persistenceMode, setPersistenceMode] = useState<PersistenceMode | null>(null);
   const [diagnostics, setDiagnostics] = useState<LocalDiagnosticsSnapshot | null>(null);
   const [schema, setSchema] = useState<LocalSchemaInfo | null>(null);
   const [tableCounts, setTableCounts] = useState<Readonly<Record<string, number>> | null>(null);
   const [lastIntegrityCheck, setLastIntegrityCheck] = useState<IntegrityCheckResult | null>(null);
+  const [encryption, setEncryption] = useState<LocalEncryptionStatus | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
 
@@ -113,7 +127,7 @@ export function useLocalDatabase(options: UseLocalDatabaseOptions): UseLocalData
       }
 
       // Always recycle a dead scheduler before retrying so clicking "Retry DB" recovers cleanly.
-      if (status === 'failed' || status === 'locked') {
+      if (statusRef.current === 'failed' || statusRef.current === 'locked') {
         resetScheduler();
       }
 
@@ -125,6 +139,9 @@ export function useLocalDatabase(options: UseLocalDatabaseOptions): UseLocalData
         return;
       }
 
+      const generation = openGenerationRef.current + 1;
+      openGenerationRef.current = generation;
+
       setStatus('initializing');
       setErrorMessage(null);
       setErrorCode(null);
@@ -135,12 +152,19 @@ export function useLocalDatabase(options: UseLocalDatabaseOptions): UseLocalData
             allowMemoryFallback,
             scope,
           });
-          if (!mountedRef.current || schedulerRef.current !== scheduler) return;
+          if (
+            !mountedRef.current ||
+            schedulerRef.current !== scheduler ||
+            openGenerationRef.current !== generation
+          ) {
+            return;
+          }
           activeDbIdRef.current = databaseId;
           setPersistenceMode(res.persistenceMode);
           setDiagnostics(res.diagnostics);
           setSchema(res.schema);
           setLastIntegrityCheck(res.diagnostics.lastIntegrityCheck);
+          setEncryption(res.diagnostics.encryption ?? null);
           setStatus('ready');
 
           const counts = await scheduler.send<Record<string, number>>(
@@ -148,11 +172,23 @@ export function useLocalDatabase(options: UseLocalDatabaseOptions): UseLocalData
             'getTableCounts',
             {},
           );
-          if (!mountedRef.current || schedulerRef.current !== scheduler) return;
+          if (
+            !mountedRef.current ||
+            schedulerRef.current !== scheduler ||
+            openGenerationRef.current !== generation
+          ) {
+            return;
+          }
           setTableCounts(counts);
           onOpenedRef.current?.();
         } catch (err) {
-          if (!mountedRef.current || schedulerRef.current !== scheduler) return;
+          if (
+            !mountedRef.current ||
+            schedulerRef.current !== scheduler ||
+            openGenerationRef.current !== generation
+          ) {
+            return;
+          }
           const code = err instanceof LocalStorageError ? err.code : 'DATABASE_OPEN_FAILED';
           const message =
             err instanceof Error ? err.message : 'Unable to open browser SQLite database.';
@@ -170,14 +206,16 @@ export function useLocalDatabase(options: UseLocalDatabaseOptions): UseLocalData
           setErrorMessage(message);
           setStatus(code === 'DATABASE_LOCK_UNAVAILABLE' ? 'locked' : 'failed');
         } finally {
-          openInFlightRef.current = null;
+          if (openGenerationRef.current === generation) {
+            openInFlightRef.current = null;
+          }
         }
       })();
 
       openInFlightRef.current = task;
       return task;
     },
-    [databaseId, ensureScheduler, resetScheduler, scope, status],
+    [databaseId, ensureScheduler, resetScheduler, scope],
   );
 
   const refreshDiagnostics = useCallback(async () => {
@@ -193,6 +231,7 @@ export function useLocalDatabase(options: UseLocalDatabaseOptions): UseLocalData
       setSchema(nextSchema);
       setTableCounts(nextCounts);
       setLastIntegrityCheck(nextDiag.lastIntegrityCheck);
+      setEncryption(nextDiag.encryption ?? null);
     } catch {
       // Preserve last valid diagnostics snapshot on transient refresh failure.
     }
@@ -224,11 +263,83 @@ export function useLocalDatabase(options: UseLocalDatabaseOptions): UseLocalData
     [databaseId],
   );
 
+  const requireReadyScheduler = useCallback((): BoundedWorkerScheduler => {
+    const scheduler = schedulerRef.current;
+    if (!scheduler || activeDbIdRef.current !== databaseId) {
+      throw new LocalStorageError('DATABASE_NOT_READY', 'Database session is not open.');
+    }
+    return scheduler;
+  }, [databaseId]);
+
+  const enableEncryption = useCallback(
+    async (passphrase: string): Promise<LocalEncryptionStatus> => {
+      const scheduler = requireReadyScheduler();
+      const next = await scheduler.send<LocalEncryptionStatus>(databaseId, 'enableEncryption', {
+        passphrase,
+      });
+      setEncryption(next);
+      await refreshDiagnostics();
+      return next;
+    },
+    [databaseId, refreshDiagnostics, requireReadyScheduler],
+  );
+
+  const unlockEncryption = useCallback(
+    async (passphrase: string): Promise<LocalEncryptionStatus> => {
+      const scheduler = requireReadyScheduler();
+      const next = await scheduler.send<LocalEncryptionStatus>(databaseId, 'unlockEncryption', {
+        passphrase,
+      });
+      setEncryption(next);
+      await refreshDiagnostics();
+      return next;
+    },
+    [databaseId, refreshDiagnostics, requireReadyScheduler],
+  );
+
+  const lockEncryption = useCallback(async (): Promise<LocalEncryptionStatus> => {
+    const scheduler = requireReadyScheduler();
+    const next = await scheduler.send<LocalEncryptionStatus>(databaseId, 'lockEncryption', {});
+    setEncryption(next);
+    await refreshDiagnostics();
+    return next;
+  }, [databaseId, refreshDiagnostics, requireReadyScheduler]);
+
+  const rotateEncryptionPassphrase = useCallback(
+    async (currentPassphrase: string, newPassphrase: string): Promise<LocalEncryptionStatus> => {
+      const scheduler = requireReadyScheduler();
+      const next = await scheduler.send<LocalEncryptionStatus>(
+        databaseId,
+        'rotateEncryptionPassphrase',
+        { currentPassphrase, newPassphrase },
+      );
+      setEncryption(next);
+      await refreshDiagnostics();
+      return next;
+    },
+    [databaseId, refreshDiagnostics, requireReadyScheduler],
+  );
+
+  const disableEncryption = useCallback(
+    async (passphrase: string): Promise<LocalEncryptionStatus> => {
+      const scheduler = requireReadyScheduler();
+      const next = await scheduler.send<LocalEncryptionStatus>(databaseId, 'disableEncryption', {
+        passphrase,
+      });
+      setEncryption(next);
+      await refreshDiagnostics();
+      return next;
+    },
+    [databaseId, refreshDiagnostics, requireReadyScheduler],
+  );
+
   // Invalidate even an in-flight open before it can publish another replica's diagnostics.
   const requestedId = useRef(databaseId);
   useEffect(() => {
     if (requestedId.current === databaseId) return;
     requestedId.current = databaseId;
+    openGenerationRef.current += 1;
+    openInFlightRef.current = null;
     resetScheduler();
     activeDbIdRef.current = null;
     setStatus('idle');
@@ -237,6 +348,7 @@ export function useLocalDatabase(options: UseLocalDatabaseOptions): UseLocalData
     setSchema(null);
     setTableCounts(null);
     setLastIntegrityCheck(null);
+    setEncryption(null);
     setErrorCode(null);
     setErrorMessage(null);
   }, [databaseId, resetScheduler]);
@@ -271,26 +383,38 @@ export function useLocalDatabase(options: UseLocalDatabaseOptions): UseLocalData
       schema,
       tableCounts,
       lastIntegrityCheck,
+      encryption,
       errorMessage,
       errorCode,
       openDatabase,
       refreshDiagnostics,
       runIntegrityCheck,
       loadTableRows,
+      enableEncryption,
+      unlockEncryption,
+      lockEncryption,
+      rotateEncryptionPassphrase,
+      disableEncryption,
     }),
     [
       diagnostics,
+      disableEncryption,
+      enableEncryption,
+      encryption,
       errorCode,
       errorMessage,
       lastIntegrityCheck,
       loadTableRows,
+      lockEncryption,
       openDatabase,
       persistenceMode,
       refreshDiagnostics,
+      rotateEncryptionPassphrase,
       runIntegrityCheck,
       schema,
       status,
       tableCounts,
+      unlockEncryption,
     ],
   );
 }

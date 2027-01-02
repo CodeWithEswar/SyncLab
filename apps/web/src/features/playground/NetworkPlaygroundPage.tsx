@@ -11,10 +11,25 @@ import { compareInventory } from '../devices/InventoryComparison';
 import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { fetchPublicStatusSnapshot } from '../status/status-api';
-import { Link, useOutletContext } from 'react-router';
+import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router';
 import type { ShellOutletContext } from '../../layouts/application-shell/ApplicationShell';
+import { queryKeys } from '../../lib/realtime/query-keys';
+import { useProjectRealtimeScope } from '../../lib/realtime/useRealtimeSync';
+import { useAuth } from '../auth/providers/AuthProvider';
 import { useDeviceRegistry } from '../devices/registry';
-import { useMemo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { fetchProjectOperations } from '../operation-studio/operations-api';
+import { ProjectScopeSelector } from '../operation-studio/ProjectScopeSelector';
+import { useProjectsQuery, useWorkspacesListQuery } from '../workspaces/useWorkspaceQueries';
+import type { ProjectDto, WorkspaceSummaryDto } from '../workspaces/workspace-api';
+import {
+  InspectorContent,
+  InspectorHeader,
+  InspectorMetadata,
+  InspectorMetadataRow,
+  InspectorSection,
+  ResponsiveInspector,
+} from '../../components/inspection';
+import { useCallback, useMemo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import {
   BoundedTrafficEventBuffer,
@@ -23,25 +38,59 @@ import {
   type TopologyTrafficEvent,
 } from '@synclab/core';
 import {
-  Icon,
-  Sheet,
-  SheetContent,
-  Popover,
-  PopoverTrigger,
-  PopoverContent,
-  Skeleton,
+  Accordion,
   Alert,
   Badge,
   Button,
-  KeyValueList,
+  EmptyState,
+  Icon,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Skeleton,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
+  Timestamp,
 } from '@synclab/ui';
-import { PageLayout } from '../../layouts/page-layout/PageLayout';
+import { PageHeader, PageLayout } from '../../layouts/page-layout/PageLayout';
+
+const LAST_PLAYGROUND_PROJECT_KEY = 'synclab.playground.lastProject.v1';
+
+interface SavedProjectRef {
+  readonly workspaceSlug: string;
+  readonly projectSlug: string;
+}
+
+function readLastPlaygroundProject(): SavedProjectRef | null {
+  try {
+    const raw = window.localStorage.getItem(LAST_PLAYGROUND_PROJECT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedProjectRef>;
+    if (
+      typeof parsed.workspaceSlug === 'string' &&
+      parsed.workspaceSlug.length > 0 &&
+      typeof parsed.projectSlug === 'string' &&
+      parsed.projectSlug.length > 0
+    ) {
+      return { workspaceSlug: parsed.workspaceSlug, projectSlug: parsed.projectSlug };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLastPlaygroundProject(ref: SavedProjectRef): void {
+  try {
+    window.localStorage.setItem(LAST_PLAYGROUND_PROJECT_KEY, JSON.stringify(ref));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
 
 const services = z.array(
   z.object({
@@ -82,6 +131,124 @@ function PlaygroundWorkspace({
   ]);
   const { prefs, set, failed } = usePresentation(key);
   const { config } = useOutletContext<ShellOutletContext>();
+  const navigate = useNavigate();
+  const params = useParams();
+  const [, setSearchParams] = useSearchParams();
+  const isInsideProjectShell = Boolean(params.workspaceSlug && params.projectSlug);
+  const { accessMode, identity, getAccessToken } = useAuth();
+  const userId = accessMode === 'authenticated' ? identity?.userId : undefined;
+
+  // Subscribe to authorized project realtime events so devices/receipts/conflicts update topology live.
+  useProjectRealtimeScope(
+    config,
+    registry.cloud ? registry.workspaceId : undefined,
+    registry.cloud ? registry.projectId : undefined,
+  );
+
+  // Save valid accessible cloud project selection so standalone `/playground` restores it cleanly.
+  useEffect(() => {
+    if (registry.cloud && registry.workspaceSlug && registry.projectSlug) {
+      writeLastPlaygroundProject({
+        workspaceSlug: registry.workspaceSlug,
+        projectSlug: registry.projectSlug,
+      });
+    }
+  }, [registry.cloud, registry.projectSlug, registry.workspaceSlug]);
+
+  // Project scope selector data (for authenticated cloud workspaces).
+  const workspacesQuery = useWorkspacesListQuery();
+  const workspaces = useMemo(() => workspacesQuery.data ?? [], [workspacesQuery.data]);
+  const [wsOverrideSlug, setWsOverrideSlug] = useState<string | null>(null);
+  const selectorWorkspace: WorkspaceSummaryDto | null = useMemo(() => {
+    if (wsOverrideSlug) {
+      const m = workspaces.find((w) => w.slug === wsOverrideSlug);
+      if (m) return m;
+    }
+    if (registry.workspaceSlug) {
+      const m = workspaces.find((w) => w.slug === registry.workspaceSlug);
+      if (m) return m;
+    }
+    return workspaces[0] ?? null;
+  }, [registry.workspaceSlug, workspaces, wsOverrideSlug]);
+  const selectorProjectsQuery = useProjectsQuery(selectorWorkspace?.id);
+  const selectorProjects = useMemo(
+    () => selectorProjectsQuery.data ?? [],
+    [selectorProjectsQuery.data],
+  );
+  const selectorProject: ProjectDto | null = useMemo(
+    () => selectorProjects.find((p) => p.id === registry.projectId) ?? null,
+    [registry.projectId, selectorProjects],
+  );
+
+  const projectBase =
+    registry.cloud && registry.workspaceSlug && registry.projectSlug
+      ? `/w/${encodeURIComponent(registry.workspaceSlug)}/p/${encodeURIComponent(registry.projectSlug)}`
+      : null;
+
+  const studioPath = useCallback(
+    (segment: string) => {
+      if (!isInsideProjectShell && registry.cloud && registry.workspaceSlug && registry.projectSlug) {
+        if (segment === 'devices') {
+          return `/devices?ws=${encodeURIComponent(registry.workspaceSlug)}&project=${encodeURIComponent(registry.projectSlug)}`;
+        }
+      }
+      return projectBase ? `${projectBase}/${segment}` : `/${segment}`;
+    },
+    [isInsideProjectShell, projectBase, registry.cloud, registry.projectSlug, registry.workspaceSlug],
+  );
+
+  const handleSelectWorkspace = useCallback((ws: WorkspaceSummaryDto) => {
+    setWsOverrideSlug(ws.slug);
+  }, []);
+
+  const handleSelectProject = useCallback(
+    (ws: WorkspaceSummaryDto, proj: ProjectDto) => {
+      writeLastPlaygroundProject({ workspaceSlug: ws.slug, projectSlug: proj.slug });
+      setWsOverrideSlug(ws.slug);
+      if (isInsideProjectShell) {
+        void navigate(
+          `/w/${encodeURIComponent(ws.slug)}/p/${encodeURIComponent(proj.slug)}/playground`,
+        );
+      } else {
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.set('ws', ws.slug);
+            next.set('project', proj.slug);
+            return next;
+          },
+          { replace: true },
+        );
+      }
+    },
+    [isInsideProjectShell, navigate, setSearchParams],
+  );
+
+  // Project-scoped PostgreSQL operation observations (separate from global service reachability).
+  const projectOpsQuery = useQuery({
+    queryKey: queryKeys.sync.operationList(
+      userId,
+      registry.cloud ? registry.workspaceId : undefined,
+      registry.cloud ? registry.projectId : undefined,
+      { status: 'all', search: '', limit: 10 },
+    ),
+    enabled: Boolean(registry.cloud && userId && registry.workspaceId && registry.projectId),
+    queryFn: async ({ signal }) => {
+      const token = await getAccessToken();
+      if (!token || !registry.workspaceId || !registry.projectId) {
+        throw new Error('Authentication required.');
+      }
+      return fetchProjectOperations(
+        config.VITE_API_BASE_URL,
+        token,
+        registry.workspaceId,
+        registry.projectId,
+        { limit: 10, signal },
+      );
+    },
+  });
+  const opCounts = projectOpsQuery.data?.storageStatus === 'live' ? projectOpsQuery.data.counts : null;
+
   const status = useQuery({
     queryKey: ['topology-monitoring', config.VITE_API_BASE_URL],
     queryFn: async ({ signal }) =>
@@ -331,6 +498,23 @@ function PlaygroundWorkspace({
     },
   });
   const title = selectedNode?.label ?? 'Connection';
+  const statusTone: 'success' | 'warning' | 'danger' | 'neutral' = selectedNode
+    ? selectedNode.status === 'running' ||
+      selectedNode.status === 'reachable' ||
+      selectedNode.status === 'ready' ||
+      selectedNode.status === 'active' ||
+      selectedNode.status === 'enabled'
+      ? 'success'
+      : selectedNode.status === 'paused' ||
+          selectedNode.status === 'isolated' ||
+          selectedNode.status === 'mixed' ||
+          selectedNode.status === 'signal_only'
+        ? 'warning'
+        : selectedNode.status === 'unreachable' || selectedNode.status === 'unavailable'
+          ? 'danger'
+          : 'neutral'
+    : 'neutral';
+
   const inspector = (selectedNode || selectedEdge) && (
     <div className="min-w-0 space-y-4 p-3.5 text-sm [overflow-wrap:anywhere]">
       {selectedNode && (
@@ -338,43 +522,233 @@ function PlaygroundWorkspace({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-[var(--foreground-muted)]">
               {device
-                ? 'Browser lab · ' + device.dimensions.storage
+                ? `Browser lab · ${device.dimensions.storage}`
                 : selectedNode.kind === 'transport-boundary'
-                  ? 'Registered device policies'
-                  : 'Public monitoring · ' +
-                    (service?.stale ? 'stale' : (service?.status ?? 'unknown'))}
+                  ? registry.cloud
+                    ? `${registry.projectName ?? 'Project'} transport policy`
+                    : 'Local sandbox transport policy'
+                  : selectedNode.kind === 'realtime-service'
+                    ? 'Global wake-up channel (non-authoritative)'
+                    : `Global infrastructure · ${service?.stale ? 'stale probe' : (service?.status ?? 'unknown')}`}
             </p>
-            <Badge
-              size="sm"
-              className="shrink-0 whitespace-nowrap"
-              tone={
-                selectedNode.status === 'running' ||
-                selectedNode.status === 'reachable' ||
-                selectedNode.status === 'ready' ||
-                selectedNode.status === 'active'
-                  ? 'success'
-                  : selectedNode.status === 'paused' ||
-                      selectedNode.status === 'isolated' ||
-                      selectedNode.status === 'signal_only'
-                    ? 'warning'
-                    : selectedNode.status === 'unreachable' || selectedNode.status === 'unavailable'
-                      ? 'danger'
-                      : 'neutral'
-              }
-            >
+            <Badge size="sm" className="shrink-0 whitespace-nowrap" tone={statusTone}>
               {selectedNode.status.replaceAll('_', ' ')}
             </Badge>
           </div>
-          <KeyValueList
-            items={Object.entries({
-              id: selectedNode.id,
-              status: selectedNode.status,
-              ...selectedNode.metadata,
-              ...(service
-                ? { checked: service.lastCheckedAt, latencyMs: service.latestLatencyMs }
-                : {}),
-            }).map(([label, value]) => ({ label, value: String(value ?? 'Unknown'), mono: true }))}
-          />
+
+          {selectedNode.kind === 'transport-boundary' && (
+            <InspectorSection title="Transport observations">
+              <InspectorMetadata>
+                <InspectorMetadataRow label="Policy status" value={selectedNode.status.replaceAll('_', ' ')} />
+                <InspectorMetadataRow
+                  label="Registered devices"
+                  mono
+                  value={String(selectedNode.metadata['registeredDevices'] ?? 0)}
+                />
+                <InspectorMetadataRow
+                  label="Isolated devices"
+                  mono
+                  value={String(selectedNode.metadata['isolatedDevices'] ?? 0)}
+                />
+              </InspectorMetadata>
+              {registry.cloud && devices.length === 0 ? (
+                <div className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-3 text-xs text-[var(--foreground-muted)]">
+                  <p>No devices are registered in this project yet.</p>
+                  <Button asChild size="compact" variant="outline" className="mt-2">
+                    <Link to={studioPath('devices')}>Register a device</Link>
+                  </Button>
+                </div>
+              ) : null}
+            </InspectorSection>
+          )}
+
+          {selectedNode.kind === 'virtual-device' && device && (
+            <InspectorSection title="Device & replica">
+              <InspectorMetadata>
+                <InspectorMetadataRow
+                  label="Runtime state"
+                  value={device.dimensions.runtime.replaceAll('_', ' ')}
+                />
+                <InspectorMetadataRow
+                  label="Transport policy"
+                  value={device.dimensions.transport.replaceAll('_', ' ')}
+                />
+                <InspectorMetadataRow
+                  label="Profile"
+                  value={String(selectedNode.metadata['profile'] ?? device.config.profile)}
+                />
+                <InspectorMetadataRow
+                  label="Replica ID"
+                  mono
+                  value={String(selectedNode.metadata['replicaId'] ?? device.identity.replicaId)}
+                />
+                <InspectorMetadataRow
+                  label="Local records"
+                  mono
+                  value={String(selectedNode.metadata['localRecords'] ?? '—')}
+                />
+                <InspectorMetadataRow
+                  label="Pending operations"
+                  mono
+                  value={String(selectedNode.metadata['pendingOps'] ?? '—')}
+                />
+                <InspectorMetadataRow
+                  label="Dead letters"
+                  mono
+                  value={String(selectedNode.metadata['deadLetters'] ?? 0)}
+                />
+                <InspectorMetadataRow
+                  label="Pull checkpoint"
+                  mono
+                  value={String(selectedNode.metadata['checkpoint'] ?? '—')}
+                />
+              </InspectorMetadata>
+            </InspectorSection>
+          )}
+
+          {selectedNode.kind === 'synchronization-api' && (
+            <>
+              <InspectorSection title="Global service health">
+                <InspectorMetadata>
+                  <InspectorMetadataRow
+                    label="Reachability"
+                    value={
+                      apiReachable === true
+                        ? 'Reachable'
+                        : apiReachable === false
+                          ? 'Unreachable'
+                          : 'Unknown'
+                    }
+                  />
+                  <InspectorMetadataRow label="Protocol" mono value="sync/v1" />
+                  <InspectorMetadataRow
+                    label="Last latency"
+                    mono
+                    value={
+                      service?.latestLatencyMs !== null && service?.latestLatencyMs !== undefined
+                        ? `${service.latestLatencyMs} ms`
+                        : '—'
+                    }
+                  />
+                  <InspectorMetadataRow
+                    label="Last checked"
+                    value={
+                      service?.lastCheckedAt ? (
+                        <Timestamp value={service.lastCheckedAt} mode="local" />
+                      ) : (
+                        '—'
+                      )
+                    }
+                  />
+                </InspectorMetadata>
+              </InspectorSection>
+              {registry.cloud ? (
+                <InspectorSection title="Project sync activity">
+                  <InspectorMetadata>
+                    <InspectorMetadataRow
+                      label="Pending operations"
+                      mono
+                      value={opCounts ? String(opCounts.pending) : '—'}
+                    />
+                    <InspectorMetadataRow
+                      label="Conflicted"
+                      mono
+                      value={opCounts ? String(opCounts.conflicted) : '—'}
+                    />
+                    <InspectorMetadataRow
+                      label="Rejected"
+                      mono
+                      value={opCounts ? String(opCounts.rejected) : '—'}
+                    />
+                  </InspectorMetadata>
+                </InspectorSection>
+              ) : null}
+            </>
+          )}
+
+          {selectedNode.kind === 'authoritative-database' && (
+            <>
+              <InspectorSection title="Global database health">
+                <InspectorMetadata>
+                  <InspectorMetadataRow
+                    label="Readiness"
+                    value={
+                      databaseReady === true
+                        ? 'Ready'
+                        : databaseReady === false
+                          ? 'Unavailable'
+                          : 'Unknown'
+                    }
+                  />
+                  <InspectorMetadataRow
+                    label="Last latency"
+                    mono
+                    value={
+                      service?.latestLatencyMs !== null && service?.latestLatencyMs !== undefined
+                        ? `${service.latestLatencyMs} ms`
+                        : '—'
+                    }
+                  />
+                  <InspectorMetadataRow
+                    label="Last checked"
+                    value={
+                      service?.lastCheckedAt ? (
+                        <Timestamp value={service.lastCheckedAt} mode="local" />
+                      ) : (
+                        '—'
+                      )
+                    }
+                  />
+                </InspectorMetadata>
+              </InspectorSection>
+              {registry.cloud ? (
+                <InspectorSection title="Project persistence">
+                  <InspectorMetadata>
+                    <InspectorMetadataRow
+                      label="Committed operations"
+                      mono
+                      value={opCounts ? String(opCounts.applied) : '—'}
+                    />
+                    <InspectorMetadataRow
+                      label="Total operations"
+                      mono
+                      value={opCounts ? String(opCounts.total) : '—'}
+                    />
+                  </InspectorMetadata>
+                </InspectorSection>
+              ) : null}
+            </>
+          )}
+
+          {selectedNode.kind === 'realtime-service' && (
+            <InspectorSection title="Realtime channel">
+              <InspectorMetadata>
+                <InspectorMetadataRow label="Authority" value="Signal only (non-authoritative)" />
+                <InspectorMetadataRow
+                  label="Status"
+                  value={service?.stale ? 'Stale probe' : (service?.status ?? 'Unknown')}
+                />
+              </InspectorMetadata>
+            </InspectorSection>
+          )}
+
+          <Accordion title="Technical details">
+            <InspectorMetadata>
+              <InspectorMetadataRow label="Node ID" mono value={selectedNode.id} />
+              <InspectorMetadataRow label="Resource ID" mono value={selectedNode.resourceId} />
+              {registry.cloud ? (
+                <InspectorMetadataRow label="Project ID" mono value={registry.projectId} />
+              ) : null}
+              {device ? (
+                <InspectorMetadataRow
+                  label="Execution generation"
+                  mono
+                  value={String(device.executionGeneration)}
+                />
+              ) : null}
+            </InspectorMetadata>
+          </Accordion>
+
           {device ? (
             <div className="space-y-3 border-t border-[var(--border)] pt-3">
               <Button
@@ -398,27 +772,38 @@ function PlaygroundWorkspace({
               <DeviceActivity registry={registry} id={device.identity.deviceId} />
             </div>
           ) : (
-            <Link
-              to="/status"
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)]/45 px-3 text-xs font-medium text-[var(--foreground)] transition-colors hover:border-[var(--foreground-muted)]/50 hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            >
-              <Icon name="activity" size={13} className="text-[var(--foreground-muted)]" />
-              <span>Service status</span>
-              <Icon name="externalLink" size={12} className="text-[var(--foreground-muted)]" />
-            </Link>
+            <div className="flex flex-wrap gap-2">
+              <Link
+                to="/status"
+                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)]/45 px-3 text-xs font-medium text-[var(--foreground)] transition-colors hover:border-[var(--foreground-muted)]/50 hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <Icon name="activity" size={13} className="text-[var(--foreground-muted)]" />
+                <span>Service status</span>
+                <Icon name="externalLink" size={12} className="text-[var(--foreground-muted)]" />
+              </Link>
+              {registry.cloud ? (
+                <Link
+                  to={studioPath('operations')}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)]/45 px-3 text-xs font-medium text-[var(--foreground)] transition-colors hover:border-[var(--foreground-muted)]/50 hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <Icon name="queueStack" size={13} className="text-[var(--foreground-muted)]" />
+                  <span>Operations</span>
+                </Link>
+              ) : null}
+            </div>
           )}
         </>
       )}
       {selectedEdge && (
-        <KeyValueList
-          items={[
-            { label: 'Source', value: selectedEdge.sourceNodeId },
-            { label: 'Target', value: selectedEdge.targetNodeId },
-            { label: 'Relationship', value: selectedEdge.relationship },
-            { label: 'State', value: selectedEdge.state },
-            { label: 'Request evidence', value: 'Not measured on this link' },
-          ]}
-        />
+        <InspectorSection title="Connection details">
+          <InspectorMetadata>
+            <InspectorMetadataRow label="Relationship" value={selectedEdge.relationship} />
+            <InspectorMetadataRow label="State" value={selectedEdge.state.replaceAll('_', ' ')} />
+            <InspectorMetadataRow label="Traffic evidence" value="Not measured on this link" />
+            <InspectorMetadataRow label="Source" mono value={selectedEdge.sourceNodeId} />
+            <InspectorMetadataRow label="Target" mono value={selectedEdge.targetNodeId} />
+          </InspectorMetadata>
+        </InspectorSection>
       )}
       <div className="space-y-2 border-t border-[var(--border)] pt-3">
         <p className="text-[11px] font-semibold tracking-wide text-[var(--foreground-muted)] uppercase">
@@ -427,9 +812,8 @@ function PlaygroundWorkspace({
         <nav aria-label="Related studios" className="grid grid-cols-3 gap-1.5">
           {Object.entries(links).map(([path, label]) => (
             <Link
-              relative="path"
               key={path}
-              to={'../' + path}
+              to={studioPath(path)}
               className="inline-flex h-8 min-w-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--card)] px-2 text-center text-xs whitespace-nowrap text-[var(--foreground-muted)] transition-colors hover:border-[var(--foreground-muted)]/50 hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <span className="truncate">{label}</span>
@@ -466,7 +850,36 @@ function PlaygroundWorkspace({
   }, [inspectorOpen]);
 
   return (
-    <PageLayout variant="full">
+    <PageLayout variant="full" className={fullscreen ? 'gap-0 p-0' : 'gap-4'}>
+      {!fullscreen && !isInsideProjectShell ? (
+        <PageHeader
+          title="Network Playground"
+          {...(registry.cloud
+            ? {
+                actionsClassName: 'w-full sm:w-auto',
+                actions: (
+                  <div className="flex w-full min-w-0 flex-nowrap items-center gap-2 sm:w-auto">
+                    <ProjectScopeSelector
+                      workspaces={workspaces}
+                      selectedWorkspace={selectorWorkspace}
+                      projects={selectorProjects}
+                      selectedProject={selectorProject}
+                      loading={workspacesQuery.isLoading || selectorProjectsQuery.isLoading}
+                      onSelectWorkspace={handleSelectWorkspace}
+                      onSelectProject={handleSelectProject}
+                      className="min-w-0 flex-1 sm:flex-none sm:min-w-[15rem] sm:max-w-[22rem]"
+                    />
+                    {devices.length === 0 ? (
+                      <Button asChild size="sm" variant="outline" className="shrink-0">
+                        <Link to={studioPath('devices')}>Register device</Link>
+                      </Button>
+                    ) : null}
+                  </div>
+                ),
+              }
+            : {})}
+        />
+      ) : null}
       <div
         ref={host}
         className={
@@ -475,7 +888,6 @@ function PlaygroundWorkspace({
             : 'min-w-0 space-y-3'
         }
       >
-        {!registry.cloud && <h1 className="text-xl font-bold">Network Playground</h1>}
         {errorMsg && <Alert tone="danger" title="Action blocked" description={errorMsg} />}
         {failed && (
           <Alert
@@ -542,35 +954,60 @@ function PlaygroundWorkspace({
             ) : null}
           </div>
           {narrow && (
-            <Sheet
+            <ResponsiveInspector
               open={Boolean(inspector)}
               onOpenChange={(v) => {
                 if (!v) select([]);
               }}
             >
-              <SheetContent title={title}>{inspector}</SheetContent>
-            </Sheet>
+              <InspectorHeader
+                title={title}
+                {...(selectedNode
+                  ? {
+                      badge: (
+                        <Badge size="compact" tone={statusTone}>
+                          {selectedNode.status.replaceAll('_', ' ')}
+                        </Badge>
+                      ),
+                    }
+                  : {})}
+                closeLabel="Close node inspector"
+              />
+              <InspectorContent className="p-0">{inspector}</InspectorContent>
+            </ResponsiveInspector>
           )}
-          <div className="flex flex-wrap items-center justify-between gap-1 border-t border-[var(--border)] px-3 py-1 text-xs text-[var(--foreground-muted)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] px-3 py-1.5 text-xs text-[var(--foreground-muted)]">
             <Popover>
               <PopoverTrigger asChild>
                 <Button size="sm" variant="ghost">
                   <Icon name="info" size={14} />
-                  Projection mode
+                  {registry.cloud ? 'Project topology' : 'Local sandbox'}
                 </Button>
               </PopoverTrigger>
               <PopoverContent>
                 Dragging changes only personal coordinates in this browser. Links describe supported
                 relationships, not successful requests. Device controls use authorized local lab
-                services. Public probes are separate from lab activity.
+                services. Public probes are separate from project-scoped synchronization activity.
               </PopoverContent>
             </Popover>
-            <span>
-              {devices.length
-                ? projection.nodes.length + ' nodes · ' + projection.edges.length + ' connections'
-                : 'No registered devices'}{' '}
-              {prefs.locked ? '· Locked' : ''} {status.isError ? '· Monitoring unavailable' : ''}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span>
+                {devices.length
+                  ? `${projection.nodes.length} nodes · ${projection.edges.length} connections`
+                  : registry.cloud
+                    ? `No devices registered in ${registry.projectName ?? 'this project'}`
+                    : 'No registered devices'}{' '}
+                {prefs.locked ? '· Locked' : ''} {status.isError ? '· Monitoring unavailable' : ''}
+              </span>
+              {registry.cloud && devices.length === 0 ? (
+                <Link
+                  to={studioPath('devices')}
+                  className="font-medium text-[var(--foreground)] underline-offset-4 hover:underline"
+                >
+                  Open Device Studio
+                </Link>
+              ) : null}
+            </div>
           </div>
         </div>
         <ExecutionTerminalPanel
@@ -731,8 +1168,143 @@ function PlaygroundWorkspace({
   );
 }
 
-export default function NetworkPlaygroundPage() {
-  const registry = useDeviceRegistry();
+function StandaloneAuthenticatedPlayground() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const wsParam = searchParams.get('ws') ?? undefined;
+  const projectParam = searchParams.get('project') ?? undefined;
+
+  const workspacesQuery = useWorkspacesListQuery();
+  const workspaces = useMemo(() => workspacesQuery.data ?? [], [workspacesQuery.data]);
+  const [selectedWsSlug, setSelectedWsSlug] = useState<string | null>(null);
+
+  const activeWorkspace = useMemo(() => {
+    if (wsParam) {
+      const m = workspaces.find((ws) => ws.slug === wsParam);
+      if (m) return m;
+    }
+    if (selectedWsSlug) {
+      const m = workspaces.find((ws) => ws.slug === selectedWsSlug);
+      if (m) return m;
+    }
+    const last = readLastPlaygroundProject();
+    if (last) {
+      const m = workspaces.find((ws) => ws.slug === last.workspaceSlug);
+      if (m) return m;
+    }
+    return workspaces[0] ?? null;
+  }, [selectedWsSlug, workspaces, wsParam]);
+
+  const projectsQuery = useProjectsQuery(activeWorkspace?.id);
+  const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
+
+  const targetProject = useMemo(() => {
+    if (projectParam) {
+      const m = projects.find((p) => p.slug === projectParam);
+      if (m) return m;
+    }
+    const last = readLastPlaygroundProject();
+    if (last && activeWorkspace && last.workspaceSlug === activeWorkspace.slug) {
+      const m = projects.find((p) => p.slug === last.projectSlug);
+      if (m) return m;
+    }
+    return projects.find((p) => p.status === 'active') ?? projects[0] ?? null;
+  }, [activeWorkspace, projectParam, projects]);
+
+  // Keep `/playground?ws=<ws>&project=<proj>` synchronized without leaving the sidebar route
+  // or rendering ProjectStudioHost's double workspace/project hero chrome.
+  useEffect(() => {
+    if (!activeWorkspace || !targetProject) return;
+    writeLastPlaygroundProject({
+      workspaceSlug: activeWorkspace.slug,
+      projectSlug: targetProject.slug,
+    });
+    if (wsParam !== activeWorkspace.slug || projectParam !== targetProject.slug) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('ws', activeWorkspace.slug);
+          next.set('project', targetProject.slug);
+          return next;
+        },
+        { replace: true },
+      );
+    }
+  }, [activeWorkspace, projectParam, setSearchParams, targetProject, wsParam]);
+
+  if (workspacesQuery.isLoading || (activeWorkspace && projectsQuery.isLoading)) {
+    return (
+      <PageLayout variant="full" className="space-y-4">
+        <Skeleton className="h-10 w-64" />
+        <Skeleton className="h-96 w-full" />
+      </PageLayout>
+    );
+  }
+
+  if (!activeWorkspace || !targetProject) {
+    return (
+      <PageLayout variant="wide" className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-xl font-bold">Network Playground</h1>
+          <ProjectScopeSelector
+            workspaces={workspaces}
+            selectedWorkspace={activeWorkspace}
+            projects={projects}
+            selectedProject={targetProject}
+            loading={false}
+            onSelectWorkspace={(ws) => setSelectedWsSlug(ws.slug)}
+            onSelectProject={(ws, proj) => {
+              writeLastPlaygroundProject({ workspaceSlug: ws.slug, projectSlug: proj.slug });
+              setSearchParams(
+                (prev) => {
+                  const next = new URLSearchParams(prev);
+                  next.set('ws', ws.slug);
+                  next.set('project', proj.slug);
+                  return next;
+                },
+                { replace: true },
+              );
+            }}
+            className="w-full sm:w-auto sm:min-w-[16rem] sm:max-w-[24rem]"
+          />
+        </div>
+        <EmptyState
+          titleAs="h2"
+          icon="topology"
+          title="Select a project to view its topology"
+          description="Network Playground displays devices, transport policies, and synchronization activity scoped to a real project."
+          primaryAction={
+            activeWorkspace ? (
+              <Button asChild size="sm" variant="primary">
+                <Link to={`/w/${encodeURIComponent(activeWorkspace.slug)}/projects`}>
+                  Create or select project
+                </Link>
+              </Button>
+            ) : (
+              <Button asChild size="sm" variant="primary">
+                <Link to="/workspaces">Open workspaces</Link>
+              </Button>
+            )
+          }
+        />
+      </PageLayout>
+    );
+  }
+
+  return (
+    <ProjectScopedPlayground
+      workspaceSlug={activeWorkspace.slug}
+      projectSlug={targetProject.slug}
+      cloud
+    />
+  );
+}
+
+function ProjectScopedPlayground(override?: {
+  readonly workspaceSlug?: string;
+  readonly projectSlug?: string;
+  readonly cloud?: boolean;
+}) {
+  const registry = useDeviceRegistry(override);
   if (registry.query.isError)
     return (
       <Alert title="Devices unavailable" tone="danger" description={registry.query.error.message} />
@@ -751,8 +1323,17 @@ export default function NetworkPlaygroundPage() {
       <PlaygroundWorkspace
         registry={registry}
         data={registry.query.data}
-        key={registry.accountId + registry.projectId}
+        key={`${registry.accountId}:${registry.workspaceId}:${registry.projectId}`}
       />
     </ReactFlowProvider>
   );
+}
+
+export default function NetworkPlaygroundPage() {
+  const { projectSlug } = useParams();
+  const { accessMode } = useAuth();
+  if (accessMode === 'authenticated' && !projectSlug) {
+    return <StandaloneAuthenticatedPlayground />;
+  }
+  return <ProjectScopedPlayground />;
 }

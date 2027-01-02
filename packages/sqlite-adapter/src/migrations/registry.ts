@@ -5,7 +5,7 @@ export interface LocalMigration {
   readonly sql: string;
 }
 
-export const LOCAL_SCHEMA_VERSION = 19;
+export const LOCAL_SCHEMA_VERSION = 21;
 
 /**
  * Shared, ordered, idempotent local SQLite migrations executed inside
@@ -860,5 +860,32 @@ export const LOCAL_MIGRATIONS: readonly LocalMigration[] = [
         updated_at TEXT NOT NULL
       );
     `,
+  },
+  {
+    id: '0020-local-encryption-config',
+    version: 20,
+    name: 'Create local_encryption_config metadata table for payload AES-256-GCM encryption',
+    sql: `
+      CREATE TABLE IF NOT EXISTS local_encryption_config (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        key_id TEXT NOT NULL,
+        algorithm TEXT NOT NULL CHECK (algorithm = 'A256GCM'),
+        kdf TEXT NOT NULL CHECK (kdf = 'PBKDF2-SHA256'),
+        kdf_iterations INTEGER NOT NULL CHECK (kdf_iterations >= 100000),
+        salt_b64 TEXT NOT NULL,
+        wrap_iv_b64 TEXT NOT NULL,
+        wrapped_key_b64 TEXT NOT NULL,
+        canary_iv_b64 TEXT NOT NULL,
+        canary_ct_b64 TEXT NOT NULL,
+        enabled_at TEXT NOT NULL,
+        rotated_at TEXT NULL
+      );
+    `,
+  },
+  {
+    id: '0021-crdt-command-fingerprint',
+    version: 21,
+    name: 'Bind new CRDT command receipts to the canonical command payload',
+    sql: 'ALTER TABLE local_crdt_commands ADD COLUMN command_sha256 TEXT CHECK (command_sha256 IS NULL OR length(command_sha256) = 64);',
   },
 ];

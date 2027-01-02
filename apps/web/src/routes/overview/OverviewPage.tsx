@@ -3,6 +3,7 @@ import { Link, useOutletContext } from 'react-router';
 import { SDK_VERSION } from '@synclab/sdk';
 import {
   Alert,
+  AvatarGroup,
   Badge,
   Button,
   Card,
@@ -358,8 +359,11 @@ export default function OverviewPage() {
   const hasAlerts = showApiAlert || showReadinessAlert || showWorkspaceErrorAlert;
 
   return (
-    <PageLayout variant="wide" className="@container/overview gap-5 py-4 sm:gap-6 sm:py-6">
-      <header className="flex min-w-0 flex-nowrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3 sm:gap-3 sm:pb-4">
+    <PageLayout variant="wide" className="@container/overview gap-5 pt-0 pb-4 sm:gap-6 sm:pb-6">
+      <header
+        data-slot="page-header"
+        className="flex min-h-[4.5rem] min-w-0 flex-nowrap items-center justify-between gap-2 border-b border-[var(--border)] py-2.5 sm:gap-3"
+      >
         <div className="flex min-w-0 items-center gap-2">
           <PageTitle className="truncate text-[clamp(1.375rem,2.4vw,1.875rem)] font-bold tracking-[-0.025em]">
             Overview
@@ -575,9 +579,27 @@ export default function OverviewPage() {
 
       {accessMode === 'authenticated' ? (
         <PageSection className="space-y-3">
-          <h2 className="text-[0.9375rem] font-semibold tracking-[-0.015em] text-[var(--foreground)]">
-            Workspaces
-          </h2>
+          <div className="flex flex-nowrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 className="truncate text-[0.9375rem] font-semibold tracking-[-0.015em] text-[var(--foreground)]">
+                Workspaces
+              </h2>
+              {(workspacesQuery.data ?? []).length > 0 ? (
+                <Badge tone="neutral" size="compact" className="shrink-0 font-mono tabular-nums">
+                  {(workspacesQuery.data ?? []).length}
+                </Badge>
+              ) : null}
+            </div>
+            {(workspacesQuery.data ?? []).length > 0 ? (
+              <Link
+                to="/workspaces"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-medium text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <span>View all</span>
+                <Icon name="arrowRight" size={13} />
+              </Link>
+            ) : null}
+          </div>
           {workspacesQuery.isLoading ? (
             <div className="flex w-full justify-center py-2">
               <Card className="relative w-full max-w-md overflow-hidden p-6 text-center sm:p-7">
@@ -691,14 +713,16 @@ export default function OverviewPage() {
               </Card>
             </div>
           ) : (
-            <Card className="overflow-hidden">
-              <ul className="divide-y divide-[var(--border)]">
-                {(workspacesQuery.data ?? []).slice(0, 5).map((ws) => (
-                  <li key={ws.id}>
-                    <Link
-                      to={`/w/${encodeURIComponent(ws.slug)}`}
-                      className="flex min-w-0 items-center justify-between gap-3 px-4 py-3 transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--focus-ring)] sm:px-5"
-                    >
+            <div className="grid min-w-0 grid-cols-1 gap-3 @lg/overview:grid-cols-2 @4xl/overview:grid-cols-3">
+              {(workspacesQuery.data ?? []).slice(0, 6).map((ws) => {
+                const previews = ws.memberPreviews ?? [];
+                return (
+                  <Link
+                    key={ws.id}
+                    to={`/w/${encodeURIComponent(ws.slug)}`}
+                    className="group flex h-full min-w-0 flex-col gap-3.5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--card)] p-4 transition-[border-color,background-color] duration-[var(--duration-fast)] hover:border-[var(--interactive-outline)]/60 hover:bg-[var(--surface-hover)]/35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <div className="flex min-w-0 items-start justify-between gap-2.5">
                       <div className="flex min-w-0 items-center gap-3">
                         <SyncedWorkspaceAvatar
                           workspaceId={ws.id}
@@ -706,25 +730,65 @@ export default function OverviewPage() {
                           avatarConfig={ws.avatarConfig}
                           size="default"
                         />
-                        <div className="min-w-0">
-                          <p className="truncate text-[0.875rem] font-medium text-[var(--foreground)]">
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="truncate text-sm font-semibold tracking-[-0.01em] text-[var(--foreground)] transition-colors group-hover:text-[var(--interactive-foreground)]">
                             {ws.name}
                           </p>
-                          <p className="truncate font-mono text-xs text-[var(--foreground-muted)] tabular-nums">
-                            {ws.type} · {ws.projectCount}{' '}
-                            {ws.projectCount === 1 ? 'project' : 'projects'} · {ws.memberCount}{' '}
-                            {ws.memberCount === 1 ? 'member' : 'members'}
+                          <p className="truncate text-xs text-[var(--foreground-muted)] capitalize">
+                            {ws.type} workspace
                           </p>
                         </div>
                       </div>
-                      <Badge size="sm" tone="neutral" className="shrink-0">
+                      <Badge size="compact" tone="neutral" className="shrink-0 capitalize">
                         {ws.role}
                       </Badge>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </Card>
+                    </div>
+
+                    <div className="mt-auto flex flex-nowrap items-center justify-between gap-2 border-t border-[var(--border)]/70 pt-3">
+                      <div className="flex min-w-0 flex-nowrap items-center gap-3 text-xs text-[var(--foreground-muted)] tabular-nums">
+                        <span className="inline-flex shrink-0 items-center gap-1.5">
+                          <Icon
+                            name="folder"
+                            size={13}
+                            className="text-[var(--foreground-subtle)]"
+                          />
+                          <span className="font-mono">
+                            {ws.projectCount} {ws.projectCount === 1 ? 'project' : 'projects'}
+                          </span>
+                        </span>
+                        <span className="inline-flex shrink-0 items-center gap-1.5">
+                          <Icon name="user" size={13} className="text-[var(--foreground-subtle)]" />
+                          <span className="font-mono">
+                            {ws.memberCount} {ws.memberCount === 1 ? 'member' : 'members'}
+                          </span>
+                        </span>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        {previews.length > 0 ? (
+                          <AvatarGroup
+                            size="xs"
+                            max={3}
+                            totalCount={ws.memberCount}
+                            members={previews.map((m) => ({
+                              id: m.userId,
+                              name: m.displayName,
+                              src: m.avatarUrl,
+                            }))}
+                            className="hidden sm:flex"
+                          />
+                        ) : null}
+                        <Icon
+                          name="arrowRight"
+                          size={14}
+                          className="shrink-0 text-[var(--foreground-subtle)] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[var(--interactive-foreground)]"
+                        />
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
           )}
         </PageSection>
       ) : null}

@@ -24,6 +24,8 @@ export function createPNCounterType(
     version: 1,
     initial: () => ({ positive: g.initial(), negative: g.initial() }),
     apply(state, command, context) {
+      if (command.kind !== 'increment' && command.kind !== 'decrement')
+        throw new Error('Invalid PN-Counter command.');
       if (command.kind === 'increment') {
         return {
           positive: g.apply(state.positive, { amount: command.amount }, context),

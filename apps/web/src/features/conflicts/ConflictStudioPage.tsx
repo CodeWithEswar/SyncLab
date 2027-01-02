@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router';
 import {
   CausalityEngine,
   ConflictDetectionEngine,
@@ -22,6 +23,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  EmptyState,
   FieldLabel,
   FormField,
   Icon,
@@ -31,6 +33,7 @@ import {
   PopoverTrigger,
   SegmentedControl,
   Select,
+  Skeleton,
   Switch,
   Table,
   TableBody,
@@ -44,11 +47,58 @@ import {
   TabsTrigger,
   cn,
 } from '@synclab/ui';
+import type { ShellOutletContext } from '../../layouts/application-shell/ApplicationShell';
 import { PageHeader, PageLayout } from '../../layouts/page-layout/PageLayout';
+import { useProjectRealtimeScope } from '../../lib/realtime/useRealtimeSync';
+import { useAuth } from '../auth/providers/AuthProvider';
 import { DeviceArtwork } from '../devices/DeviceArtwork';
+import type { DeviceRegistryScopeOverride } from '../devices/registry';
 import { useSimulationReplicas } from '../devices/SimulationReplicas';
 import { ExpandableTable } from '../local-storage/ExpandableTable';
+import { ProjectScopeSelector } from '../operation-studio/ProjectScopeSelector';
+import {
+  useProjectQuery,
+  useProjectsQuery,
+  useWorkspaceQuery,
+  useWorkspacesListQuery,
+} from '../workspaces/useWorkspaceQueries';
+import type { ProjectDto, WorkspaceSummaryDto } from '../workspaces/workspace-api';
+import { ProjectConflictsPanel } from './ProjectConflictsPanel';
 import { VisualMergePanel } from './VisualMergePanel';
+
+const LAST_CONFLICTS_PROJECT_KEY = 'synclab.conflicts.lastProject.v1';
+
+interface SavedProjectRef {
+  readonly workspaceSlug: string;
+  readonly projectSlug: string;
+}
+
+function readLastConflictsProject(): SavedProjectRef | null {
+  try {
+    const raw = window.localStorage.getItem(LAST_CONFLICTS_PROJECT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedProjectRef>;
+    if (
+      typeof parsed.workspaceSlug === 'string' &&
+      parsed.workspaceSlug.length > 0 &&
+      typeof parsed.projectSlug === 'string' &&
+      parsed.projectSlug.length > 0
+    ) {
+      return { workspaceSlug: parsed.workspaceSlug, projectSlug: parsed.projectSlug };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLastConflictsProject(ref: SavedProjectRef): void {
+  try {
+    window.localStorage.setItem(LAST_CONFLICTS_PROJECT_KEY, JSON.stringify(ref));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
 
 const NOW = '2026-12-28T12:00:00.000Z';
 const T0 = BigInt(Date.parse(NOW));
@@ -133,8 +183,12 @@ const CLASSIFICATION_REFERENCE = [
   },
 ] as const;
 
-export default function ConflictStudioPage() {
-  const { picker, a, b, workspaceId, projectId } = useSimulationReplicas();
+function ConflictLaboratoryContent({
+  override,
+}: {
+  readonly override?: DeviceRegistryScopeOverride;
+}) {
+  const { picker, a, b, workspaceId, projectId } = useSimulationReplicas(override);
   const sourceId = a?.identity.replicaId ?? 'rep-a';
   const peerId = b?.identity.replicaId ?? 'rep-b';
   const sourceName = a?.config.displayName ?? 'Device A';
@@ -458,21 +512,15 @@ export default function ConflictStudioPage() {
   };
 
   return (
-    <PageLayout variant="wide">
-      <PageHeader
-        title="Conflict & Resolution Studio"
-        description="Detect three-way differences, tombstones, and domain constraints, then preview deterministic resolution strategies with explicit policy validation."
-        status={
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="warning" size="compact">
-              Preview isolated
-            </Badge>
-            <Badge tone={resultTone} size="compact">
-              {resultLabel}
-            </Badge>
-          </div>
-        }
-      />
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone="warning" size="compact">
+          Preview isolated
+        </Badge>
+        <Badge tone={resultTone} size="compact">
+          {resultLabel}
+        </Badge>
+      </div>
 
       {picker}
 
@@ -1044,6 +1092,252 @@ export default function ConflictStudioPage() {
           </Card>
         </TabsContent>
       </Tabs>
+    </div>
+  );
+}
+
+function AuthenticatedConflictsShell() {
+  const { config } = useOutletContext<ShellOutletContext>();
+  const navigate = useNavigate();
+  const params = useParams<{ workspaceSlug?: string; projectSlug?: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const isInsideProjectShell = Boolean(params.workspaceSlug && params.projectSlug);
+
+  const wsParam = isInsideProjectShell ? params.workspaceSlug : (searchParams.get('ws') ?? undefined);
+  const projectParam = isInsideProjectShell
+    ? params.projectSlug
+    : (searchParams.get('project') ?? undefined);
+
+  const workspacesQuery = useWorkspacesListQuery();
+  const workspaces = useMemo(() => workspacesQuery.data ?? [], [workspacesQuery.data]);
+  const [selectedWsSlug, setSelectedWsSlug] = useState<string | null>(null);
+  const [section, setSection] = useState<'conflicts' | 'history' | 'laboratory'>('conflicts');
+
+  const routeWorkspaceQuery = useWorkspaceQuery(isInsideProjectShell ? params.workspaceSlug : undefined);
+  const activeWorkspace: WorkspaceSummaryDto | null = useMemo(() => {
+    if (isInsideProjectShell && routeWorkspaceQuery.data) {
+      return routeWorkspaceQuery.data;
+    }
+    if (wsParam) {
+      const m = workspaces.find((ws) => ws.slug === wsParam);
+      if (m) return m;
+    }
+    const last = readLastConflictsProject();
+    if (last) {
+      const m = workspaces.find((ws) => ws.slug === last.workspaceSlug);
+      if (m) return m;
+    }
+    return workspaces[0] ?? null;
+  }, [isInsideProjectShell, routeWorkspaceQuery.data, workspaces, wsParam]);
+
+  const routeProjectQuery = useProjectQuery(
+    isInsideProjectShell ? activeWorkspace?.id : undefined,
+    isInsideProjectShell ? params.projectSlug : undefined,
+  );
+  const projectsQuery = useProjectsQuery(activeWorkspace?.id);
+  const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
+
+  const targetProject: ProjectDto | null = useMemo(() => {
+    if (isInsideProjectShell && routeProjectQuery.data) {
+      return routeProjectQuery.data;
+    }
+    if (projectParam) {
+      const m = projects.find((p) => p.slug === projectParam);
+      if (m) return m;
+    }
+    const last = readLastConflictsProject();
+    if (last && activeWorkspace && last.workspaceSlug === activeWorkspace.slug) {
+      const m = projects.find((p) => p.slug === last.projectSlug);
+      if (m) return m;
+    }
+    return projects.find((p) => p.status === 'active') ?? projects[0] ?? null;
+  }, [activeWorkspace, isInsideProjectShell, projectParam, projects, routeProjectQuery.data]);
+
+  // Separate selector browsing state so clicking another workspace in the popover
+  // immediately displays that workspace's projects without URL wsParam overriding it.
+  const selectorWorkspace: WorkspaceSummaryDto | null = useMemo(() => {
+    if (selectedWsSlug) {
+      const m = workspaces.find((ws) => ws.slug === selectedWsSlug);
+      if (m) return m;
+    }
+    return activeWorkspace;
+  }, [activeWorkspace, selectedWsSlug, workspaces]);
+
+  const selectorProjectsQuery = useProjectsQuery(selectorWorkspace?.id);
+  const selectorProjects = useMemo(
+    () => selectorProjectsQuery.data ?? [],
+    [selectorProjectsQuery.data],
+  );
+
+  useProjectRealtimeScope(config, activeWorkspace?.id, targetProject?.id);
+
+  useEffect(() => {
+    if (isInsideProjectShell || !activeWorkspace || !targetProject) return;
+    writeLastConflictsProject({
+      workspaceSlug: activeWorkspace.slug,
+      projectSlug: targetProject.slug,
+    });
+    if (wsParam !== activeWorkspace.slug || projectParam !== targetProject.slug) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('ws', activeWorkspace.slug);
+          next.set('project', targetProject.slug);
+          return next;
+        },
+        { replace: true },
+      );
+    }
+  }, [activeWorkspace, isInsideProjectShell, projectParam, setSearchParams, targetProject, wsParam]);
+
+  const handleSelectWorkspace = useCallback((ws: WorkspaceSummaryDto) => {
+    setSelectedWsSlug(ws.slug);
+  }, []);
+
+  const handleSelectProject = useCallback(
+    (ws: WorkspaceSummaryDto, proj: ProjectDto) => {
+      writeLastConflictsProject({ workspaceSlug: ws.slug, projectSlug: proj.slug });
+      setSelectedWsSlug(ws.slug);
+      if (isInsideProjectShell) {
+        void navigate(
+          `/w/${encodeURIComponent(ws.slug)}/p/${encodeURIComponent(proj.slug)}/conflicts`,
+        );
+      } else {
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.set('ws', ws.slug);
+            next.set('project', proj.slug);
+            return next;
+          },
+          { replace: true },
+        );
+      }
+    },
+    [isInsideProjectShell, navigate, setSearchParams],
+  );
+
+  if (
+    workspacesQuery.isLoading ||
+    (isInsideProjectShell && (routeWorkspaceQuery.isLoading || routeProjectQuery.isLoading)) ||
+    (activeWorkspace && projectsQuery.isLoading && !isInsideProjectShell)
+  ) {
+    return (
+      <PageLayout variant="wide" className="gap-4 px-3.5 pb-6 sm:px-6 lg:px-8">
+        <Skeleton className="h-[4.5rem] w-full" />
+        <Skeleton className="h-24 w-full rounded-[var(--radius-card)]" />
+        <Skeleton className="h-64 w-full rounded-[var(--radius-card)]" />
+      </PageLayout>
+    );
+  }
+
+  return (
+    <PageLayout variant="wide" className="min-w-0 max-w-full gap-4 px-3.5 pb-6 sm:px-6 lg:px-8">
+      {!isInsideProjectShell ? (
+        <PageHeader
+          title="Conflicts"
+          actionsClassName="w-full sm:w-auto"
+          actions={
+            <ProjectScopeSelector
+              workspaces={workspaces}
+              selectedWorkspace={selectorWorkspace}
+              projects={selectorProjects}
+              selectedProject={
+                selectorWorkspace?.id === activeWorkspace?.id ? targetProject : null
+              }
+              loading={workspacesQuery.isLoading || selectorProjectsQuery.isLoading}
+              onSelectWorkspace={handleSelectWorkspace}
+              onSelectProject={handleSelectProject}
+              className="w-full sm:w-auto sm:min-w-[15rem] sm:max-w-[22rem]"
+            />
+          }
+        />
+      ) : null}
+
+      {!activeWorkspace || !targetProject ? (
+        <EmptyState
+          titleAs="h2"
+          icon="conflict"
+          title="Select a project to manage conflicts"
+          description="Connect a workspace and project to inspect concurrent edits, apply validated resolutions, and verify convergence."
+          primaryAction={
+            activeWorkspace ? (
+              <Button asChild size="sm" variant="primary">
+                <Link to={`/w/${encodeURIComponent(activeWorkspace.slug)}/projects`}>
+                  Create or select project
+                </Link>
+              </Button>
+            ) : (
+              <Button asChild size="sm" variant="primary">
+                <Link to="/workspaces">Open workspaces</Link>
+              </Button>
+            )
+          }
+        />
+      ) : (
+        <Tabs
+          value={section}
+          onValueChange={(v) => setSection(v as 'conflicts' | 'history' | 'laboratory')}
+          className="w-full min-w-0"
+        >
+          <div className="scrollbar-none overflow-x-auto pb-1">
+            <TabsList aria-label="Conflict Studio sections" className="inline-flex flex-nowrap">
+              <TabsTrigger value="conflicts" className="whitespace-nowrap">
+                Conflicts
+              </TabsTrigger>
+              <TabsTrigger value="history" className="whitespace-nowrap">
+                History
+              </TabsTrigger>
+              <TabsTrigger value="laboratory" className="whitespace-nowrap">
+                Laboratory
+              </TabsTrigger>
+            </TabsList>
+          </div>
+
+          <TabsContent value="conflicts" className="min-w-0 pt-2">
+            <ProjectConflictsPanel
+              apiBaseUrl={config.VITE_API_BASE_URL}
+              workspaceId={activeWorkspace.id}
+              projectId={targetProject.id}
+              mode="open"
+              onOpenLaboratory={() => setSection('laboratory')}
+            />
+          </TabsContent>
+
+          <TabsContent value="history" className="min-w-0 pt-2">
+            <ProjectConflictsPanel
+              apiBaseUrl={config.VITE_API_BASE_URL}
+              workspaceId={activeWorkspace.id}
+              projectId={targetProject.id}
+              mode="history"
+              onOpenLaboratory={() => setSection('laboratory')}
+            />
+          </TabsContent>
+
+          <TabsContent value="laboratory" className="min-w-0 pt-2">
+            <ConflictLaboratoryContent
+              override={{
+                workspaceSlug: activeWorkspace.slug,
+                projectSlug: targetProject.slug,
+                cloud: true,
+              }}
+            />
+          </TabsContent>
+        </Tabs>
+      )}
+    </PageLayout>
+  );
+}
+
+export default function ConflictStudioPage() {
+  const { accessMode } = useAuth();
+  if (accessMode === 'authenticated') {
+    return <AuthenticatedConflictsShell />;
+  }
+  return (
+    <PageLayout variant="wide" className="min-w-0 max-w-full gap-4 px-3.5 pb-6 sm:px-6 lg:px-8">
+      <PageHeader title="Conflicts" />
+      <ConflictLaboratoryContent />
     </PageLayout>
   );
 }

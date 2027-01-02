@@ -14,6 +14,7 @@ import {
 import { buildPublicDocsSearchIndex, type DocsSearchEntry } from './docs-registry';
 
 export interface DocsSearchDialogProps {
+  readonly entries?: readonly DocsSearchEntry[] | undefined;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onSelect: (to: string) => void;
@@ -24,30 +25,41 @@ const SEARCH_INDEX = buildPublicDocsSearchIndex();
 /**
  * Public documentation search dialog (never searches private workspace data — DOCUI-015).
  */
-export function DocsSearchDialog({ open, onOpenChange, onSelect }: DocsSearchDialogProps) {
+export function DocsSearchDialog({
+  open,
+  onOpenChange,
+  onSelect,
+  entries = SEARCH_INDEX,
+}: DocsSearchDialogProps) {
+  const sdk = entries[0]?.to === '/sdk';
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const results = useMemo<readonly DocsSearchEntry[]>(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return SEARCH_INDEX.slice(0, 12);
+    if (!q) return entries.slice(0, 12);
     const exactTitle: DocsSearchEntry[] = [];
     const partial: DocsSearchEntry[] = [];
-    for (const entry of SEARCH_INDEX) {
+    for (const entry of entries) {
       const titleLower = entry.title.toLowerCase();
       if (titleLower === q || titleLower.startsWith(q)) {
         exactTitle.push(entry);
       } else if (
         titleLower.includes(q) ||
         entry.description.toLowerCase().includes(q) ||
-        entry.category.toLowerCase().includes(q)
+        entry.category.toLowerCase().includes(q) ||
+        entry.keywords?.some((word) => word.toLowerCase().includes(q))
       ) {
         partial.push(entry);
       }
     }
     return [...exactTitle, ...partial].slice(0, 20);
-  }, [query]);
+  }, [query, entries]);
+  useEffect(() => {
+    if (open)
+      document.getElementById('docs-result-' + activeIndex)?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, activeIndex]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -89,8 +101,11 @@ export function DocsSearchDialog({ open, onOpenChange, onSelect }: DocsSearchDia
         >
           <DialogTitle className="sr-only">Search documentation</DialogTitle>
           <DialogDescription className="sr-only">
-            Search public SyncLab documentation articles, SDK methods, React hooks, CLI commands,
-            error codes, and glossary terms.
+            {entries === SEARCH_INDEX
+              ? 'Search public SyncLab documentation articles, SDK methods, React hooks, CLI commands, error codes, and glossary terms.'
+              : sdk
+                ? 'Search SDK guides, methods and errors.'
+                : 'Search components, properties, patterns and tokens.'}
           </DialogDescription>
 
           <div className="flex items-center gap-2.5 border-b border-[var(--border)] px-4 py-2.5">
@@ -103,7 +118,17 @@ export function DocsSearchDialog({ open, onOpenChange, onSelect }: DocsSearchDia
               aria-controls="docs-search-results"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search documentation, SDK, hooks, CLI…"
+              aria-label="Search documentation"
+              aria-activedescendant={
+                results[activeIndex] ? 'docs-result-' + activeIndex : undefined
+              }
+              placeholder={
+                entries === SEARCH_INDEX
+                  ? 'Search documentation, SDK, hooks, CLI…'
+                  : sdk
+                    ? 'Search SDK…'
+                    : 'Search components, props, tokens…'
+              }
               className="h-9 w-full rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--background)] px-3.5 text-sm text-[var(--foreground)] placeholder:text-[var(--text-subtle)] transition-colors hover:border-[var(--text-mute)] focus-visible:border-[var(--interactive-outline)] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[var(--ring)]"
             />
             <Kbd className="hidden sm:inline-flex">Esc</Kbd>
@@ -125,7 +150,11 @@ export function DocsSearchDialog({ open, onOpenChange, onSelect }: DocsSearchDia
               <div className="px-4 py-8 text-center">
                 <p className="text-sm font-medium text-[var(--foreground)]">No matching articles</p>
                 <p className="mt-1 text-xs text-[var(--foreground-muted)]">
-                  Try searching for Quickstart, Lamport, createSyncClient, or Merkle Tree.
+                  {entries === SEARCH_INDEX
+                    ? 'Try searching for Quickstart, Lamport, createSyncClient, or Merkle Tree.'
+                    : sdk
+                      ? 'Try initialize or OUTCOME_UNKNOWN.'
+                      : 'Try Button, loadingText or --background.'}
                 </p>
               </div>
             ) : (
@@ -136,6 +165,8 @@ export function DocsSearchDialog({ open, onOpenChange, onSelect }: DocsSearchDia
                     key={entry.id}
                     type="button"
                     role="option"
+                    id={'docs-result-' + idx}
+                    tabIndex={-1}
                     aria-selected={selected}
                     onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => {

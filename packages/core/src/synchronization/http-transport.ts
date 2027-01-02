@@ -25,6 +25,40 @@ export interface HttpSyncTransportOptions {
   readonly fetchImpl?: typeof fetch;
 }
 
+// Enforce limits while reading the decoded stream, even without Content-Length.
+export async function readBoundedResponse(
+  response: Response,
+  limit: number,
+): Promise<string | null> {
+  if (!Number.isSafeInteger(limit) || limit <= 0) throw new RangeError('Invalid response limit.');
+  if (Number(response.headers.get('content-length')) > limit) {
+    await response.body?.cancel();
+    return null;
+  }
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let total = 0,
+    text = '';
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) return text + decoder.decode();
+      total += chunk.value.byteLength;
+      if (total > limit) {
+        await reader.cancel();
+        return null;
+      }
+      text += decoder.decode(chunk.value, { stream: true });
+    }
+  } catch (error) {
+    await reader.cancel();
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 function classifyHttpStatus(status: number): SyncErrorCategory {
   if (status === 401) return 'authentication_required';
   if (status === 403) return 'authorization_denied';
@@ -161,31 +195,10 @@ export class HttpSyncTransport implements PushTransportAdapter, PullTransportAda
         signal: controller.signal,
       });
 
-      const contentLengthHeader = response.headers.get('content-length');
-      if (contentLengthHeader) {
-        const declared = Number(contentLengthHeader);
-        if (Number.isFinite(declared) && declared > this.maxResponseBytes) {
-          return {
-            ok: false,
-            httpStatus: response.status,
-            requestId,
-            batchId: request.batchId,
-            encodedRequestBytes,
-            durationMs: Math.round((performance.now() - started) * 100) / 100,
-            error: {
-              kind: 'response_too_large',
-              category: 'response_invalid',
-              code: 'RESPONSE_TOO_LARGE',
-              message: 'Server push response exceeded configured byte limit.',
-            },
-          };
-        }
-      }
-
-      const text = await response.text();
+      const text = await readBoundedResponse(response, this.maxResponseBytes);
       const durationMs = Math.round((performance.now() - started) * 100) / 100;
 
-      if (measureEncodedBytes(text) > this.maxResponseBytes) {
+      if (text === null) {
         return {
           ok: false,
           httpStatus: response.status,
@@ -341,9 +354,9 @@ export class HttpSyncTransport implements PushTransportAdapter, PullTransportAda
         body: JSON.stringify(request),
         ...(options?.signal ? { signal: options.signal } : {}),
       });
-      const text = await response.text();
+      const text = await readBoundedResponse(response, this.maxResponseBytes);
       const durationMs = Math.round((performance.now() - started) * 100) / 100;
-      if (measureEncodedBytes(text) > this.maxResponseBytes) {
+      if (text === null) {
         return {
           ok: false,
           httpStatus: response.status,
@@ -468,8 +481,20 @@ export class HttpSyncTransport implements PushTransportAdapter, PullTransportAda
         body: JSON.stringify(request),
         ...(options?.signal ? { signal: options.signal } : {}),
       });
-      const text = await response.text();
+      const text = await readBoundedResponse(response, this.maxResponseBytes);
       const durationMs = Math.round((performance.now() - started) * 100) / 100;
+      if (text === null)
+        return {
+          ok: false,
+          httpStatus: response.status,
+          requestId,
+          durationMs,
+          error: {
+            category: 'response_invalid',
+            code: 'RESPONSE_TOO_LARGE',
+            message: 'Bootstrap response exceeded configured byte limit.',
+          },
+        };
       if (!response.ok) {
         return {
           ok: false,

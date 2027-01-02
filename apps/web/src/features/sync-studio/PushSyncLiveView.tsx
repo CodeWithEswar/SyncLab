@@ -1,5 +1,5 @@
 import { useReplicaPicker } from '../devices/ReplicaPicker';
-import { useDeviceRegistry } from '../devices/registry';
+import { useDeviceRegistry, type DeviceRegistryScopeOverride } from '../devices/registry';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { crossTabBus } from '../../lib/realtime/cross-tab-bus';
@@ -72,6 +72,7 @@ import {
   type LiveReceiptItem,
   type LiveRetentionDryRunResponse,
 } from './sync-types';
+import { SyncPipelineStrip } from './SyncPipelineStrip';
 
 export interface PushSyncLiveViewProps {
   readonly apiBaseUrl: string;
@@ -86,6 +87,8 @@ export interface PushSyncLiveViewProps {
     readonly name: string;
     readonly slug: string;
   };
+  readonly registryOverride?: DeviceRegistryScopeOverride;
+  readonly hideProjectIdentity?: boolean;
   readonly onSwitchToSimulation: () => void;
 }
 
@@ -93,6 +96,8 @@ export function PushSyncLiveView({
   apiBaseUrl,
   workspace,
   project,
+  registryOverride,
+  hideProjectIdentity = false,
   onSwitchToSimulation,
 }: PushSyncLiveViewProps) {
   const navigate = useNavigate();
@@ -203,8 +208,8 @@ export function PushSyncLiveView({
   }, [identity?.userId, isAuth, project.id, queryClient, workspace.id]);
 
   // Shared browser OPFS SQLite Worker status (same scope as Local Storage & Queue Studio).
-  const deviceRegistry = useDeviceRegistry();
-  const replica = useReplicaPicker();
+  const deviceRegistry = useDeviceRegistry(registryOverride);
+  const replica = useReplicaPicker(registryOverride);
   const localScope = useMemo(
     () => ({
       accountId: isAuth && identity?.userId ? identity.userId : 'guest-local',
@@ -404,17 +409,30 @@ export function PushSyncLiveView({
         }),
       ]);
 
-      if (identity?.userId && ack?.status === 'applied') {
-        crossTabBus.publish({
-          eventType: 'sync.receipt.committed',
-          scope: 'project',
-          entityType: 'receipt',
-          accountId: identity.userId,
-          workspaceId: workspace.id,
-          projectId: project.id,
-          entityId: ack.operationId,
-          executionScope: 'live',
-        });
+      if (identity?.userId && ack) {
+        if (ack.status === 'conflict') {
+          crossTabBus.publish({
+            eventType: 'conflict.detected',
+            scope: 'project',
+            entityType: 'conflict',
+            accountId: identity.userId,
+            workspaceId: workspace.id,
+            projectId: project.id,
+            entityId: ack.conflictId,
+            executionScope: 'live',
+          });
+        } else if (ack.status === 'applied' || ack.status === 'rejected') {
+          crossTabBus.publish({
+            eventType: 'sync.receipt.committed',
+            scope: 'project',
+            entityType: 'receipt',
+            accountId: identity.userId,
+            workspaceId: workspace.id,
+            projectId: project.id,
+            entityId: ack.operationId,
+            executionScope: 'live',
+          });
+        }
       }
 
       if (!ack) {
@@ -538,19 +556,27 @@ export function PushSyncLiveView({
         <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-between">
           <div className="flex w-full min-w-0 items-center justify-between gap-2 sm:w-auto sm:justify-start">
             <div className="flex min-w-0 items-center gap-2">
-              <WorkspaceAvatar
-                name={workspace.name}
-                seed={workspace.id}
-                size="xs"
-                {...(wsAvatar ? { palette: wsAvatar.palette, geometry: wsAvatar.geometry } : {})}
-              />
-              <span className="hidden truncate text-xs text-[var(--foreground-muted)] sm:inline">
-                {workspace.name}
-              </span>
-              <ProjectAvatar name={project.name} size="xs" />
-              <span className="truncate text-xs font-semibold text-[var(--foreground)]">
-                {project.name}
-              </span>
+              {!hideProjectIdentity ? (
+                <>
+                  <WorkspaceAvatar
+                    name={workspace.name}
+                    seed={workspace.id}
+                    size="xs"
+                    {...(wsAvatar ? { palette: wsAvatar.palette, geometry: wsAvatar.geometry } : {})}
+                  />
+                  <span className="hidden truncate text-xs text-[var(--foreground-muted)] sm:inline">
+                    {workspace.name}
+                  </span>
+                  <ProjectAvatar name={project.name} size="xs" />
+                  <span className="truncate text-xs font-semibold text-[var(--foreground)]">
+                    {project.name}
+                  </span>
+                </>
+              ) : (
+                <span className="truncate text-xs font-semibold text-[var(--foreground)]">
+                  Live synchronization
+                </span>
+              )}
               <Badge
                 tone={statusTone}
                 size="compact"
@@ -654,6 +680,7 @@ export function PushSyncLiveView({
               size="sm"
               disabled={replica.lab || !isAuth || !postgresReady || syncing}
               loading={syncing}
+              loadingText="Synchronizing…"
               onClick={() => void handleSyncNow()}
               className="h-8 flex-1 rounded-full px-3 text-xs whitespace-nowrap sm:flex-none"
             >
@@ -842,6 +869,58 @@ export function PushSyncLiveView({
         </div>
 
         <TabsContent value="overview" className="space-y-4">
+          <SyncPipelineStrip
+            stages={[
+              {
+                id: 'local-sqlite',
+                label: 'Local SQLite',
+                detail:
+                  localDb.status === 'ready'
+                    ? 'OPFS ready'
+                    : localDb.status === 'initializing'
+                      ? 'Opening…'
+                      : localDb.status,
+                icon: 'storage',
+                tone:
+                  localDb.status === 'ready'
+                    ? 'success'
+                    : localDb.status === 'failed' || localDb.status === 'locked'
+                      ? 'warning'
+                      : 'neutral',
+                onClick: () => void navigate(`/w/${workspace.slug}/p/${project.slug}/storage`),
+              },
+              {
+                id: 'push-sync',
+                label: 'Push Sync',
+                detail: opCounts
+                  ? `${opCounts.pending} pending op${opCounts.pending === 1 ? '' : 's'}`
+                  : isAuth
+                    ? 'No observations'
+                    : 'Sign in required',
+                icon: 'syncArrows',
+                tone: opCounts && opCounts.pending > 0 ? 'info' : 'neutral',
+                onClick: () => setActiveTab('operations'),
+              },
+              {
+                id: 'authoritative-server',
+                label: 'Authoritative server',
+                detail: postgresReady
+                  ? `${receipts.filter((r) => r.outcome === 'applied').length} applied receipt${receipts.filter((r) => r.outcome === 'applied').length === 1 ? '' : 's'}`
+                  : statusLabel,
+                icon: 'database',
+                tone: postgresReady ? 'success' : readinessQuery.isError ? 'danger' : 'warning',
+                onClick: () => setActiveTab('receipts'),
+              },
+              {
+                id: 'pull-sync',
+                label: 'Pull Sync',
+                detail: `Seq #${highWaterSeq}`,
+                icon: 'download',
+                tone: changes.length > 0 ? 'success' : 'neutral',
+                onClick: () => setActiveTab('change-log'),
+              },
+            ]}
+          />
           {receiptsQuery.isLoading || changeLogQuery.isLoading ? (
             <LoadingState label="Loading live PostgreSQL sync state…" />
           ) : receipts.length === 0 && changes.length === 0 ? (
@@ -860,36 +939,49 @@ export function PushSyncLiveView({
             </Card>
           ) : (
             <Card className="space-y-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
-              <h2 className="text-sm font-semibold text-[var(--foreground)]">
-                Recent committed receipts
-              </h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-[var(--foreground)]">
+                  Recent committed receipts
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('receipts')}
+                  className="shrink-0 text-xs font-medium text-[var(--interactive-foreground)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                >
+                  View all →
+                </button>
+              </div>
               <ul className="divide-y divide-[var(--border)] text-xs">
                 {receipts.slice(0, 6).map((r) => (
-                  <li
-                    key={r.id}
-                    className="flex flex-wrap items-center justify-between gap-2 py-2.5"
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <Badge
-                        tone={outcomeBadgeTone(r.outcome)}
-                        size="compact"
-                        className="shrink-0 whitespace-nowrap"
-                      >
-                        {r.outcome}
-                      </Badge>
-                      <span className="truncate font-mono text-[var(--foreground)]">
-                        {truncateSyncId(r.operationId)}
-                      </span>
-                      {r.changeLogSequence ? (
-                        <span className="font-mono text-[var(--foreground-muted)]">
-                          seq #{r.changeLogSequence}
+                  <li key={r.id}>
+                    <button
+                      type="button"
+                      onClick={() => setInspectReceipt(r)}
+                      className="flex w-full min-w-0 flex-col gap-1.5 rounded-[var(--radius-navigation)] px-1.5 py-2.5 text-left transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+                    >
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <Badge
+                          tone={outcomeBadgeTone(r.outcome)}
+                          size="compact"
+                          className="shrink-0 whitespace-nowrap"
+                        >
+                          {r.outcome}
+                        </Badge>
+                        <span className="truncate font-mono text-[var(--foreground)]">
+                          {truncateSyncId(r.operationId)}
                         </span>
-                      ) : null}
-                    </div>
-                    <Timestamp
-                      value={r.committedAt}
-                      className="text-[0.6875rem] text-[var(--foreground-muted)]"
-                    />
+                        {r.changeLogSequence ? (
+                          <span className="shrink-0 font-mono text-[var(--foreground-muted)] tabular-nums">
+                            seq #{r.changeLogSequence}
+                          </span>
+                        ) : null}
+                      </div>
+                      <Timestamp
+                        value={r.committedAt}
+                        mode="local"
+                        className="shrink-0 text-[0.6875rem] text-[var(--foreground-muted)] sm:text-right"
+                      />
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -910,60 +1002,101 @@ export function PushSyncLiveView({
               </p>
             </Card>
           ) : (
-            <ExpandableTable
-              title={`Authoritative receipts (${receipts.length})`}
-              description="Persisted server operation receipts from public.operation_receipts."
-            >
-              <Table className="min-w-[40rem]">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="whitespace-nowrap">Operation ID</TableHead>
-                    <TableHead className="whitespace-nowrap">Outcome</TableHead>
-                    <TableHead className="whitespace-nowrap">Revision</TableHead>
-                    <TableHead className="whitespace-nowrap">Seq</TableHead>
-                    <TableHead className="whitespace-nowrap">Committed</TableHead>
-                    <TableHead className="whitespace-nowrap text-right">Details</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {receipts.map((r) => (
-                    <TableRow key={r.id}>
-                      <TableCell className="font-mono text-xs whitespace-nowrap">
+            <>
+              <div className="space-y-2.5 sm:hidden">
+                {receipts.map((r) => (
+                  <Card
+                    key={r.id}
+                    className="space-y-2 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-3.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-mono font-medium text-[var(--foreground)]">
                         {truncateSyncId(r.operationId)}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        <Badge
-                          tone={outcomeBadgeTone(r.outcome)}
-                          size="compact"
-                          className="shrink-0 whitespace-nowrap"
-                        >
-                          {r.outcome}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
-                        {r.resultingRevision ? `v${r.resultingRevision}` : '—'}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
-                        {r.changeLogSequence ? `#${r.changeLogSequence}` : '—'}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        <Timestamp value={r.committedAt} />
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-right">
-                        <Button
-                          size="compact"
-                          variant="ghost"
-                          className="h-7 rounded-full px-2.5 text-xs"
-                          onClick={() => setInspectReceipt(r)}
-                        >
-                          Inspect
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </ExpandableTable>
+                      </span>
+                      <Badge
+                        tone={outcomeBadgeTone(r.outcome)}
+                        size="compact"
+                        className="shrink-0 whitespace-nowrap"
+                      >
+                        {r.outcome}
+                      </Badge>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--foreground-muted)] tabular-nums">
+                      <span className="font-mono">
+                        {r.resultingRevision ? `v${r.resultingRevision}` : '—'} ·{' '}
+                        {r.changeLogSequence ? `seq #${r.changeLogSequence}` : 'no seq'}
+                      </span>
+                      <Timestamp value={r.committedAt} mode="local" />
+                    </div>
+                    <div className="flex justify-end border-t border-[var(--border)]/70 pt-2">
+                      <Button
+                        size="compact"
+                        variant="ghost"
+                        onClick={() => setInspectReceipt(r)}
+                      >
+                        Inspect
+                      </Button>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+              <div className="hidden sm:block">
+                <ExpandableTable
+                  title={`Authoritative receipts (${receipts.length})`}
+                  description="Persisted server operation receipts from public.operation_receipts."
+                >
+                  <Table className="min-w-[40rem]">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="whitespace-nowrap">Operation ID</TableHead>
+                        <TableHead className="whitespace-nowrap">Outcome</TableHead>
+                        <TableHead className="whitespace-nowrap">Revision</TableHead>
+                        <TableHead className="whitespace-nowrap">Seq</TableHead>
+                        <TableHead className="whitespace-nowrap">Committed</TableHead>
+                        <TableHead className="whitespace-nowrap text-right">Details</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {receipts.map((r) => (
+                        <TableRow key={r.id}>
+                          <TableCell className="font-mono text-xs whitespace-nowrap">
+                            {truncateSyncId(r.operationId)}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            <Badge
+                              tone={outcomeBadgeTone(r.outcome)}
+                              size="compact"
+                              className="shrink-0 whitespace-nowrap"
+                            >
+                              {r.outcome}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                            {r.resultingRevision ? `v${r.resultingRevision}` : '—'}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                            {r.changeLogSequence ? `#${r.changeLogSequence}` : '—'}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            <Timestamp value={r.committedAt} mode="local" />
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-right">
+                            <Button
+                              size="compact"
+                              variant="ghost"
+                              className="h-7 rounded-full px-2.5 text-xs"
+                              onClick={() => setInspectReceipt(r)}
+                            >
+                              Inspect
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </ExpandableTable>
+              </div>
+            </>
           )}
         </TabsContent>
 
@@ -980,54 +1113,88 @@ export function PushSyncLiveView({
               </p>
             </Card>
           ) : (
-            <ExpandableTable
-              title={`Authoritative change log (${changes.length})`}
-              description="Ordered commit-safe entries from public.change_log."
-            >
-              <Table className="min-w-[40rem]">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="whitespace-nowrap">Seq</TableHead>
-                    <TableHead className="whitespace-nowrap">Type</TableHead>
-                    <TableHead className="whitespace-nowrap">Record ID</TableHead>
-                    <TableHead className="whitespace-nowrap">Rev</TableHead>
-                    <TableHead className="whitespace-nowrap">Committed</TableHead>
-                    <TableHead className="whitespace-nowrap text-right">Details</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {changes.map((c) => (
-                    <TableRow key={c.sequence}>
-                      <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
-                        #{c.sequence}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap">
-                        {c.changeType}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap">
-                        {truncateSyncId(c.recordId)}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+            <>
+              <div className="space-y-2.5 sm:hidden">
+                {changes.map((c) => (
+                  <Card
+                    key={c.sequence}
+                    className="space-y-2 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-3.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-semibold text-[var(--foreground)] tabular-nums">
+                        #{c.sequence} · {c.changeType}
+                      </span>
+                      <Badge tone="neutral" size="compact" className="shrink-0 font-mono">
                         v{c.recordRevision}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        <Timestamp value={c.committedAt} />
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-right">
-                        <Button
-                          size="compact"
-                          variant="ghost"
-                          className="h-7 rounded-full px-2.5 text-xs"
-                          onClick={() => setInspectChange(c)}
-                        >
-                          Inspect
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </ExpandableTable>
+                      </Badge>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--foreground-muted)]">
+                      <span className="truncate font-mono">{truncateSyncId(c.recordId)}</span>
+                      <Timestamp value={c.committedAt} mode="local" />
+                    </div>
+                    <div className="flex justify-end border-t border-[var(--border)]/70 pt-2">
+                      <Button
+                        size="compact"
+                        variant="ghost"
+                        onClick={() => setInspectChange(c)}
+                      >
+                        Inspect
+                      </Button>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+              <div className="hidden sm:block">
+                <ExpandableTable
+                  title={`Authoritative change log (${changes.length})`}
+                  description="Ordered commit-safe entries from public.change_log."
+                >
+                  <Table className="min-w-[40rem]">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="whitespace-nowrap">Seq</TableHead>
+                        <TableHead className="whitespace-nowrap">Type</TableHead>
+                        <TableHead className="whitespace-nowrap">Record ID</TableHead>
+                        <TableHead className="whitespace-nowrap">Rev</TableHead>
+                        <TableHead className="whitespace-nowrap">Committed</TableHead>
+                        <TableHead className="whitespace-nowrap text-right">Details</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {changes.map((c) => (
+                        <TableRow key={c.sequence}>
+                          <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                            #{c.sequence}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap">
+                            {c.changeType}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap">
+                            {truncateSyncId(c.recordId)}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                            v{c.recordRevision}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            <Timestamp value={c.committedAt} mode="local" />
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-right">
+                            <Button
+                              size="compact"
+                              variant="ghost"
+                              className="h-7 rounded-full px-2.5 text-xs"
+                              onClick={() => setInspectChange(c)}
+                            >
+                              Inspect
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </ExpandableTable>
+              </div>
+            </>
           )}
         </TabsContent>
 
@@ -1044,49 +1211,83 @@ export function PushSyncLiveView({
               </p>
             </Card>
           ) : (
-            <ExpandableTable
-              title={`Cloud operations (${operations.length})`}
-              description="Persisted metadata from public.sync_operations (raw payloads omitted)."
-            >
-              <Table className="min-w-[44rem]">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="whitespace-nowrap">Operation ID</TableHead>
-                    <TableHead className="whitespace-nowrap">Collection</TableHead>
-                    <TableHead className="whitespace-nowrap">Type</TableHead>
-                    <TableHead className="whitespace-nowrap">Status</TableHead>
-                    <TableHead className="whitespace-nowrap">Created</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {operations.map((op) => (
-                    <TableRow key={op.id}>
-                      <TableCell className="font-mono text-xs whitespace-nowrap">
-                        {truncateSyncId(op.id)}
-                      </TableCell>
-                      <TableCell className="text-xs whitespace-nowrap">
-                        {op.collectionName}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap">
+            <>
+              <div className="space-y-2.5 sm:hidden">
+                {operations.map((op) => (
+                  <Card
+                    key={op.operationId}
+                    className="space-y-2 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-3.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-semibold capitalize text-[var(--foreground)]">
                         {op.operationType}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        <Badge
-                          tone={outcomeBadgeTone(op.status)}
-                          size="compact"
-                          className="shrink-0 whitespace-nowrap"
-                        >
-                          {op.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        <Timestamp value={op.createdAt} />
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </ExpandableTable>
+                      </span>
+                      <Badge
+                        tone={outcomeBadgeTone(op.status)}
+                        size="compact"
+                        className="shrink-0 whitespace-nowrap"
+                      >
+                        {op.status}
+                      </Badge>
+                    </div>
+                    <p className="truncate font-mono text-[var(--foreground-muted)]">
+                      {truncateSyncId(op.operationId)}
+                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--foreground-muted)]">
+                      <span className="truncate">
+                        {op.collectionName ?? op.collectionSlug ?? '—'}
+                      </span>
+                      <Timestamp value={op.receivedAt} mode="local" />
+                    </div>
+                  </Card>
+                ))}
+              </div>
+              <div className="hidden sm:block">
+                <ExpandableTable
+                  title={`Cloud operations (${operations.length})`}
+                  description="Persisted metadata from public.sync_operations (raw payloads omitted)."
+                >
+                  <Table className="min-w-[44rem]">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="whitespace-nowrap">Operation ID</TableHead>
+                        <TableHead className="whitespace-nowrap">Collection</TableHead>
+                        <TableHead className="whitespace-nowrap">Type</TableHead>
+                        <TableHead className="whitespace-nowrap">Status</TableHead>
+                        <TableHead className="whitespace-nowrap">Created</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {operations.map((op) => (
+                        <TableRow key={op.operationId}>
+                          <TableCell className="font-mono text-xs whitespace-nowrap">
+                            {truncateSyncId(op.operationId)}
+                          </TableCell>
+                          <TableCell className="text-xs whitespace-nowrap">
+                            {op.collectionName ?? op.collectionSlug ?? '—'}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap">
+                            {op.operationType}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            <Badge
+                              tone={outcomeBadgeTone(op.status)}
+                              size="compact"
+                              className="shrink-0 whitespace-nowrap"
+                            >
+                              {op.status}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            <Timestamp value={op.receivedAt} mode="local" />
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </ExpandableTable>
+              </div>
+            </>
           )}
         </TabsContent>
 
@@ -1168,7 +1369,11 @@ export function PushSyncLiveView({
       <CreateAndPushDialog
         open={createPushOpen}
         onOpenChange={setCreatePushOpen}
-        collections={collectionsQuery.data?.collections ?? []}
+        collections={
+          Array.isArray(collectionsQuery.data?.collections)
+            ? collectionsQuery.data.collections
+            : []
+        }
         loadingCollections={collectionsQuery.isLoading}
         submitting={syncing}
         onOpenDataFoundation={() => void navigate(`/w/${workspace.slug}/p/${project.slug}/data`)}

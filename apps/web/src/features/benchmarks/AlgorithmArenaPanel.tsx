@@ -578,11 +578,13 @@ export function AlgorithmArenaPanel({
                 type="button"
                 variant="primary"
                 size="sm"
-                className="h-9 flex-1 gap-1.5 whitespace-nowrap sm:flex-none"
+                aria-label="Run algorithm benchmark"
+                className="h-9 min-w-0 flex-1 justify-center whitespace-nowrap sm:flex-none"
+                leadingIcon={<Icon name="play" size={14} className="shrink-0" />}
                 onClick={() => void handleRun()}
               >
-                <Icon name="play" size={14} />
-                Run algorithm benchmark
+                <span className="sm:hidden">Run benchmark</span>
+                <span className="hidden sm:inline">Run algorithm benchmark</span>
               </Button>
             )}
 
@@ -624,11 +626,13 @@ export function AlgorithmArenaPanel({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--foreground-muted)]">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <span>{meta?.description}</span>
-            <span aria-hidden="true">·</span>
-            <span>
+        <div className="flex flex-col gap-2 text-xs text-[var(--foreground-muted)] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2">
+            <span className="leading-snug">{meta?.description}</span>
+            <span className="hidden sm:inline" aria-hidden="true">
+              ·
+            </span>
+            <span className="inline-flex items-center gap-1">
               Complexity:{' '}
               <code className="font-mono text-[var(--foreground)]">{meta?.complexity}</code>
             </span>

@@ -1,0 +1,11 @@
+# Theming
+
+The application owns a single light, dark or system preference.
+
+## Provider
+
+ThemeProvider resolves the current mode and updates the document theme. System follows the operating system. Use the shell selector for intentional preference changes. Code components can follow the document or use their own syntax treatment.
+
+## Scoped comparison
+
+The [color comparison](/dev/design-system/colors) reads CSS variables from two scoped theme elements. It never changes the saved mode. Use semantic aliases in component styles so the same example responds to the shell preference.

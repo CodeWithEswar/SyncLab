@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { RouterProvider } from 'react-router';
@@ -14,8 +14,8 @@ const testConfig = loadWebConfig({
   VITE_API_BASE_URL: 'http://localhost:4000',
 });
 
-describe('@synclab/web Phase 09 Mutation Studio', () => {
-  it('commits atomic create -> outbox entry and passes axe-core', async () => {
+describe('@synclab/web Mutations Studio', () => {
+  it('commits atomic create via Sheet -> outbox entry, preserves MUT-027, and passes axe-core', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
     const user = userEvent.setup();
     const router = createTestRouter(testConfig, ['/mutations']);
@@ -38,14 +38,24 @@ describe('@synclab/web Phase 09 Mutation Studio', () => {
     );
 
     expect(
-      await screen.findByRole('heading', { name: 'Mutation Studio' }, { timeout: 5000 }),
+      await screen.findByRole('heading', { name: 'Mutations' }, { timeout: 5000 }),
     ).toBeInTheDocument();
-    expect(screen.getByText('In-memory sandbox')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Execution mode details/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
 
-    await user.click(screen.getByRole('button', { name: 'Create record' }));
-    expect(await screen.findByText('Pending sync: 1')).toBeInTheDocument();
-    expect(screen.getByText('v1')).toBeInTheDocument();
-    expect(screen.getByText('unsynced')).toBeInTheDocument();
+    // Open Create record Sheet and submit
+    const createButtons = screen.getAllByRole('button', { name: /Create record/i });
+    await user.click(createButtons[0] as HTMLElement);
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Create record' }));
+
+    expect((await screen.findAllByText('Pending sync')).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('v1').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('unsynced').length).toBeGreaterThanOrEqual(1);
+
+    // Verify Outbox tab shows the immutable envelope
+    await user.click(screen.getByRole('tab', { name: 'Outbox' }));
+    expect(await screen.findByRole('button', { name: 'Envelope' })).toBeInTheDocument();
 
     const results = await axe.run(container, {
       rules: { 'color-contrast': { enabled: false } },

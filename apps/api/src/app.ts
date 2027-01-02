@@ -5,6 +5,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
+import { BoundedMetricCollector } from '@synclab/core';
 import { isSupabaseAuthConfigured, type ApiConfig } from './env.js';
 import { AppError, handleApiError, handleNotFound } from './errors.js';
 import {
@@ -31,12 +32,29 @@ import {
   createDbVerificationTracker,
   registerMonitoringRoutes,
 } from './modules/monitoring/routes.js';
-import { registerConflictRoutes } from './modules/conflicts/routes.js';
-import { registerConsistencyRoutes } from './modules/consistency/routes.js';
-import { registerDatasetRoutes } from './modules/datasets/routes.js';
+import {
+  registerCausalityRoutes,
+  type CausalityQueryExecutor,
+} from './modules/causality/routes.js';
+import { registerCrdtRoutes, type CrdtQueryExecutor } from './modules/crdt/routes.js';
+import {
+  registerConflictRoutes,
+  type ConflictDbExecutor,
+} from './modules/conflicts/routes.js';
+import {
+  registerConsistencyRoutes,
+  type ConsistencyDbExecutor,
+} from './modules/consistency/routes.js';
+import {
+  registerDatasetRoutes,
+  type DatasetDbExecutor,
+} from './modules/datasets/routes.js';
 import { registerDeviceRoutes } from './modules/devices/routes.js';
-import { registerExperimentRoutes } from './modules/experiments/routes.js';
-import { registerNetworkRoutes } from './modules/network/routes.js';
+import {
+  registerExperimentRoutes,
+  type ExperimentDbExecutor,
+} from './modules/experiments/routes.js';
+import { registerNetworkRoutes, type NetworkDbExecutor } from './modules/network/routes.js';
 import { registerObservabilityRoutes } from './modules/observability/routes.js';
 import {
   registerOperationRoutes,
@@ -46,7 +64,10 @@ import {
   registerSimulationRoutes,
   type SimulationQueryExecutor,
 } from './modules/simulations/routes.js';
-import { registerReplayRoutes } from './modules/replay/routes.js';
+import {
+  registerReplayRoutes,
+  type ReplayDbExecutor,
+} from './modules/replay/routes.js';
 import { registerProtocolRoutes } from './modules/protocol/routes.js';
 import { registerTopologyRoutes } from './modules/topology/routes.js';
 import { registerSyncRoutes } from './modules/synchronization/routes.js';
@@ -91,7 +112,15 @@ export interface BuildAppOptions {
   readonly collectionRepository?: CollectionRepository | null;
   readonly syncPushService?: SyncPushService | null;
   readonly operationsDb?: OperationQueryExecutor | null;
+  readonly datasetsDb?: DatasetDbExecutor | null;
+  readonly conflictsDb?: ConflictDbExecutor | null;
+  readonly causalityDb?: CausalityQueryExecutor | null;
+  readonly crdtDb?: CrdtQueryExecutor | null;
   readonly simulationsDb?: SimulationQueryExecutor | null;
+  readonly networkDb?: NetworkDbExecutor | null;
+  readonly experimentsDb?: ExperimentDbExecutor | null;
+  readonly consistencyDb?: ConsistencyDbExecutor | null;
+  readonly replayDb?: ReplayDbExecutor | null;
   readonly eventRecorder?: SecurityEventRecorder;
 }
 
@@ -252,6 +281,47 @@ export async function buildApp(
       : null;
 
   const dbVerification = createDbVerificationTracker();
+  const metricCollector = new BoundedMetricCollector();
+
+  app.addHook('onResponse', async (request, reply) => {
+    try {
+      const rawRoute = request.routeOptions?.url;
+      const routeTemplate =
+        typeof rawRoute === 'string' && rawRoute.length > 0 ? rawRoute : 'unmatched';
+      const status = reply.statusCode;
+      const resultCategory =
+        status < 400 ? 'ok' : status < 500 ? 'client_error' : 'server_error';
+      const elapsedMs = typeof reply.elapsedTime === 'number' ? reply.elapsedTime : null;
+
+      metricCollector.increment('synclab.api.requests', 1, {
+        component: 'fastify-api',
+        route_template: routeTemplate,
+        result_category: resultCategory,
+      });
+      if (elapsedMs !== null && Number.isFinite(elapsedMs) && elapsedMs >= 0) {
+        metricCollector.observe('synclab.api.request.duration', elapsedMs, {
+          component: 'fastify-api',
+          route_template: routeTemplate,
+          result_category: resultCategory,
+        });
+      }
+      if (routeTemplate === '/v1/sync/push' && request.method === 'POST') {
+        metricCollector.increment('synclab.sync.push.attempts', 1, {
+          component: 'push-engine',
+          result_category: resultCategory,
+          execution_mode: 'live',
+        });
+        if (elapsedMs !== null && Number.isFinite(elapsedMs) && elapsedMs >= 0) {
+          metricCollector.observe('synclab.sync.push.duration', elapsedMs, {
+            component: 'push-engine',
+            result_category: resultCategory,
+          });
+        }
+      }
+    } catch {
+      // Telemetry failures must never affect API responses (OBS-012).
+    }
+  });
 
   if (postgresManager) {
     app.addHook('onClose', async () => {
@@ -411,6 +481,8 @@ export async function buildApp(
   registerNotificationRoutes(app, {
     authenticate,
     repository: notificationsRepository,
+    governanceRepository,
+    runtimeEventsDb: postgresManager,
   });
 
   registerCollectionRoutes(app, {
@@ -447,6 +519,7 @@ export async function buildApp(
     authenticate,
     authorization,
     governanceRepository,
+    postgresManager: options.consistencyDb ?? postgresManager,
   });
 
   registerDeviceRoutes(app, {
@@ -466,24 +539,42 @@ export async function buildApp(
     authenticate,
     authorization,
     governanceRepository,
+    postgresManager: options.networkDb ?? postgresManager,
   });
 
   registerExperimentRoutes(app, {
     authenticate,
     authorization,
     governanceRepository,
+    postgresManager: options.experimentsDb ?? postgresManager,
   });
 
   registerDatasetRoutes(app, {
     authenticate,
     authorization,
     governanceRepository,
+    postgresManager: options.datasetsDb ?? postgresManager,
   });
 
   registerConflictRoutes(app, {
     authenticate,
     authorization,
     governanceRepository,
+    postgresManager: options.conflictsDb ?? postgresManager,
+  });
+
+  registerCausalityRoutes(app, {
+    authenticate,
+    authorization,
+    governanceRepository,
+    postgresManager: options.causalityDb ?? postgresManager,
+  });
+
+  registerCrdtRoutes(app, {
+    authenticate,
+    authorization,
+    governanceRepository,
+    postgresManager: options.crdtDb ?? postgresManager,
   });
 
   registerOperationRoutes(app, {
@@ -504,12 +595,19 @@ export async function buildApp(
     authenticate,
     authorization,
     governanceRepository,
+    postgresManager: options.replayDb ?? postgresManager,
   });
 
   registerObservabilityRoutes(app, {
     authenticate,
     authorization,
     governanceRepository,
+    metricCollector,
+    dbVerification,
+    authConfigured: Boolean(tokenVerifier),
+    postgresConfigured: Boolean(postgresManager),
+    collectionsConfigured: Boolean(collectionRepository || collectionRepositoryFactory),
+    syncPushConfigured: Boolean(syncPushService),
   });
 
   registerBenchmarkRoutes(app, {

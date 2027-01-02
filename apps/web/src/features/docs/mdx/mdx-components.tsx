@@ -107,13 +107,23 @@ export function DocsLink({
  * Reuses the existing @synclab/ui Shiki CodeBlock for fenced MDX code blocks.
  * Never wraps fenced code in InlineCode styling or duplicates <pre>/<code> tags.
  */
+const SHELL_LANGUAGES = new Set(['bash', 'sh', 'shell', 'zsh', 'powershell', 'pwsh', 'console']);
+
 function DocsPre({ children }: HTMLAttributes<HTMLPreElement>) {
   if (isValidElement<{ className?: string; children?: ReactNode }>(children)) {
     const rawClass = children.props.className ?? '';
     const langMatch = /language-([a-z0-9_-]+)/i.exec(rawClass);
     const language = langMatch?.[1] ?? 'plaintext';
     const rawCode = extractText(children.props.children).replace(/\n$/, '');
-    return <CodeBlock code={rawCode} language={language} showLineNumbers={false} />;
+    const isTerminal = SHELL_LANGUAGES.has(language.toLowerCase());
+    return (
+      <CodeBlock
+        code={rawCode}
+        variant={isTerminal ? 'terminal' : 'snippet'}
+        language={language}
+        showLineNumbers={false}
+      />
+    );
   }
   return <CodeBlock code={extractText(children)} language="plaintext" showLineNumbers={false} />;
 }

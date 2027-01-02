@@ -17,6 +17,7 @@ import {
 } from '@synclab/protocol';
 
 export interface SyncPushService {
+  isActiveDevice(workspaceId: string, projectId: string, deviceId: string): Promise<boolean>;
   processOperation(input: ProcessOperationInput): Promise<OperationAcknowledgement>;
   listReceipts(
     workspaceId: string,
@@ -43,7 +44,7 @@ export interface SyncPushService {
     snapshotId: string | undefined,
     afterRecordId: string | undefined,
     limit: number,
-  ): Promise<SnapshotPageResult>;
+  ): Promise<SnapshotPageResult | null>;
   acknowledgeCheckpoint(
     workspaceId: string,
     projectId: string,
@@ -58,6 +59,10 @@ export class PostgresSyncPushService implements SyncPushService {
     private readonly processor: PostgresPushProcessor,
     private readonly pullRepo: PostgresPullRepository,
   ) {}
+
+  public isActiveDevice(workspaceId: string, projectId: string, deviceId: string) {
+    return this.pullRepo.isActiveDevice(workspaceId, projectId, deviceId);
+  }
 
   public processOperation(input: ProcessOperationInput): Promise<OperationAcknowledgement> {
     return this.processor.processOperation(input);
@@ -97,7 +102,7 @@ export class PostgresSyncPushService implements SyncPushService {
     snapshotId: string | undefined,
     afterRecordId: string | undefined,
     limit: number,
-  ): Promise<SnapshotPageResult> {
+  ): Promise<SnapshotPageResult | null> {
     return this.pullRepo.readSnapshotPage(
       workspaceId,
       projectId,
@@ -141,6 +146,10 @@ interface MemRecord {
  * verification when PostgreSQL is unavailable. NEVER wired automatically in production.
  */
 export class InMemorySyncPushService implements SyncPushService {
+  // The isolated test double has no device registry.
+  public async isActiveDevice() {
+    return true;
+  }
   private readonly records = new Map<string, MemRecord>();
   private readonly receipts = new Map<string, AuthoritativeReceiptRow>();
   private readonly changeLogs = new Map<string, ChangeLogEntryRow[]>();
@@ -529,7 +538,7 @@ export class InMemorySyncPushService implements SyncPushService {
     snapshotId: string | undefined,
     afterRecordId: string | undefined,
     limit: number,
-  ): Promise<SnapshotPageResult> {
+  ): Promise<SnapshotPageResult | null> {
     const pKey = this.projectKey(workspaceId, projectId);
     const boundary = (this.sequences.get(pKey) ?? 0n).toString(10);
     const allRecs = [...this.records.values()]

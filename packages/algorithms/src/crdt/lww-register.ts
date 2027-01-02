@@ -1,4 +1,5 @@
 import { DECIMAL_NONNEG_PATTERN, type CrdtType } from './contracts.js';
+import { assertValidReplicaId, DEFAULT_CLOCK_BOUNDS } from '../clocks/contracts.js';
 
 export interface LwwRegisterState {
   readonly value: string | null;
@@ -47,6 +48,17 @@ export const LWW_REGISTER_V1: CrdtType<LwwRegisterState, LwwRegisterWriteCommand
     eventId: '',
   }),
   apply(state, command, context) {
+    if (
+      command.kind !== 'write' ||
+      typeof command.physicalMs !== 'bigint' ||
+      typeof command.logical !== 'bigint' ||
+      command.physicalMs < 0n ||
+      command.logical < 0n ||
+      command.logical > DEFAULT_CLOCK_BOUNDS.maxHlcLogical
+    ) {
+      throw new Error('Invalid LWW-Register write or clock.');
+    }
+    assertValidReplicaId(context.replicaId);
     const prevP = BigInt(state.physicalMs);
     const prevL = BigInt(state.logical);
     const nextP = command.physicalMs >= prevP ? command.physicalMs : prevP;
@@ -58,13 +70,13 @@ export const LWW_REGISTER_V1: CrdtType<LwwRegisterState, LwwRegisterWriteCommand
     if (nextP < 0n || nextL < 0n) {
       throw new Error('LWW-Register ordering metadata cannot be negative.');
     }
-    return {
+    return LWW_REGISTER_V1.validate({
       value: command.value,
       physicalMs: nextP.toString(),
       logical: nextL.toString(),
       replicaId: context.replicaId,
       eventId: context.eventId,
-    };
+    });
   },
   merge(left, right) {
     const l = LWW_REGISTER_V1.validate(left);
@@ -101,8 +113,27 @@ export const LWW_REGISTER_V1: CrdtType<LwwRegisterState, LwwRegisterWriteCommand
     ) {
       throw new Error('Invalid LWW-Register fields.');
     }
+    if (
+      phys.length > 20 ||
+      log.length > 5 ||
+      BigInt(phys) > DEFAULT_CLOCK_BOUNDS.maxCounter ||
+      BigInt(log) > DEFAULT_CLOCK_BOUNDS.maxHlcLogical
+    ) {
+      throw new Error('LWW-Register clock exceeds bounds.');
+    }
+    if (
+      r['replicaId'] !== '' ||
+      r['eventId'] !== '' ||
+      r['value'] !== null ||
+      phys !== '0' ||
+      log !== '0'
+    ) {
+      assertValidReplicaId(r['replicaId']);
+      if (!r['eventId'] || r['eventId'].length > 128)
+        throw new Error('Invalid LWW event identity.');
+    }
     return {
-      value: r['value'] as string | null,
+      value: r['value'],
       physicalMs: phys,
       logical: log,
       replicaId: r['replicaId'],

@@ -63,6 +63,11 @@ interface FlowNodeData {
   inspect: () => void;
   readonly domain: TopologyNode;
   readonly profile?: DeviceProfile | undefined;
+  readonly icon?: SyncLabIconName;
+  readonly subtitle?: string;
+  readonly detail?: string;
+  readonly hasTarget?: boolean;
+  readonly hasSource?: boolean;
   readonly [key: string]: unknown;
 }
 
@@ -84,6 +89,9 @@ const icons: Record<TopologyNode['kind'], SyncLabIconName> = {
 };
 const Card = memo(function Card({ data, selected }: NodeProps<Node<FlowNodeData>>) {
   const n = data.domain;
+  const hasTarget = data.hasTarget ?? n.kind !== 'virtual-device';
+  const hasSource =
+    data.hasSource ?? (n.kind !== 'authoritative-database' && n.kind !== 'realtime-service');
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
@@ -95,7 +103,7 @@ const Card = memo(function Card({ data, selected }: NodeProps<Node<FlowNodeData>
               : 'border-[var(--border)]')
           }
         >
-          {n.kind !== 'virtual-device' && (
+          {hasTarget && (
             <Handle type="target" position={data.vertical ? Position.Top : Position.Left} />
           )}
           <div className="flex items-center gap-2">
@@ -103,27 +111,31 @@ const Card = memo(function Card({ data, selected }: NodeProps<Node<FlowNodeData>
               <DeviceArtwork profile={data.profile} className="w-11 shrink-0" />
             ) : (
               <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--surface-hover)]">
-                <Icon name={icons[n.kind]} size={22} />
+                <Icon name={data.icon ?? icons[n.kind]} size={22} />
               </div>
             )}
             <div className="min-w-0">
               <div className="truncate text-sm font-bold" title={n.label}>
                 {n.label}
               </div>
-              <div className="text-xs text-[var(--foreground-muted)]">{kinds[n.kind]}</div>
+              <div className="truncate text-xs text-[var(--foreground-muted)]">
+                {data.subtitle ?? kinds[n.kind]}
+              </div>
             </div>
           </div>
           {data.status && (
-            <div className="flex items-center gap-2 text-xs">
+            <div className="flex min-w-0 items-center gap-2 text-xs">
               <Badge tone={statusTone(n.status)}>{n.status.replaceAll('_', ' ')}</Badge>
-              {data.profile && (
+              {data.profile ? (
                 <span>
                   {n.metadata['transport']} · {n.metadata['pendingOps'] ?? '—'} pending
                 </span>
-              )}
+              ) : data.detail ? (
+                <span className="truncate text-[var(--foreground-muted)]">{data.detail}</span>
+              ) : null}
             </div>
           )}
-          {n.kind !== 'authoritative-database' && n.kind !== 'realtime-service' && (
+          {hasSource && (
             <Handle type="source" position={data.vertical ? Position.Bottom : Position.Right} />
           )}
         </div>
@@ -135,9 +147,13 @@ const Card = memo(function Card({ data, selected }: NodeProps<Node<FlowNodeData>
     </ContextMenu>
   );
 });
-function ports(kind: TopologyNode['kind'], vertical: boolean): NonNullable<Node['handles']> {
+function ports(
+  hasTarget: boolean,
+  hasSource: boolean,
+  vertical: boolean,
+): NonNullable<Node['handles']> {
   const handles: NonNullable<Node['handles']> = [];
-  if (kind !== 'virtual-device')
+  if (hasTarget)
     handles.push({
       type: 'target',
       position: vertical ? Position.Top : Position.Left,
@@ -146,7 +162,7 @@ function ports(kind: TopologyNode['kind'], vertical: boolean): NonNullable<Node[
       width: 6,
       height: 6,
     });
-  if (kind !== 'authoritative-database' && kind !== 'realtime-service')
+  if (hasSource)
     handles.push({
       type: 'source',
       position: vertical ? Position.Bottom : Position.Right,
@@ -243,11 +259,20 @@ function Zoom({ fit, focus }: { fit: () => void; focus: () => void }) {
   const { zoom } = useViewport();
   const flow = useReactFlow();
   return (
-    <div className="absolute bottom-3 left-2 z-10 flex items-center rounded-full border border-[var(--border)] bg-[var(--surface)] p-1 shadow-sm">
-      <Tool label="Zoom out (−)" icon="minus" action={() => void flow.zoomOut()} />
+    <div className="absolute bottom-2 left-1/2 z-10 flex -translate-x-1/2 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5 shadow-sm sm:bottom-3 sm:left-2 sm:translate-x-0 sm:p-1">
+      <Tool
+        label="Zoom out (−)"
+        icon="minus"
+        action={() => void flow.zoomOut()}
+        className="size-7 sm:size-8"
+      />
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button size="sm" variant="ghost" className="w-16 whitespace-nowrap font-mono">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 w-12 whitespace-nowrap px-1 font-mono text-xs sm:h-8 sm:w-16 sm:px-2 sm:text-sm"
+          >
             {Math.round(zoom * 100)}%
           </Button>
         </DropdownMenuTrigger>
@@ -260,8 +285,18 @@ function Zoom({ fit, focus }: { fit: () => void; focus: () => void }) {
           <DropdownMenuItem onSelect={focus}>Focus selection</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Tool label="Zoom in (+)" icon="add" action={() => void flow.zoomIn()} />
-      <Tool label="Fit all (Shift+1)" icon="expand" action={fit} />
+      <Tool
+        label="Zoom in (+)"
+        icon="add"
+        action={() => void flow.zoomIn()}
+        className="size-7 sm:size-8"
+      />
+      <Tool
+        label="Fit all (Shift+1)"
+        icon="expand"
+        action={fit}
+        className="size-7 sm:size-8"
+      />
     </div>
   );
 }
@@ -306,6 +341,11 @@ export function Canvas({
   profiles,
   fullscreen,
   expand,
+  ariaLabel,
+  flexibleHandles,
+  layerLabels,
+  nodeAppearance,
+  dashedEdges,
 }: {
   graph: TopologyGraphProjection;
   prefs: Preferences;
@@ -315,6 +355,15 @@ export function Canvas({
   profiles: Map<string, DeviceProfile>;
   fullscreen: boolean;
   expand: () => void;
+  ariaLabel?: string;
+  flexibleHandles?: boolean;
+  layerLabels?: Partial<Record<TopologyNode['kind'], string>>;
+  nodeAppearance?: (node: TopologyNode) => {
+    readonly icon: SyncLabIconName;
+    readonly subtitle: string;
+    readonly detail?: string;
+  };
+  dashedEdges?: ReadonlySet<string>;
 }) {
   const flow = useReactFlow();
 
@@ -376,17 +425,15 @@ export function Canvas({
       );
       const first = subset[0];
       if (readable && first && viewport.zoom < 0.8) {
-        const zoom = Math.min(0.9, (width - 24) / 230);
+        const zoom = Math.min(0.84, (width - 28) / 230);
         void flow.setViewport({
           zoom,
           x: (width - 230 * zoom) / 2 - first.position.x * zoom,
-          y:
-            Math.max(16, (height - 54 - 112 * zoom) * (prefs.layout.vertical ? 0.1 : 0.5)) -
-            first.position.y * zoom,
+          y: Math.max(18, (height - 68 - 112 * zoom) * 0.14) - first.position.y * zoom,
         });
       } else void flow.setViewport({ ...viewport, x: viewport.x + 28, y: viewport.y + 16 });
     },
-    [visible, width, height, flow, prefs.layout.vertical],
+    [visible, width, height, flow],
   );
   const focus = () =>
     fit(
@@ -395,12 +442,13 @@ export function Canvas({
         return edge ? [edge.sourceNodeId, edge.targetNodeId] : [id];
       }),
     );
+  const graphKey = useMemo(() => visible.map((n) => n.id).join('|'), [visible]);
   const fitted = useRef(false);
   const [revision, refit] = useState(0);
   const last = useRef('');
   useEffect(() => {
     if (!width || !height || !visible.length) return;
-    const size = width + 'x' + height + ':' + revision;
+    const size = width + 'x' + height + ':' + revision + ':' + graphKey;
     if (last.current === size) return;
     const frame = requestAnimationFrame(() => {
       if (
@@ -415,7 +463,7 @@ export function Canvas({
       last.current = size;
     });
     return () => cancelAnimationFrame(frame);
-  }, [width, height, visible.length, revision, flow, prefs.viewport, fit]);
+  }, [width, height, visible.length, revision, graphKey, flow, prefs.viewport, fit]);
   function layout(next: Layout | null, record = true, auto = true) {
     if (!next || prefs.locked) return;
     if (record) history.record(prefs.layout);
@@ -474,28 +522,40 @@ export function Canvas({
   };
   const cards = useMemo(
     () =>
-      visible.map((n) => ({
-        id: n.id,
-        type: 'synclabNode',
-        width: 230,
-        height: 112,
-        measured: { width: 230, height: 112 },
-        handles: ports(n.kind, prefs.layout.vertical),
-        ariaLabel: n.label,
-        position: n.position,
-        data: {
-          domain: n,
-          vertical: prefs.layout.vertical,
-          status: prefs.status,
-          profile: profiles.get(n.id),
-          inspect: () => select([n.id]),
-          focus: () => {
-            select([n.id]);
-            fit([n.id]);
+      visible.map((n) => {
+        const appearance = nodeAppearance?.(n);
+        const hasTarget = flexibleHandles
+          ? graph.edges.some((e) => e.targetNodeId === n.id)
+          : n.kind !== 'virtual-device';
+        const hasSource = flexibleHandles
+          ? graph.edges.some((e) => e.sourceNodeId === n.id)
+          : n.kind !== 'authoritative-database' && n.kind !== 'realtime-service';
+        return {
+          id: n.id,
+          type: 'synclabNode',
+          width: 230,
+          height: 112,
+          measured: { width: 230, height: 112 },
+          handles: ports(hasTarget, hasSource, prefs.layout.vertical),
+          ariaLabel: n.label,
+          position: n.position,
+          data: {
+            domain: n,
+            vertical: prefs.layout.vertical,
+            status: prefs.status,
+            profile: profiles.get(n.id),
+            hasTarget,
+            hasSource,
+            ...(appearance ? { ...appearance } : {}),
+            inspect: () => select([n.id]),
+            focus: () => {
+              select([n.id]);
+              fit([n.id]);
+            },
           },
-        },
-      })),
-    [visible, prefs.layout.vertical, prefs.status, profiles, select, fit],
+        };
+      }),
+    [visible, graph.edges, flexibleHandles, nodeAppearance, prefs.layout.vertical, prefs.status, profiles, select, fit],
   );
   const nodes = cards.map((n) => ({
     ...n,
@@ -528,7 +588,7 @@ export function Canvas({
         style: {
           stroke,
           strokeWidth: lit ? 3 : 1.6,
-          strokeDasharray: e.state === 'isolated' ? '5 4' : undefined,
+          strokeDasharray: e.state === 'isolated' || dashedEdges?.has(e.id) ? '5 4' : undefined,
         },
       };
     });
@@ -583,11 +643,11 @@ export function Canvas({
       onKeyDown={keys}
       tabIndex={0}
       role="region"
-      aria-label="Topology canvas"
+      aria-label={ariaLabel ?? 'Topology canvas'}
     >
-      <div className="scrollbar-none flex min-w-0 flex-nowrap items-center justify-between gap-2 overflow-x-auto border-b border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+      <div className="scrollbar-none flex min-w-0 flex-nowrap items-center justify-between gap-1 overflow-x-auto border-b border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 sm:gap-2 sm:px-3 sm:py-2">
         {/* Left: tool mode pill + history + layout selector */}
-        <div className="flex min-w-0 shrink-0 items-center gap-2">
+        <div className="flex min-w-0 shrink-0 items-center gap-1 sm:gap-2">
           <div
             role="group"
             aria-label="Pointer mode"
@@ -632,13 +692,13 @@ export function Canvas({
 
           <span className="hidden h-5 w-px shrink-0 bg-[var(--border)] sm:block" aria-hidden />
 
-          <div className="w-[124px] shrink-0 sm:w-36">
+          <div className="w-[100px] min-w-0 shrink-0 sm:w-36">
             <Select
               aria-label="Layout algorithm"
               value={prefs.layout.mode}
               disabled={prefs.locked}
               onValueChange={arrange}
-              className="h-8 text-xs"
+              className="h-8 text-[11px] sm:text-xs"
               options={LAYOUT_OPTIONS.map((o) => ({
                 ...o,
                 label: o.label
@@ -659,9 +719,9 @@ export function Canvas({
                   size="compact"
                   variant="icon"
                   aria-label="Find node"
-                  className="size-8 min-h-0 shrink-0 rounded-full p-0 text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+                  className="size-7 min-h-0 shrink-0 rounded-full p-0 text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] sm:size-8"
                 >
-                  <Icon name="search" size={15} />
+                  <Icon name="search" size={14} />
                 </Button>
               </PopoverTrigger>
             </Tooltip>
@@ -706,9 +766,9 @@ export function Canvas({
                   size="compact"
                   variant="icon"
                   aria-label="View settings"
-                  className="size-8 min-h-0 shrink-0 rounded-full p-0 text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+                  className="size-7 min-h-0 shrink-0 rounded-full p-0 text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] sm:size-8"
                 >
-                  <Icon name="layers" size={15} />
+                  <Icon name="layers" size={14} />
                 </Button>
               </PopoverTrigger>
             </Tooltip>
@@ -766,7 +826,7 @@ export function Canvas({
                           refit((v) => v + 1);
                         }}
                       />
-                      <span>{kinds[k]}</span>
+                      <span>{layerLabels?.[k] ?? kinds[k]}</span>
                     </label>
                   );
                 })}
@@ -778,6 +838,7 @@ export function Canvas({
             label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
             icon={fullscreen ? 'close' : 'expand'}
             action={expand}
+            className="size-7 sm:size-8"
           />
 
           <DropdownMenu modal={false}>
@@ -787,9 +848,9 @@ export function Canvas({
                   variant="icon"
                   size="compact"
                   aria-label="More actions"
-                  className="size-8 min-h-0 shrink-0 rounded-full p-0 text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+                  className="size-7 min-h-0 shrink-0 rounded-full p-0 text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] sm:size-8"
                 >
-                  <Icon name="more" size={15} />
+                  <Icon name="more" size={14} />
                 </Button>
               </DropdownMenuTrigger>
             </Tooltip>

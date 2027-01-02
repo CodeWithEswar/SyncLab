@@ -563,8 +563,8 @@ export const APP_ROUTES: readonly AppRouteDefinition[] = [
   {
     id: 'design-system',
     path: '/dev/design-system',
-    label: 'Design System Lab',
-    description: 'Development-only interactive component laboratory.',
+    label: 'Design System',
+    description: 'Component reference, design tokens and interactive examples.',
     icon: 'edit',
     group: 'developer',
     availability: 'available',
@@ -654,6 +654,8 @@ export function findRouteByPath(pathname: string, isDev: boolean): AppRouteDefin
   const routes = getAvailableRoutes(isDev);
   const exact = routes.find((route) => route.path === pathname);
   if (exact) return exact;
+  if (isDev && pathname.startsWith('/dev/design-system/'))
+    return routes.find((route) => route.id === 'design-system');
   if (pathname.startsWith('/case-studies/')) {
     return routes.find((route) => route.id === 'case-studies');
   }

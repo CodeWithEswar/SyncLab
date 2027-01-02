@@ -20,7 +20,7 @@ Replaces legacy rectangular `rounded-md` defaults and `6px` badges with SyncLab'
 | `--radius-control` | `9999px` | Single-line `Input`, `SearchInput`, `NumberInput`, `Select` trigger |
 | `--radius-button` | `9999px` | Standard `Button` (`primary`, `secondary`, `outline`, `ghost`, `destructive`) |
 | `--radius-badge` | `9999px` | All standard `Badge` sizes (`sm`/`compact`, `md`/`default`, `lg`) |
-| `--radius-pill` | `9999px` | Avatars, progress tracks, segmented controls/tabs containers |
+| `--radius-pill` | `9999px` | Avatars, progress tracks, segmented controls/tabs containers, `CopyableValue` inline chips |
 
 ## Permanent Rules (`SHAPE-001`–`SHAPE-014`)
 
@@ -29,7 +29,7 @@ Replaces legacy rectangular `rounded-md` defaults and `6px` badges with SyncLab'
 - **SHAPE-003:** Badge size variants (`sm`/`md`/`lg`) control dimensions and typography, independent of radius.
 - **SHAPE-004:** Standard single-line inputs and select triggers use fully rounded shapes (`--radius-control`).
 - **SHAPE-005:** Navigation icon controls use soft-square `12–14px` radii (`--radius-navigation` / `--radius-icon-button`).
-- **SHAPE-006:** Menus and engineering panels use `16px` radii (`--radius-menu` / `--radius-panel`).
+- **SHAPE-006:** Menus and engineering panels use `16px` radii (`--radius-menu` / `--radius-panel`). Table outer frames use `--radius-panel` directly and must not be wrapped inside another bordered `Card`.
 - **SHAPE-007:** Standard cards and dialogs use `24px` radii (`--radius-card` / `--radius-dialog`).
 - **SHAPE-008:** Avoid `rounded-md` as the default component appearance.
 - **SHAPE-009:** Small technical radii require a component-specific reason (inline code, `<Kbd>`, checkboxes).

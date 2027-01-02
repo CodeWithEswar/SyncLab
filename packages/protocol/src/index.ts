@@ -52,6 +52,7 @@ export {
   PLANNED_SERVER_CAPABILITIES,
   PROTOCOL_CAPABILITIES,
   protocolCapabilitySchema,
+  type CapabilityAvailability,
   type CapabilityDescriptor,
   type ProtocolCapability,
 } from './capabilities.js';
@@ -109,4 +110,20 @@ export {
   type SnapshotRecord,
 } from './schemas.js';
 export { validateProtocolMessage, type ProtocolValidationResult } from './validation.js';
+export {
+  COMPRESSION_ENCODING_GZIP,
+  DEFAULT_COMPRESSION_THRESHOLD_BYTES,
+  compressPayloadJson,
+  compressedPayloadSchema,
+  decompressPayloadJson,
+  isCompressionSupported,
+  type CompressedPayloadEnvelope,
+} from './compression.js';
+export {
+  CRDT_WIRE_TYPES,
+  crdtMergeRequestV1Schema,
+  crdtWireTypeSchema,
+  type CrdtMergeRequestV1,
+  type CrdtWireType,
+} from './crdt.js';
 export { type SyncTransport, type TransportOptions } from './transport.js';

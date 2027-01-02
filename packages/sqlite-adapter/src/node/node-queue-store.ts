@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { ReplicaDatabase, ReplicaOwner } from '../replica.js';
 import type {
   InboxEntryRecord,
   InboxStatus,
@@ -11,7 +11,6 @@ import type {
   QueueOperationRecord,
   QueueTx,
 } from '@synclab/core';
-import type { NodeSqliteAdapter } from './node-sqlite-adapter.js';
 
 function mapOperation(row: Record<string, unknown>): QueueOperationRecord {
   return {
@@ -109,8 +108,9 @@ function mapInbox(row: Record<string, unknown>): InboxEntryRecord {
  */
 export class NodeSqliteQueueStore implements PersistentQueueStore {
   constructor(
-    private readonly adapter: NodeSqliteAdapter,
-    private readonly dbProvider: () => DatabaseSync,
+    private readonly adapter: ReplicaOwner,
+    private readonly dbProvider: () => ReplicaDatabase,
+    private readonly activeBatchesOnly = false,
   ) {}
 
   public getScopeContext(): MutationContext {
@@ -129,6 +129,20 @@ export class NodeSqliteQueueStore implements PersistentQueueStore {
     try {
       const tx: QueueTx = {
         listOperations: () => {
+          // Include direct receipt dependencies so topological selection can
+          // distinguish a committed predecessor from a missing operation.
+          if (this.activeBatchesOnly)
+            return db
+              .prepare(
+                `WITH active AS (
+            SELECT * FROM local_outbox WHERE status IN ('pending','claimed','in_flight','retry_waiting','outcome_unknown','conflict'))
+            SELECT * FROM active UNION ALL SELECT * FROM local_outbox
+            WHERE status IN ('acknowledged','rejected','dead_letter')
+              AND operation_id IN (SELECT predecessor_operation_id FROM active)
+            ORDER BY local_sequence`,
+              )
+              .all()
+              .map(mapOperation);
           const rows = db
             .prepare('SELECT * FROM local_outbox ORDER BY local_sequence ASC')
             .all() as Record<string, unknown>[];
@@ -336,6 +350,20 @@ export class NodeSqliteQueueStore implements PersistentQueueStore {
     }
   }
 
+  public listPage(limit: number, offset: number): QueueOperationRecord[] {
+    return this.dbProvider()
+      .prepare('SELECT * FROM local_outbox ORDER BY local_sequence LIMIT ? OFFSET ?')
+      .all(limit, offset)
+      .map(mapOperation);
+  }
+  public listActiveOperations(): QueueOperationRecord[] {
+    return this.dbProvider()
+      .prepare(
+        "SELECT * FROM local_outbox WHERE status IN ('pending','claimed','in_flight','retry_waiting','outcome_unknown','conflict') ORDER BY local_sequence",
+      )
+      .all()
+      .map(mapOperation);
+  }
   public listOperations(): QueueOperationRecord[] {
     const rows = this.dbProvider()
       .prepare('SELECT * FROM local_outbox ORDER BY local_sequence ASC')

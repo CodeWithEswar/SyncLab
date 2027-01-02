@@ -25,6 +25,19 @@ describe('Phase 29 — Observability, Cardinality Guard, Alerts, Health & SLO En
     collector.setGauge('synclab.queue.pending', 7);
     collector.setGauge('synclab.queue.pending', 3);
     expect(collector.getGauge('synclab.queue.pending')).toBe(3);
+
+    const snap = collector.snapshot();
+    expect(snap.rejectedDimensions).toBe(2);
+    expect(snap.counters['synclab.operations.created{component=mutation}']).toBe(1);
+    expect(snap.gauges['synclab.queue.pending']).toBe(3);
+    expect(snap.droppedSeries).toBe(0);
+    expect(snap.seriesCount).toBe(2);
+
+    const capped = new BoundedMetricCollector({ maxSeries: 1 });
+    capped.increment('synclab.operations.created', 1);
+    capped.increment('synclab.sync.push.attempts', 1);
+    expect(capped.getDroppedSeriesCount()).toBe(1);
+    expect(capped.getCounter('synclab.sync.push.attempts')).toBeNull();
   });
 
   it('expires stale component health (Scenario L) and preserves firing alerts on no-data (Scenario M)', () => {

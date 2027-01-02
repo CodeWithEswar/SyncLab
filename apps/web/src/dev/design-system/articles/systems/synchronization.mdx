@@ -1,0 +1,24 @@
+# Synchronization and conflicts
+
+Use the live view and execution timeline to inspect a push. A receipt records an outcome, while a checkpoint tracks progress. ConflictInspector presents competing revisions and MerkleTreeInspector supports comparison.
+
+export const members =
+  'PushSyncLiveView ExecutionTimeline CreateAndPushDialog ConflictInspector ProjectConflictsPanel MerkleTreeInspector';
+
+## Interaction and accessibility
+
+Keep an unknown response visible. Validate revision preconditions before committing a merge. Compare replica evidence before claiming convergence.
+
+## Related examples
+
+<Links ids="sync-pipeline-strip visual-merge-panel status" />
+
+## Feature contracts
+
+These components belong to the web application. Inspect their interfaces here without mounting a live feature runtime.
+
+<PropsTable />
+
+## Usage locations
+
+<Usage />

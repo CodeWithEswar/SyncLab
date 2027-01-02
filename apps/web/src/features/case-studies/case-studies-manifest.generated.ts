@@ -94,12 +94,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       ],
       "durationSec": 474,
       "durationLabel": "07:54",
-      "bytes": 107460252,
-      "sha256": "b39d5c9c979c4bab15cc54f02c6ed3e0144e6275a53fdc77fd17f6f1052c45f5",
+      "bytes": 26355393,
+      "sha256": "73707327ae9706836df844bc4426b3c063a0b720086baf2d7a9293b0a83aed2a",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/synclab-complete-project-showcase/output/final.mp4",
+      "videoPath": "production/synclab-complete-project-showcase/output/final-enhanced.mp4",
       "thumbnailPath": "production/synclab-complete-project-showcase/output/thumbnail.webp",
       "captionsPath": "production/synclab-complete-project-showcase/transcript/captions.vtt",
       "captionsSrtPath": "production/synclab-complete-project-showcase/transcript/captions.srt",
@@ -119,7 +119,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       "evidencePaths": [
         "evidence/00-validation.json",
         "evidence/00-media.json",
-        "production/synclab-complete-project-showcase/metadata/validation.json"
+        "production/synclab-complete-project-showcase/metadata/validation.json",
+        "production/synclab-complete-project-showcase/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -961,12 +962,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       "algorithms": [],
       "durationSec": 68.1,
       "durationLabel": "01:08",
-      "bytes": 11031105,
-      "sha256": "57ae5b9bc28f328f37338a58a82de8ded53df3c3a38f8a1d481837a9ee9dd4f5",
+      "bytes": 4455879,
+      "sha256": "054ea734450309e5cc54628138625cd8d90ff1f6b856cb86bd029106d23194de",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/project-onboarding/output/final.mp4",
+      "videoPath": "production/project-onboarding/output/final-enhanced.mp4",
       "thumbnailPath": "production/project-onboarding/output/thumbnail.webp",
       "captionsPath": "production/project-onboarding/transcript/captions.vtt",
       "captionsSrtPath": "production/project-onboarding/transcript/captions.srt",
@@ -987,7 +988,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/01-validation.json",
         "evidence/01-media.json",
         "evidence/01-end.txt",
-        "production/project-onboarding/metadata/validation.json"
+        "production/project-onboarding/metadata/validation.json",
+        "production/project-onboarding/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -1182,12 +1184,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       "algorithms": [],
       "durationSec": 83.367,
       "durationLabel": "01:23",
-      "bytes": 15370734,
-      "sha256": "fa601042262c785cd86fea68f7ac086276beb96746cba965bbfe1403813316c7",
+      "bytes": 5342322,
+      "sha256": "ad5dec4fae4f5af9ebdbfcebe65e8968e1b0322bcbc0dc6b7967c6354b6fb4b8",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/data-foundation/output/final.mp4",
+      "videoPath": "production/data-foundation/output/final-enhanced.mp4",
       "thumbnailPath": "production/data-foundation/output/thumbnail.webp",
       "captionsPath": "production/data-foundation/transcript/captions.vtt",
       "captionsSrtPath": "production/data-foundation/transcript/captions.srt",
@@ -1208,7 +1210,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/03-validation.json",
         "evidence/03-media.json",
         "evidence/03-end.txt",
-        "production/data-foundation/metadata/validation.json"
+        "production/data-foundation/metadata/validation.json",
+        "production/data-foundation/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -1448,12 +1451,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       ],
       "durationSec": 120,
       "durationLabel": "02:00",
-      "bytes": 30291277,
-      "sha256": "b034b9717b10b1f34ca612a587373fe10aa48b6f39adcc77ee9d8b5c27c5952a",
+      "bytes": 12053682,
+      "sha256": "ae40c0580ccacdc4e9500c8c9ea5095b7de405f5c47c4c169b83bd4345d0a3d3",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/local-storage-persistence/output/final.mp4",
+      "videoPath": "production/local-storage-persistence/output/final-enhanced.mp4",
       "thumbnailPath": "production/local-storage-persistence/output/thumbnail.webp",
       "captionsPath": "production/local-storage-persistence/transcript/captions.vtt",
       "captionsSrtPath": "production/local-storage-persistence/transcript/captions.srt",
@@ -1478,7 +1481,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/04-end.txt",
         "evidence/04-opened.txt",
         "evidence/04-schema.txt",
-        "production/local-storage-persistence/metadata/validation.json"
+        "production/local-storage-persistence/metadata/validation.json",
+        "production/local-storage-persistence/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -1748,12 +1752,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       "algorithms": [],
       "durationSec": 90,
       "durationLabel": "01:30",
-      "bytes": 18212994,
-      "sha256": "6f58fa97900b2afa9344fa27d9929e60a1460946d0a7225fe1e3c304285b72cc",
+      "bytes": 5075942,
+      "sha256": "f53eb844624f5357f3e5b0628e79f45d9cf09f4c1ee556785231765cb188d34b",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/device-replica-management/output/final.mp4",
+      "videoPath": "production/device-replica-management/output/final-enhanced.mp4",
       "thumbnailPath": "production/device-replica-management/output/thumbnail.webp",
       "captionsPath": "production/device-replica-management/transcript/captions.vtt",
       "captionsSrtPath": "production/device-replica-management/transcript/captions.srt",
@@ -1776,7 +1780,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/05-end.txt",
         "evidence/05-events.txt",
         "evidence/05-tablet.txt",
-        "production/device-replica-management/metadata/validation.json"
+        "production/device-replica-management/metadata/validation.json",
+        "production/device-replica-management/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -1973,12 +1978,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       ],
       "durationSec": 101.4,
       "durationLabel": "01:41",
-      "bytes": 26863645,
-      "sha256": "fe36ca3c3e8c0650ce339be45de5137e02ab62d4be7910b4d5dc43be7cbfe9bb",
+      "bytes": 8233844,
+      "sha256": "3109d650094d3030d9ddd8c5b10b46ed95d40a0b80dca4f23520bf38fe04916e",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/dataset-studio/output/final.mp4",
+      "videoPath": "production/dataset-studio/output/final-enhanced.mp4",
       "thumbnailPath": "production/dataset-studio/output/thumbnail.webp",
       "captionsPath": "production/dataset-studio/transcript/captions.vtt",
       "captionsSrtPath": "production/dataset-studio/transcript/captions.srt",
@@ -2002,7 +2007,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/06-ledger.txt",
         "evidence/06-oversell.txt",
         "evidence/06-sales.txt",
-        "production/dataset-studio/metadata/validation.json"
+        "production/dataset-studio/metadata/validation.json",
+        "production/dataset-studio/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -2224,12 +2230,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       ],
       "durationSec": 104.7,
       "durationLabel": "01:45",
-      "bytes": 27409177,
-      "sha256": "500de313fff9ca104b50d3f596d9ec3453f366b89b655cee3b80fc0285d51662",
+      "bytes": 10609900,
+      "sha256": "e50ab1a08ec49e6f6eba93827e94e1803aee0d285b456425fd09b039922980f2",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/persistent-operation-queues/output/final.mp4",
+      "videoPath": "production/persistent-operation-queues/output/final-enhanced.mp4",
       "thumbnailPath": "production/persistent-operation-queues/output/thumbnail.webp",
       "captionsPath": "production/persistent-operation-queues/transcript/captions.vtt",
       "captionsSrtPath": "production/persistent-operation-queues/transcript/captions.srt",
@@ -2253,7 +2259,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/07-chain.txt",
         "evidence/07-end.txt",
         "evidence/07-lease.txt",
-        "production/persistent-operation-queues/metadata/validation.json"
+        "production/persistent-operation-queues/metadata/validation.json",
+        "production/persistent-operation-queues/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -2476,12 +2483,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       ],
       "durationSec": 120,
       "durationLabel": "02:00",
-      "bytes": 24549896,
-      "sha256": "1d657e44dab0ed99ee08d41333f0850a2fc013b64eb4a8564c82fd3ba7c60c79",
+      "bytes": 9898065,
+      "sha256": "5beba3820ef835f76cf6b0dd8062c374cd0681fb23b76cf2af10883cb1cd0864",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/push-pull-synchronization/output/final.mp4",
+      "videoPath": "production/push-pull-synchronization/output/final-enhanced.mp4",
       "thumbnailPath": "production/push-pull-synchronization/output/thumbnail.webp",
       "captionsPath": "production/push-pull-synchronization/transcript/captions.vtt",
       "captionsSrtPath": "production/push-pull-synchronization/transcript/captions.srt",
@@ -2505,7 +2512,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/08-end.txt",
         "evidence/08-pending.txt",
         "evidence/08-receipt.txt",
-        "production/push-pull-synchronization/metadata/validation.json"
+        "production/push-pull-synchronization/metadata/validation.json",
+        "production/push-pull-synchronization/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -2744,12 +2752,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       ],
       "durationSec": 120,
       "durationLabel": "02:00",
-      "bytes": 22467989,
-      "sha256": "ba981766b373800bc4c4705be193c79757e7a4695c2a13354da8ff8b519c1ef4",
+      "bytes": 7763301,
+      "sha256": "432694c18d291e184a067cd418fc32f7b282a3102755d0efdb28bda9fd07a7ce",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/offline-first-recovery/output/final.mp4",
+      "videoPath": "production/offline-first-recovery/output/final-enhanced.mp4",
       "thumbnailPath": "production/offline-first-recovery/output/thumbnail.webp",
       "captionsPath": "production/offline-first-recovery/transcript/captions.vtt",
       "captionsSrtPath": "production/offline-first-recovery/transcript/captions.srt",
@@ -2773,7 +2781,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/09-offline.txt",
         "evidence/09-recovered.txt",
         "evidence/09-reopened.txt",
-        "production/offline-first-recovery/metadata/validation.json"
+        "production/offline-first-recovery/metadata/validation.json",
+        "production/offline-first-recovery/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -3032,12 +3041,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       ],
       "durationSec": 90,
       "durationLabel": "01:30",
-      "bytes": 18868911,
-      "sha256": "2843055005e7bb7b75cf3b109107173e92d93e446ea6de3f7701db4a496ae228",
+      "bytes": 7839826,
+      "sha256": "7cde54989d35871878f952ff4c98a52b130fa940b6f207ffe2232488b45f325d",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/idempotency-duplicate-delivery/output/final.mp4",
+      "videoPath": "production/idempotency-duplicate-delivery/output/final-enhanced.mp4",
       "thumbnailPath": "production/idempotency-duplicate-delivery/output/thumbnail.webp",
       "captionsPath": "production/idempotency-duplicate-delivery/transcript/captions.vtt",
       "captionsSrtPath": "production/idempotency-duplicate-delivery/transcript/captions.srt",
@@ -3060,7 +3069,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/10-end.txt",
         "evidence/10-receipt.txt",
         "evidence/10-unknown.txt",
-        "production/idempotency-duplicate-delivery/metadata/validation.json"
+        "production/idempotency-duplicate-delivery/metadata/validation.json",
+        "production/idempotency-duplicate-delivery/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -3272,12 +3282,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       ],
       "durationSec": 119.567,
       "durationLabel": "02:00",
-      "bytes": 25660445,
-      "sha256": "751748935bc07c6cbf3508f68e28ecdc8cfdf16b55f69956785aac4baf6fd90c",
+      "bytes": 10738873,
+      "sha256": "defa3b0249ec0396c1fe5a846849d8af840214102f6b8a46eb4d92ec60bdb791",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/lost-response-recovery/output/final.mp4",
+      "videoPath": "production/lost-response-recovery/output/final-enhanced.mp4",
       "thumbnailPath": "production/lost-response-recovery/output/thumbnail.webp",
       "captionsPath": "production/lost-response-recovery/transcript/captions.vtt",
       "captionsSrtPath": "production/lost-response-recovery/transcript/captions.srt",
@@ -3300,7 +3310,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/11-end.txt",
         "evidence/11-receipt.txt",
         "evidence/11-unknown.txt",
-        "production/lost-response-recovery/metadata/validation.json"
+        "production/lost-response-recovery/metadata/validation.json",
+        "production/lost-response-recovery/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -3562,12 +3573,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       ],
       "durationSec": 106.467,
       "durationLabel": "01:46",
-      "bytes": 30747304,
-      "sha256": "267eb4647b6f090fdc139391e866cab2b1d189379054f0e81a1e792a5a881966",
+      "bytes": 10092297,
+      "sha256": "43c3b8cf7e3cfaf804fb94e035513c5cd1479f9c59677beaa89d096396325348",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/concurrent-conflict-resolution/output/final.mp4",
+      "videoPath": "production/concurrent-conflict-resolution/output/final-enhanced.mp4",
       "thumbnailPath": "production/concurrent-conflict-resolution/output/thumbnail.webp",
       "captionsPath": "production/concurrent-conflict-resolution/transcript/captions.vtt",
       "captionsSrtPath": "production/concurrent-conflict-resolution/transcript/captions.srt",
@@ -3591,7 +3602,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/12-end.txt",
         "evidence/12-preview.txt",
         "evidence/12-valid.txt",
-        "production/concurrent-conflict-resolution/metadata/validation.json"
+        "production/concurrent-conflict-resolution/metadata/validation.json",
+        "production/concurrent-conflict-resolution/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -3826,12 +3838,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       ],
       "durationSec": 105.367,
       "durationLabel": "01:45",
-      "bytes": 27403820,
-      "sha256": "1033fb6caac67a4e40389d749233dab79ffc4dbbe6bbe335c151592b91835446",
+      "bytes": 7421455,
+      "sha256": "e62b5ba7ac6805ad6e6cf718b25f72c16f11d511c6c075068fdef7e0f4aad2d9",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/chaos-engineering/output/final.mp4",
+      "videoPath": "production/chaos-engineering/output/final-enhanced.mp4",
       "thumbnailPath": "production/chaos-engineering/output/thumbnail.webp",
       "captionsPath": "production/chaos-engineering/transcript/captions.vtt",
       "captionsSrtPath": "production/chaos-engineering/transcript/captions.srt",
@@ -3854,7 +3866,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/13-assertions.txt",
         "evidence/13-end.txt",
         "evidence/13-timeline.txt",
-        "production/chaos-engineering/metadata/validation.json"
+        "production/chaos-engineering/metadata/validation.json",
+        "production/chaos-engineering/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -4091,12 +4104,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       ],
       "durationSec": 120,
       "durationLabel": "02:00",
-      "bytes": 31293254,
-      "sha256": "f11d78783d302dcefa685aa86a2b011cee844bfd2baf5d780255edbb2d87535e",
+      "bytes": 10178211,
+      "sha256": "a9f78c676f955437a81852b528ce2bcedca6785f48032dcb46e5f025a3e9a39b",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/replica-convergence/output/final.mp4",
+      "videoPath": "production/replica-convergence/output/final-enhanced.mp4",
       "thumbnailPath": "production/replica-convergence/output/thumbnail.webp",
       "captionsPath": "production/replica-convergence/transcript/captions.vtt",
       "captionsSrtPath": "production/replica-convergence/transcript/captions.srt",
@@ -4120,7 +4133,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/14-end.txt",
         "evidence/14-findings.txt",
         "evidence/14-match.txt",
-        "production/replica-convergence/metadata/validation.json"
+        "production/replica-convergence/metadata/validation.json",
+        "production/replica-convergence/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -4365,12 +4379,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       "algorithms": [],
       "durationSec": 78.467,
       "durationLabel": "01:18",
-      "bytes": 21648353,
-      "sha256": "3d7df8a339026abb7412e6a713bdfd6073405a77ba2be8a9cf9eeea4e92890c9",
+      "bytes": 6648031,
+      "sha256": "a44dc29ce8d27a580a729c322a39f9e2fe88847fcc09c68b5cc401516c7bd92b",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/interactive-topology/output/final.mp4",
+      "videoPath": "production/interactive-topology/output/final-enhanced.mp4",
       "thumbnailPath": "production/interactive-topology/output/thumbnail.webp",
       "captionsPath": "production/interactive-topology/transcript/captions.vtt",
       "captionsSrtPath": "production/interactive-topology/transcript/captions.srt",
@@ -4393,7 +4407,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/15-end.txt",
         "evidence/15-isolated.txt",
         "evidence/15-terminal.txt",
-        "production/interactive-topology/metadata/validation.json"
+        "production/interactive-topology/metadata/validation.json",
+        "production/interactive-topology/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -4603,12 +4618,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       ],
       "durationSec": 103.033,
       "durationLabel": "01:43",
-      "bytes": 27802869,
-      "sha256": "ab3ad5d5415f4f65d71db3ad02064a3f35073ee06663adeeb7fcbc3baaf97244",
+      "bytes": 8618419,
+      "sha256": "0e92adf367d8bb8e932d6567d5123511a1623daad7f02bd70c01842606608049",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/algorithm-arena-benchmarks/output/final.mp4",
+      "videoPath": "production/algorithm-arena-benchmarks/output/final-enhanced.mp4",
       "thumbnailPath": "production/algorithm-arena-benchmarks/output/thumbnail.webp",
       "captionsPath": "production/algorithm-arena-benchmarks/transcript/captions.vtt",
       "captionsSrtPath": "production/algorithm-arena-benchmarks/transcript/captions.srt",
@@ -4631,7 +4646,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/16-end.txt",
         "evidence/16-large.txt",
         "evidence/16-small.txt",
-        "production/algorithm-arena-benchmarks/metadata/validation.json"
+        "production/algorithm-arena-benchmarks/metadata/validation.json",
+        "production/algorithm-arena-benchmarks/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -4864,12 +4880,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       ],
       "durationSec": 89.667,
       "durationLabel": "01:30",
-      "bytes": 18367114,
-      "sha256": "9240bf95948e2d873651439949e7198cd987bfc083048dd3bfa13e1d8c29365e",
+      "bytes": 4113400,
+      "sha256": "34b814e471b0f4b923ebed59865f2f4b2533fd64384686198e0e8bd313b291ce",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/infrastructure-monitoring/output/final.mp4",
+      "videoPath": "production/infrastructure-monitoring/output/final-enhanced.mp4",
       "thumbnailPath": "production/infrastructure-monitoring/output/thumbnail.webp",
       "captionsPath": "production/infrastructure-monitoring/transcript/captions.vtt",
       "captionsSrtPath": "production/infrastructure-monitoring/transcript/captions.srt",
@@ -4892,7 +4908,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/20-end.txt",
         "evidence/20-history.txt",
         "evidence/20-summary.txt",
-        "production/infrastructure-monitoring/metadata/validation.json"
+        "production/infrastructure-monitoring/metadata/validation.json",
+        "production/infrastructure-monitoring/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -5100,12 +5117,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       "algorithms": [],
       "durationSec": 78.467,
       "durationLabel": "01:18",
-      "bytes": 12242189,
-      "sha256": "3b82e073d077e8b8347705008ec77774c843666d5366c648fbbfa817dc9a8568",
+      "bytes": 6069093,
+      "sha256": "3ed2148112bf4916c56d7e51b5bf01e4d16e305c80eccebbd3a708ac123b3efa",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/mobile-inventory-tour/output/final.mp4",
+      "videoPath": "production/mobile-inventory-tour/output/final-enhanced.mp4",
       "thumbnailPath": "production/mobile-inventory-tour/output/thumbnail.webp",
       "captionsPath": "production/mobile-inventory-tour/transcript/captions.vtt",
       "captionsSrtPath": "production/mobile-inventory-tour/transcript/captions.srt",
@@ -5127,7 +5144,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/M1-media.json",
         "evidence/M1-converged.txt",
         "evidence/M1-end.txt",
-        "production/mobile-inventory-tour/metadata/validation.json"
+        "production/mobile-inventory-tour/metadata/validation.json",
+        "production/mobile-inventory-tour/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -5374,12 +5392,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       ],
       "durationSec": 86.9,
       "durationLabel": "01:27",
-      "bytes": 25999156,
-      "sha256": "7eb489ab6f713b8450c1ef9dd1ef9f3c8e483f9195dc720ada32778951460e5b",
+      "bytes": 7768178,
+      "sha256": "a248b94e42670f38f19227a495d2b23809cec75ddf181b6279364d9184bd1241",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/crash-recovery/output/final.mp4",
+      "videoPath": "production/crash-recovery/output/final-enhanced.mp4",
       "thumbnailPath": "production/crash-recovery/output/thumbnail.webp",
       "captionsPath": "production/crash-recovery/transcript/captions.vtt",
       "captionsSrtPath": "production/crash-recovery/transcript/captions.srt",
@@ -5401,7 +5419,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/S1-media.json",
         "evidence/S1-crash.txt",
         "evidence/S1-end.txt",
-        "production/crash-recovery/metadata/validation.json"
+        "production/crash-recovery/metadata/validation.json",
+        "production/crash-recovery/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -5610,12 +5629,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       ],
       "durationSec": 99.933,
       "durationLabel": "01:40",
-      "bytes": 28015936,
-      "sha256": "00e66f7b08d13a40c1ba2bf38917bbef1756fb4d2b55c20a03a761598043f4f7",
+      "bytes": 11369666,
+      "sha256": "c3219c5e12eb89078f3478d2eb00b141ac1749497a1a823bd63a7ee60c8cad34",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/vector-clock-relay/output/final.mp4",
+      "videoPath": "production/vector-clock-relay/output/final-enhanced.mp4",
       "thumbnailPath": "production/vector-clock-relay/output/thumbnail.webp",
       "captionsPath": "production/vector-clock-relay/transcript/captions.vtt",
       "captionsSrtPath": "production/vector-clock-relay/transcript/captions.srt",
@@ -5638,7 +5657,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/S2-concurrent.txt",
         "evidence/S2-end.txt",
         "evidence/S2-ordered.txt",
-        "production/vector-clock-relay/metadata/validation.json"
+        "production/vector-clock-relay/metadata/validation.json",
+        "production/vector-clock-relay/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {
@@ -5873,12 +5893,12 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
       ],
       "durationSec": 92.467,
       "durationLabel": "01:32",
-      "bytes": 23449674,
-      "sha256": "37e9299618ea9dcede0b52d01222d3c33207fbe7b788756ecccc4f171feaea15",
+      "bytes": 10043481,
+      "sha256": "642dcbea44eb687b5970e304ccdb08b8e265aa1c9670c99f6daf355bef9d031a",
       "resolution": "1920x1080",
       "codec": "h264 / aac",
       "fps": 30,
-      "videoPath": "production/counter-state-merge/output/final.mp4",
+      "videoPath": "production/counter-state-merge/output/final-enhanced.mp4",
       "thumbnailPath": "production/counter-state-merge/output/thumbnail.webp",
       "captionsPath": "production/counter-state-merge/transcript/captions.vtt",
       "captionsSrtPath": "production/counter-state-merge/transcript/captions.srt",
@@ -5902,7 +5922,8 @@ export const CASE_STUDIES_MANIFEST: CaseStudiesManifestData = {
         "evidence/S3-first.txt",
         "evidence/S3-merged.txt",
         "evidence/S3-repeat.txt",
-        "production/counter-state-merge/metadata/validation.json"
+        "production/counter-state-merge/metadata/validation.json",
+        "production/counter-state-merge/metadata/enhanced-validation.json"
       ],
       "chapters": [
         {

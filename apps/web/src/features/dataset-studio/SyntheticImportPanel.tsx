@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   DOMAIN_TEMPLATES_V1,
   exportRecordsToCsv,
@@ -7,6 +8,7 @@ import {
   type DomainType,
 } from '@synclab/core';
 import {
+  Alert,
   Badge,
   Button,
   Card,
@@ -27,15 +29,48 @@ import {
   TableHeader,
   TableRow,
   Textarea,
+  useToast,
 } from '@synclab/ui';
+import { crossTabBus } from '../../lib/realtime/cross-tab-bus';
+import { queryKeys } from '../../lib/realtime/query-keys';
+import { useAuth } from '../auth/providers/AuthProvider';
 import { ExpandableTable } from '../local-storage/ExpandableTable';
+import {
+  fetchProjectCollections,
+  pushRecordsViaSync,
+  recordGenerationRun,
+  recordImportJob,
+} from './datasets-api';
 
 export interface SyntheticImportPanelProps {
   readonly domain: DomainType;
   readonly onDomainChange: (domain: DomainType) => void;
+  readonly apiBaseUrl?: string;
+  readonly workspaceId?: string;
+  readonly projectId?: string;
+  readonly sourceDeviceId?: string | undefined;
+  readonly isCloudProject?: boolean;
 }
 
-export function SyntheticImportPanel({ domain, onDomainChange }: SyntheticImportPanelProps) {
+export function SyntheticImportPanel({
+  domain,
+  onDomainChange,
+  apiBaseUrl,
+  workspaceId,
+  projectId,
+  sourceDeviceId,
+  isCloudProject = false,
+}: SyntheticImportPanelProps) {
+  const queryClient = useQueryClient();
+  const { notify } = useToast();
+  const { identity, accessMode, getAccessToken } = useAuth();
+  const cloudReady = Boolean(
+    isCloudProject &&
+      accessMode === 'authenticated' &&
+      apiBaseUrl &&
+      workspaceId &&
+      projectId,
+  );
   const [seed, setSeed] = useState('synclab-2026');
   const [count, setCount] = useState(6);
   const [edgeCases, setEdgeCases] = useState(true);
@@ -46,11 +81,187 @@ export function SyntheticImportPanel({ domain, onDomainChange }: SyntheticImport
     'sku,name,qty\nSKU-01,"Sensor, Pro",15\nSKU-02,"=SUM(A1)",3',
   );
   const [importOpen, setImportOpen] = useState(false);
+  const [commitOpen, setCommitOpen] = useState(false);
+  const [selectedCollectionId, setSelectedCollectionId] = useState('');
+  const [committing, setCommitting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [commitError, setCommitError] = useState<string | null>(null);
   const [inspectRecord, setInspectRecord] = useState<Record<string, unknown> | null>(null);
   const [generated, setGenerated] = useState<{
     readonly configFingerprint: string;
     readonly records: readonly Record<string, unknown>[];
   }>({ configFingerprint: '', records: [] });
+
+  const collectionsQuery = useQuery({
+    queryKey: queryKeys.collections.projectList(identity?.userId, workspaceId, projectId),
+    enabled: cloudReady && (commitOpen || importOpen),
+    queryFn: async () => {
+      const token = await getAccessToken();
+      if (!token || !apiBaseUrl || !workspaceId || !projectId) {
+        throw new Error('Sign in required.');
+      }
+      return fetchProjectCollections(apiBaseUrl, token, workspaceId, projectId);
+    },
+  });
+
+  const collections = useMemo(() => collectionsQuery.data ?? [], [collectionsQuery.data]);
+  const activeCollection =
+    collections.find((c) => c.id === selectedCollectionId) ?? collections[0] ?? null;
+
+  const invalidateAfterCommit = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.sync.operations(identity?.userId, workspaceId, projectId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.sync.receipts(identity?.userId, workspaceId, projectId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.sync.changeLog(identity?.userId, workspaceId, projectId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.collections.projectList(identity?.userId, workspaceId, projectId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.projects.summary(identity?.userId, workspaceId, projectId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.datasets.runs(identity?.userId, workspaceId, projectId),
+      }),
+    ]);
+    if (identity?.userId && workspaceId && projectId) {
+      crossTabBus.publish({
+        eventType: 'sync.receipt.committed',
+        scope: 'project',
+        entityType: 'receipt',
+        accountId: identity.userId,
+        workspaceId,
+        projectId,
+        executionScope: 'live',
+      });
+    }
+  };
+
+  const handleCommitSynthetic = async () => {
+    if (!cloudReady || !apiBaseUrl || !workspaceId || !projectId || !activeCollection) {
+      setCommitError('Select an active Data Foundation collection first.');
+      return;
+    }
+    if (!sourceDeviceId) {
+      setCommitError('Register a device in Device Studio before pushing records.');
+      return;
+    }
+    setCommitting(true);
+    setCommitError(null);
+    try {
+      const token = await getAccessToken();
+      if (!token) throw new Error('Sign in required.');
+      const res = await pushRecordsViaSync(apiBaseUrl, token, {
+        workspaceId,
+        projectId,
+        deviceId: sourceDeviceId,
+        collectionId: activeCollection.id,
+        schemaVersion: activeCollection.schemaVersion,
+        records: generated.records,
+      });
+      await recordGenerationRun(apiBaseUrl, token, projectId, {
+        workspaceId,
+        collectionId: activeCollection.id,
+        generatorId: `synthetic-${domain}`,
+        generatorVersion: 1,
+        seed,
+        schemaVersion: activeCollection.schemaVersion,
+        configFingerprint: generated.configFingerprint,
+        requestedCount: generated.records.length,
+        actualCount: res.accepted + res.duplicate,
+      }).catch(() => undefined);
+      await invalidateAfterCommit();
+      setCommitOpen(false);
+      notify({
+        title: `Committed ${res.accepted} record${res.accepted === 1 ? '' : 's'} via Push Sync`,
+        description:
+          res.rejected > 0
+            ? `${res.rejected} rejected (${res.firstError ?? 'validation error'}).`
+            : `Persisted in ${activeCollection.name} and logged in dataset history.`,
+        variant: res.rejected > 0 ? 'warning' : 'success',
+      });
+    } catch (err) {
+      const msg =
+        err instanceof TypeError
+          ? 'Could not reach the API server. Wait a moment for it to finish starting and retry.'
+          : err instanceof Error
+            ? err.message
+            : 'Unable to commit synthetic dataset.';
+      setCommitError(msg);
+    } finally {
+      setCommitting(false);
+    }
+  };
+
+  const handleImportCsv = async () => {
+    if (!csvCheck.ok) {
+      setCommitError('Fix CSV validation issues before importing.');
+      return;
+    }
+    if (!cloudReady || !apiBaseUrl || !workspaceId || !projectId || !activeCollection) {
+      setCommitError('Select an active Data Foundation collection first.');
+      return;
+    }
+    if (!sourceDeviceId) {
+      setCommitError('Register a device in Device Studio before importing records.');
+      return;
+    }
+    setImporting(true);
+    setCommitError(null);
+    try {
+      const token = await getAccessToken();
+      if (!token) throw new Error('Sign in required.');
+      const rows = csvCheck.rows.slice(0, 100);
+      const res = await pushRecordsViaSync(apiBaseUrl, token, {
+        workspaceId,
+        projectId,
+        deviceId: sourceDeviceId,
+        collectionId: activeCollection.id,
+        schemaVersion: activeCollection.schemaVersion,
+        records: rows,
+      });
+      await recordImportJob(apiBaseUrl, token, projectId, {
+        workspaceId,
+        collectionId: activeCollection.id,
+        atomicityMode: 'per_record',
+        duplicatePolicy: 'skip',
+        lifecycle:
+          res.rejected === 0
+            ? 'committed'
+            : res.accepted + res.duplicate > 0
+              ? 'partial'
+              : 'failed',
+        totalItems: rows.length,
+        committedCount: res.accepted + res.duplicate,
+        rejectedCount: res.rejected,
+      }).catch(() => undefined);
+      await invalidateAfterCommit();
+      setImportOpen(false);
+      notify({
+        title: `Imported ${res.accepted} CSV row${res.accepted === 1 ? '' : 's'} via Push Sync`,
+        description:
+          res.rejected > 0
+            ? `${res.rejected} rejected (${res.firstError ?? 'validation error'}).`
+            : `Persisted in ${activeCollection.name} and logged in import history.`,
+        variant: res.rejected > 0 ? 'warning' : 'success',
+      });
+    } catch (err) {
+      const msg =
+        err instanceof TypeError
+          ? 'Could not reach the API server. Wait a moment for it to finish starting and retry.'
+          : err instanceof Error
+            ? err.message
+            : 'Unable to import CSV rows.';
+      setCommitError(msg);
+    } finally {
+      setImporting(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -157,13 +368,32 @@ export function SyntheticImportPanel({ domain, onDomainChange }: SyntheticImport
             Fingerprint:{' '}
             {generated.configFingerprint ? `${generated.configFingerprint.slice(0, 16)}…` : '…'}
           </span>
-          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:shrink-0 sm:items-center sm:ml-auto">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0 sm:ml-auto">
+            {cloudReady ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="primary"
+                disabled={!generated.records.length}
+                onClick={() => {
+                  setCommitError(null);
+                  setCommitOpen(true);
+                }}
+                className="flex-1 justify-center px-3 text-xs whitespace-nowrap sm:flex-none"
+              >
+                <Icon name="database" size={13} />
+                <span>Commit to project</span>
+              </Button>
+            ) : null}
             <Button
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => setImportOpen(true)}
-              className="w-full min-w-0 justify-center px-3 text-xs whitespace-nowrap sm:w-auto"
+              onClick={() => {
+                setCommitError(null);
+                setImportOpen(true);
+              }}
+              className="flex-1 justify-center px-3 text-xs whitespace-nowrap sm:flex-none"
             >
               <Icon name="code" size={13} />
               <span className="truncate">Validate CSV</span>
@@ -171,9 +401,10 @@ export function SyntheticImportPanel({ domain, onDomainChange }: SyntheticImport
             <Button
               type="button"
               size="sm"
+              variant={cloudReady ? 'secondary' : 'primary'}
               disabled={!generated.records.length}
               onClick={handleDownloadCsv}
-              className="w-full min-w-0 justify-center px-3 text-xs whitespace-nowrap sm:w-auto"
+              className="flex-1 justify-center px-3 text-xs whitespace-nowrap sm:flex-none"
             >
               <Icon name="download" size={13} />
               <span className="truncate">Export CSV</span>
@@ -268,12 +499,102 @@ export function SyntheticImportPanel({ domain, onDomainChange }: SyntheticImport
         <CodeBlock language="text" code={csvSafeExport || 'No records generated.'} />
       </Card>
 
-      {/* Safe CSV import validator dialog */}
-      <Dialog open={importOpen} onOpenChange={setImportOpen}>
+      {/* Commit synthetic preview to canonical Data Foundation via Push Sync */}
+      <Dialog open={commitOpen} onOpenChange={(o) => !committing && setCommitOpen(o)}>
         <DialogContent
-          title="Safe CSV import validator (RFC 4180)"
-          description="Validates quoted cells, column counts, prototype keys, and file size limits without mutating project tables."
+          title="Commit generated records"
+          description="Push these preview rows into the selected collection."
+          className="max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-md"
+          footer={
+            <div className="flex w-full justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={committing}
+                onClick={() => setCommitOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                loading={committing}
+                loadingText="Committing…"
+                disabled={!activeCollection || !sourceDeviceId || !generated.records.length}
+                onClick={() => void handleCommitSynthetic()}
+              >
+                Commit {generated.records.length} rows
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-3 text-xs">
+            <FormField>
+              <FieldLabel htmlFor="commit-collection">Target collection</FieldLabel>
+              <Select
+                id="commit-collection"
+                aria-label="Target collection"
+                value={activeCollection?.id ?? ''}
+                onValueChange={setSelectedCollectionId}
+                options={collections.map((c) => ({
+                  value: c.id,
+                  label: `${c.name} (v${c.schemaVersion})`,
+                }))}
+                placeholder={
+                  collectionsQuery.isLoading
+                    ? 'Loading collections…'
+                    : 'No active collections in project'
+                }
+              />
+            </FormField>
+            {!sourceDeviceId ? (
+              <Alert
+                tone="warning"
+                title="No registered device selected"
+                description="Register a device in Device Studio to attach operation ownership before pushing."
+              />
+            ) : null}
+            {commitError ? (
+              <Alert tone="danger" title="Commit failed" description={commitError} />
+            ) : null}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Safe CSV import validator dialog */}
+      <Dialog open={importOpen} onOpenChange={(o) => !importing && setImportOpen(o)}>
+        <DialogContent
+          title="Import CSV"
+          description="Validate RFC 4180 rows before importing into a collection."
           className="max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-lg"
+          footer={
+            cloudReady ? (
+              <div className="flex w-full justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={importing}
+                  onClick={() => setImportOpen(false)}
+                >
+                  Close
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  loading={importing}
+                  loadingText="Importing…"
+                  disabled={!csvCheck.ok || !activeCollection || !sourceDeviceId || !csvCheck.rows.length}
+                  onClick={() => void handleImportCsv()}
+                >
+                  Import {csvCheck.rows.length} rows
+                </Button>
+              </div>
+            ) : null
+          }
         >
           <div className="space-y-3">
             <FormField>
@@ -286,6 +607,26 @@ export function SyntheticImportPanel({ domain, onDomainChange }: SyntheticImport
                 onChange={(e) => setCsvInput(e.target.value)}
               />
             </FormField>
+            {cloudReady ? (
+              <FormField>
+                <FieldLabel htmlFor="csv-target-collection">Target collection</FieldLabel>
+                <Select
+                  id="csv-target-collection"
+                  aria-label="CSV target collection"
+                  value={activeCollection?.id ?? ''}
+                  onValueChange={setSelectedCollectionId}
+                  options={collections.map((c) => ({
+                    value: c.id,
+                    label: `${c.name} (v${c.schemaVersion})`,
+                  }))}
+                  placeholder={
+                    collectionsQuery.isLoading
+                      ? 'Loading collections…'
+                      : 'No active collections in project'
+                  }
+                />
+              </FormField>
+            ) : null}
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="text-[var(--foreground-muted)]">Validation result</span>
               <Badge tone={csvCheck.ok ? 'success' : 'danger'} size="compact">
@@ -300,6 +641,9 @@ export function SyntheticImportPanel({ domain, onDomainChange }: SyntheticImport
                   </li>
                 ))}
               </ul>
+            ) : null}
+            {commitError ? (
+              <Alert tone="danger" title="Import failed" description={commitError} />
             ) : null}
           </div>
         </DialogContent>

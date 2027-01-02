@@ -1,6 +1,15 @@
-export { InlineCode } from './InlineCode.js';
+export { InlineCode, classifyInlineCode, type InlineCodeKind } from './InlineCode.js';
 export { CopyCodeButton, type CopyCodeButtonProps } from './CopyCodeButton.js';
-export { CodeBlock, type CodeBlockProps, type CodeLineTone } from './CodeBlock.js';
+export { CodeBlock, type CodeBlockProps, type CodeBlockVariant, type CodeLineTone } from './CodeBlock.js';
+export {
+  CodeBrandIcon,
+  CodeStatusPopover,
+  MacWindowDots,
+  ShellCommandTokens,
+  type CodeBrandName,
+  type CodeStatusInfo,
+  type CodeStatusTone,
+} from './CodeWindowHeader.js';
 export {
   CodeTabs,
   PackageManagerTabs,

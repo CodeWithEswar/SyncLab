@@ -34,7 +34,7 @@ import {
   TabsTrigger,
   Timestamp,
 } from '@synclab/ui';
-import { PageHeader, PageLayout } from '../../layouts/page-layout/PageLayout';
+import { PageLayout, PageTitle } from '../../layouts/page-layout/PageLayout';
 import { ExpandableTable } from '../local-storage/ExpandableTable';
 import { AlgorithmArenaPanel, type PersistedArenaRun } from './AlgorithmArenaPanel';
 import { CapacitySimulatorPanel } from './CapacitySimulatorPanel';
@@ -275,110 +275,115 @@ export default function BenchmarksPage() {
     return 'info';
   };
 
+  const totalHistoryCount = arenaHistory.length + suiteHistory.length;
+
   return (
-    <PageLayout variant="wide">
-      <PageHeader
-        title="Benchmark Studio"
-        description="Workload capacity modeling, versioned benchmark suites, live @synclab/algorithms microbenchmarks, and correctness-first regression policy evaluation."
-        status={
-          <Badge tone="neutral" size="compact" dot>
-            Runner: not-configured
-          </Badge>
-        }
-      />
-
-      {/* Compact single-row measurement-mode indicator bar */}
-      <Card className="flex w-full min-w-0 flex-nowrap items-center justify-between gap-2.5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--card)] px-3.5 py-2 sm:px-4 sm:py-2.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2 text-xs">
-          <Badge tone="neutral" size="sm" dot className="shrink-0 whitespace-nowrap">
-            {activeTab === 'capacity'
-              ? 'Mathematical model'
-              : activeTab === 'arena'
-                ? 'Browser microbenchmark'
-                : activeTab === 'history'
-                  ? 'Browser history'
-                  : 'Runner unavailable'}
-          </Badge>
-          <span className="hidden min-w-0 truncate text-[var(--foreground-muted)] sm:inline">
-            {activeTab === 'capacity'
-              ? 'Estimated constant-rate queuing metrics — not live backend throughput.'
-              : activeTab === 'arena'
-                ? 'Real @synclab/algorithms timings via performance.now().'
-                : activeTab === 'history'
-                  ? 'Stored in this browser — PostgreSQL history not enabled.'
-                  : 'No remote PostgreSQL load generator or k6 runner connected.'}
-          </span>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          <Badge
-            tone={capacityState.result.capacityExceeded ? 'warning' : 'success'}
-            size="sm"
-            className="hidden shrink-0 whitespace-nowrap sm:inline-flex"
-          >
-            {capacityState.result.capacityExceeded ? 'Capacity exceeded' : 'Within capacity'}
-          </Badge>
-          <Popover>
+    <PageLayout variant="wide" className="gap-1.5 sm:gap-2">
+      {/* Single-row balanced header across mobile & desktop (UI-031) */}
+      <header className="flex min-h-[3.25rem] min-w-0 flex-nowrap items-center justify-between gap-2 border-b border-[var(--border)] py-1.5 sm:min-h-[3.75rem] sm:gap-4 sm:py-2">
+        <PageTitle className="min-w-0 truncate">Benchmarks</PageTitle>
+        <div className="flex shrink-0 flex-nowrap items-center gap-2">
+          <Popover modal={false}>
             <PopoverTrigger asChild>
               <Button
                 type="button"
-                variant="icon"
-                size="compact"
-                aria-label="Measurement boundary details"
-                className="size-7 min-h-0 shrink-0 rounded-full p-0 text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+                variant="outline"
+                size="sm"
+                aria-label="Runner capabilities and measurement boundaries"
+                className="size-9 shrink-0 justify-center px-0 sm:w-auto sm:px-3"
               >
-                <Icon name="info" size={14} />
+                <Icon name="info" size={15} className="shrink-0" />
+                <span className="hidden whitespace-nowrap sm:inline">Capabilities</span>
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-80 space-y-2.5 p-3.5 text-xs sm:w-96">
+            <PopoverContent align="end" className="w-[min(calc(100vw-2rem),22rem)] space-y-3 p-3.5 text-xs sm:w-96">
               <p className="font-semibold text-[var(--foreground)]">
-                Evidence &amp; Measurement Boundaries
+                Runner capabilities &amp; boundaries
               </p>
-              <ul className="space-y-1.5 leading-relaxed text-[var(--foreground-muted)]">
-                <li>
-                  <strong className="text-[var(--foreground)]">Capacity model:</strong> Pure
-                  constant-rate queuing equations (<code className="font-mono">BENCH-001</code>).
+              <ul className="divide-y divide-[var(--border)]">
+                <li className="flex items-center justify-between gap-3 py-2">
+                  <span className="text-[var(--foreground)]">Capacity model</span>
+                  <Badge size="compact" tone="success" className="shrink-0 whitespace-nowrap">
+                    Available
+                  </Badge>
                 </li>
-                <li>
-                  <strong className="text-[var(--foreground)]">Algorithm Arena:</strong> Real
-                  in-browser timings on curated{' '}
-                  <code className="font-mono">@synclab/algorithms</code> exports.
+                <li className="flex items-center justify-between gap-3 py-2">
+                  <span className="text-[var(--foreground)]">Browser Algorithm Arena</span>
+                  <Badge size="compact" tone="success" className="shrink-0 whitespace-nowrap">
+                    Available
+                  </Badge>
                 </li>
-                <li>
-                  <strong className="text-[var(--foreground)]">Remote runner:</strong> Fastify{' '}
-                  <code className="font-mono">POST /benchmarks/:id/runs</code> returns{' '}
-                  <code className="font-mono">503 BENCHMARK_RUNNER_UNAVAILABLE</code> until an
-                  isolated PG/k6 runner is provisioned.
+                <li className="flex items-center justify-between gap-3 py-2">
+                  <span className="text-[var(--foreground)]">Browser in-memory suites</span>
+                  <Badge size="compact" tone="success" className="shrink-0 whitespace-nowrap">
+                    Available
+                  </Badge>
+                </li>
+                <li className="flex items-center justify-between gap-3 py-2">
+                  <span className="text-[var(--foreground)]">Remote PG / k6 runner</span>
+                  <Badge size="compact" tone="neutral" className="shrink-0 whitespace-nowrap">
+                    Not configured
+                  </Badge>
                 </li>
               </ul>
+              <p className="text-[11px] leading-relaxed text-[var(--foreground-muted)]">
+                Remote execution (<code className="font-mono">POST /benchmarks/:id/runs</code>)
+                returns <code className="font-mono">503 BENCHMARK_RUNNER_UNAVAILABLE</code> until
+                an isolated load-test runner is provisioned.
+              </p>
             </PopoverContent>
           </Popover>
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            className="h-9 shrink-0 whitespace-nowrap px-3.5"
+            leadingIcon={<Icon name="play" size={14} />}
+            onClick={() => setActiveTab('arena')}
+          >
+            <span className="sm:hidden">Arena</span>
+            <span className="hidden sm:inline">Run benchmark</span>
+          </Button>
         </div>
-      </Card>
+      </header>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="min-w-0 space-y-4">
-        <div className="scrollbar-none -mx-1 overflow-x-auto px-1">
+        {/* Horizontally scrollable underline tabs across all viewports */}
+        <div className="relative min-w-0">
           <TabsList
-            aria-label="Benchmark Studio sections"
-            className="w-max min-w-full justify-start sm:w-auto sm:min-w-0"
+            variant="underline"
+            aria-label="Benchmark sections"
+            className="scrollbar-none w-full flex-nowrap justify-start overflow-x-auto overscroll-x-contain touch-pan-x pr-6 md:pr-0"
           >
-            <TabsTrigger value="capacity">Capacity Simulator</TabsTrigger>
-            <TabsTrigger value="suites">Benchmark Suites</TabsTrigger>
-            <TabsTrigger value="arena">Algorithm Arena</TabsTrigger>
-            <TabsTrigger value="history">
+            <TabsTrigger value="capacity" className="shrink-0 whitespace-nowrap px-3 md:px-2.5">
+              Capacity Simulator
+            </TabsTrigger>
+            <TabsTrigger value="suites" className="shrink-0 whitespace-nowrap px-3 md:px-2.5">
+              Benchmark Suites
+            </TabsTrigger>
+            <TabsTrigger value="arena" className="shrink-0 whitespace-nowrap px-3 md:px-2.5">
+              Algorithm Arena
+            </TabsTrigger>
+            <TabsTrigger value="history" className="shrink-0 whitespace-nowrap px-3 md:px-2.5">
               History
-              {arenaHistory.length > 0 ? (
+              {totalHistoryCount > 0 ? (
                 <Badge
                   tone="neutral"
                   size="sm"
                   className="ml-1.5 shrink-0 whitespace-nowrap tabular-nums"
                 >
-                  {arenaHistory.length}
+                  {totalHistoryCount}
                 </Badge>
               ) : null}
             </TabsTrigger>
-            <TabsTrigger value="regression">Regression Policy</TabsTrigger>
+            <TabsTrigger value="regression" className="shrink-0 whitespace-nowrap px-3 md:px-2.5">
+              Regression Policy
+            </TabsTrigger>
           </TabsList>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[var(--background)] to-transparent md:hidden"
+          />
         </div>
 
         {/* Tab 1: Capacity Simulator */}
@@ -736,177 +741,218 @@ export default function BenchmarksPage() {
 
         {/* Tab 5: Regression Policy */}
         <TabsContent value="regression" className="space-y-4">
-          <Card className="min-w-0 space-y-4 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--card)] p-4 sm:p-5">
-            <div className="flex flex-col gap-2 border-b border-[var(--border)] pb-3.5 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-sm font-semibold text-[var(--foreground)]">
-                  Correctness-First Regression Policy Comparator
-                </h2>
-                <p className="text-xs text-[var(--foreground-muted)]">
-                  Thresholds: max −10% throughput, +15% P95 latency, +20% peak heap. Correctness
-                  failure triggers immediate violation.
-                </p>
-              </div>
+          <Card className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--card)] p-0">
+            <div className="flex flex-row items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-3.5 sm:px-6 sm:py-4">
+              <h2 className="min-w-0 truncate text-sm font-semibold tracking-[-0.02em] text-[var(--foreground)] sm:text-base">
+                <span className="sm:hidden">Regression Policy</span>
+                <span className="hidden sm:inline">Regression Policy Comparator</span>
+              </h2>
               <Badge
                 tone={verdictTone(regression.verdict)}
-                className="w-fit shrink-0 whitespace-nowrap"
+                size="compact"
+                className="shrink-0 whitespace-nowrap"
               >
                 {regression.verdict}
               </Badge>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div className="space-y-3 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)]/25 p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[var(--foreground)]">Throughput</span>
-                  <Badge
-                    size="sm"
-                    tone={
-                      regression.tpDelta !== null &&
-                      regression.tpDelta < -DEFAULT_REGRESSION_POLICY.maxThroughputDropRatio
-                        ? 'danger'
-                        : regression.tpDelta !== null && regression.tpDelta > 0.05
-                          ? 'success'
+            <div className="space-y-4 p-4 sm:p-5">
+              <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-3">
+                <div className="space-y-3 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)]/25 p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="block truncate text-xs font-semibold text-[var(--foreground)]">
+                        Throughput
+                      </span>
+                      <span className="font-mono text-[10px] text-[var(--foreground-muted)]">
+                        ops/s · max −10%
+                      </span>
+                    </div>
+                    <Badge
+                      size="sm"
+                      tone={
+                        regression.tpDelta !== null &&
+                        regression.tpDelta < -DEFAULT_REGRESSION_POLICY.maxThroughputDropRatio
+                          ? 'danger'
+                          : regression.tpDelta !== null && regression.tpDelta > 0.05
+                            ? 'success'
+                            : 'neutral'
+                      }
+                      className="shrink-0 font-mono whitespace-nowrap tabular-nums"
+                    >
+                      {formatPctDelta(regression.tpDelta)}
+                    </Badge>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <FormField>
+                      <FieldLabel htmlFor="reg-bt">Baseline</FieldLabel>
+                      <Input
+                        id="reg-bt"
+                        type="number"
+                        min={0}
+                        value={baseThroughputText}
+                        onChange={(e) => setBaseThroughputText(e.target.value)}
+                      />
+                    </FormField>
+                    <FormField>
+                      <FieldLabel htmlFor="reg-ct">Candidate</FieldLabel>
+                      <Input
+                        id="reg-ct"
+                        type="number"
+                        min={0}
+                        value={candThroughputText}
+                        onChange={(e) => setCandThroughputText(e.target.value)}
+                      />
+                    </FormField>
+                  </div>
+                </div>
+
+                <div className="space-y-3 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)]/25 p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="block truncate text-xs font-semibold text-[var(--foreground)]">
+                        P95 latency
+                      </span>
+                      <span className="font-mono text-[10px] text-[var(--foreground-muted)]">
+                        ms · max +15%
+                      </span>
+                    </div>
+                    <Badge
+                      size="sm"
+                      tone={
+                        regression.p95Delta !== null &&
+                        regression.p95Delta > DEFAULT_REGRESSION_POLICY.maxP95IncreaseRatio
+                          ? 'danger'
+                          : regression.p95Delta !== null && regression.p95Delta < -0.05
+                            ? 'success'
+                            : 'neutral'
+                      }
+                      className="shrink-0 font-mono whitespace-nowrap tabular-nums"
+                    >
+                      {formatPctDelta(regression.p95Delta)}
+                    </Badge>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <FormField>
+                      <FieldLabel htmlFor="reg-bp">Baseline</FieldLabel>
+                      <Input
+                        id="reg-bp"
+                        type="number"
+                        min={0}
+                        value={baseP95Text}
+                        onChange={(e) => setBaseP95Text(e.target.value)}
+                      />
+                    </FormField>
+                    <FormField>
+                      <FieldLabel htmlFor="reg-cp">Candidate</FieldLabel>
+                      <Input
+                        id="reg-cp"
+                        type="number"
+                        min={0}
+                        value={candP95Text}
+                        onChange={(e) => setCandP95Text(e.target.value)}
+                      />
+                    </FormField>
+                  </div>
+                </div>
+
+                <div className="space-y-3 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)]/25 p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="block truncate text-xs font-semibold text-[var(--foreground)]">
+                        Peak heap
+                      </span>
+                      <span className="font-mono text-[10px] text-[var(--foreground-muted)]">
+                        MiB · max +20%
+                      </span>
+                    </div>
+                    <Badge
+                      size="sm"
+                      tone={
+                        regression.memDelta !== null &&
+                        regression.memDelta > DEFAULT_REGRESSION_POLICY.maxMemoryIncreaseRatio
+                          ? 'danger'
                           : 'neutral'
-                    }
-                    className="shrink-0 font-mono whitespace-nowrap"
-                  >
-                    {formatPctDelta(regression.tpDelta)}
-                  </Badge>
+                      }
+                      className="shrink-0 font-mono whitespace-nowrap tabular-nums"
+                    >
+                      {formatPctDelta(regression.memDelta)}
+                    </Badge>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <FormField>
+                      <FieldLabel htmlFor="reg-bm">Baseline</FieldLabel>
+                      <Input
+                        id="reg-bm"
+                        type="number"
+                        min={0}
+                        value={baseMemText}
+                        onChange={(e) => setBaseMemText(e.target.value)}
+                      />
+                    </FormField>
+                    <FormField>
+                      <FieldLabel htmlFor="reg-cm">Candidate</FieldLabel>
+                      <Input
+                        id="reg-cm"
+                        type="number"
+                        min={0}
+                        value={candMemText}
+                        onChange={(e) => setCandMemText(e.target.value)}
+                      />
+                    </FormField>
+                  </div>
                 </div>
-                <FormField>
-                  <FieldLabel htmlFor="reg-bt">Baseline throughput (ops/s)</FieldLabel>
-                  <Input
-                    id="reg-bt"
-                    type="number"
-                    min={0}
-                    value={baseThroughputText}
-                    onChange={(e) => setBaseThroughputText(e.target.value)}
-                  />
-                </FormField>
-                <FormField>
-                  <FieldLabel htmlFor="reg-ct">Candidate throughput (ops/s)</FieldLabel>
-                  <Input
-                    id="reg-ct"
-                    type="number"
-                    min={0}
-                    value={candThroughputText}
-                    onChange={(e) => setCandThroughputText(e.target.value)}
-                  />
-                </FormField>
               </div>
 
-              <div className="space-y-3 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)]/25 p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[var(--foreground)]">
-                    P95 latency
-                  </span>
-                  <Badge
-                    size="sm"
-                    tone={
-                      regression.p95Delta !== null &&
-                      regression.p95Delta > DEFAULT_REGRESSION_POLICY.maxP95IncreaseRatio
-                        ? 'danger'
-                        : regression.p95Delta !== null && regression.p95Delta < -0.05
-                          ? 'success'
-                          : 'neutral'
+              <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
+                <Button
+                  variant={candCorrectness ? 'secondary' : 'destructive'}
+                  size="sm"
+                  className="justify-center whitespace-nowrap sm:justify-start"
+                  onClick={() => setCandCorrectness((v) => !v)}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={
+                      candCorrectness
+                        ? 'size-2 shrink-0 rounded-full bg-[var(--success-foreground)]'
+                        : 'size-2 shrink-0 rounded-full bg-current'
                     }
-                    className="shrink-0 font-mono whitespace-nowrap"
-                  >
-                    {formatPctDelta(regression.p95Delta)}
-                  </Badge>
-                </div>
-                <FormField>
-                  <FieldLabel htmlFor="reg-bp">Baseline P95 latency (ms)</FieldLabel>
-                  <Input
-                    id="reg-bp"
-                    type="number"
-                    min={0}
-                    value={baseP95Text}
-                    onChange={(e) => setBaseP95Text(e.target.value)}
                   />
-                </FormField>
-                <FormField>
-                  <FieldLabel htmlFor="reg-cp">Candidate P95 latency (ms)</FieldLabel>
-                  <Input
-                    id="reg-cp"
-                    type="number"
-                    min={0}
-                    value={candP95Text}
-                    onChange={(e) => setCandP95Text(e.target.value)}
+                  Correctness: {candCorrectness ? 'PASS' : 'FAIL'}
+                </Button>
+                <Button
+                  variant={envCompatible ? 'secondary' : 'destructive'}
+                  size="sm"
+                  className="justify-center whitespace-nowrap sm:justify-start"
+                  onClick={() => setEnvCompatible((v) => !v)}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={
+                      envCompatible
+                        ? 'size-2 shrink-0 rounded-full bg-[var(--success-foreground)]'
+                        : 'size-2 shrink-0 rounded-full bg-current'
+                    }
                   />
-                </FormField>
+                  Environment: {envCompatible ? 'Compatible' : 'Incompatible'}
+                </Button>
               </div>
 
-              <div className="space-y-3 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)]/25 p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[var(--foreground)]">Peak heap</span>
-                  <Badge
-                    size="sm"
-                    tone={
-                      regression.memDelta !== null &&
-                      regression.memDelta > DEFAULT_REGRESSION_POLICY.maxMemoryIncreaseRatio
-                        ? 'danger'
-                        : 'neutral'
-                    }
-                    className="shrink-0 font-mono whitespace-nowrap"
-                  >
-                    {formatPctDelta(regression.memDelta)}
-                  </Badge>
-                </div>
-                <FormField>
-                  <FieldLabel htmlFor="reg-bm">Baseline peak heap (MiB)</FieldLabel>
-                  <Input
-                    id="reg-bm"
-                    type="number"
-                    min={0}
-                    value={baseMemText}
-                    onChange={(e) => setBaseMemText(e.target.value)}
-                  />
-                </FormField>
-                <FormField>
-                  <FieldLabel htmlFor="reg-cm">Candidate peak heap (MiB)</FieldLabel>
-                  <Input
-                    id="reg-cm"
-                    type="number"
-                    min={0}
-                    value={candMemText}
-                    onChange={(e) => setCandMemText(e.target.value)}
-                  />
-                </FormField>
-              </div>
+              <Alert
+                tone={
+                  regression.verdict === 'confirmed_policy_violation'
+                    ? 'danger'
+                    : regression.verdict === 'incompatible'
+                      ? 'warning'
+                      : regression.verdict === 'improved'
+                        ? 'success'
+                        : 'info'
+                }
+                title={`Verdict: ${regression.verdict}`}
+                description={regression.reason}
+              />
             </div>
-
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant={candCorrectness ? 'secondary' : 'destructive'}
-                size="compact"
-                onClick={() => setCandCorrectness((v) => !v)}
-              >
-                Correctness: {candCorrectness ? 'PASS' : 'FAIL'}
-              </Button>
-              <Button
-                variant={envCompatible ? 'secondary' : 'destructive'}
-                size="compact"
-                onClick={() => setEnvCompatible((v) => !v)}
-              >
-                Environment: {envCompatible ? 'Compatible' : 'Incompatible'}
-              </Button>
-            </div>
-
-            <Alert
-              tone={
-                regression.verdict === 'confirmed_policy_violation'
-                  ? 'danger'
-                  : regression.verdict === 'incompatible'
-                    ? 'warning'
-                    : regression.verdict === 'improved'
-                      ? 'success'
-                      : 'info'
-              }
-              title={`Verdict: ${regression.verdict}`}
-              description={regression.reason}
-            />
           </Card>
         </TabsContent>
       </Tabs>

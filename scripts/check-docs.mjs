@@ -78,3 +78,6 @@ if (errors.length > 0) {
 console.log(
   `Documentation check PASSED (${mdFiles.length} markdown files, ${totalLinks} internal links, 0 errors).`,
 );
+
+const { catalog } = await import('./design-system.mjs');
+catalog(true);

@@ -9,7 +9,7 @@ Phase 22 builds an interactive distributed systems playground under `TOP-001`–
 3. **`@synclab/sqlite-adapter`** — SQLite migration `0016-topology-layouts` + `NodeSqliteTopologyStore`.
 4. **PostgreSQL (`supabase/migrations/20261228240000_phase22_topology_layouts.sql`)** — `topology_layouts` table with composite tenant FKs & RLS (**local SQL only**).
 5. **`apps/api/src/modules/topology/routes.ts`** — Authenticated Fastify layout endpoints enforcing RBAC and 404 concealment.
-6. **`apps/web/src/features/playground/NetworkPlaygroundPage.tsx`** — `@xyflow/react` (`13.1.0`) canvas with Graphite styling, minimap, fullscreen mode (`Escape` exit), contextual node/edge inspector, live bounded traffic console, and accessible non-canvas node table (`TOP-022`).
+6. **`apps/web/src/features/playground/NetworkPlaygroundPage.tsx`** — `@xyflow/react` (`13.1.0`) canvas with Graphite styling, minimap, fullscreen mode (`Escape` exit), **`ProjectScopeSelector`** (authenticated standalone `/playground?ws=<ws>&project=<proj>` loads real project devices directly without redirecting into `ProjectStudioHost`'s workspace/project hero chrome and never falls back to local sandbox UUID `00000000-0000-4000-8000-000000000002`), ref-counted **`useProjectRealtimeScope`** invalidation, project-scoped PostgreSQL operation observations separated from global service probes, human-readable node/edge inspector (using `ResponsiveInspector` on mobile with expandable `Technical details`), project-scoped studio links, live bounded traffic console, and accessible non-canvas node table (`TOP-022`).
 
 ## Complexity Summary
 

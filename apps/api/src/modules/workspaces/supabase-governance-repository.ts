@@ -155,18 +155,30 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
       String((row.workspaces as unknown as Record<string, unknown>)['id']),
     );
     const countsByWs = new Map<string, number>();
+    const projectCountsByWs = new Map<string, number>();
     const previewsByWs = new Map<
       string,
       { userId: string; displayName: string; avatarUrl: string | null }[]
     >();
 
-    // Single batched read via security_invoker directory view (zero N+1 queries).
-    const { data: memberRows } = await client
-      .from('workspace_member_directory')
-      .select('workspace_id, user_id, display_name, avatar_url, joined_at')
-      .in('workspace_id', workspaceIds)
-      .eq('status', 'active')
-      .order('joined_at', { ascending: true });
+    // Parallel batched reads under caller RLS (zero N+1 queries).
+    const [{ data: memberRows }, { data: projectRows, error: projectsError }] = await Promise.all([
+      client
+        .from('workspace_member_directory')
+        .select('workspace_id, user_id, display_name, avatar_url, joined_at')
+        .in('workspace_id', workspaceIds)
+        .eq('status', 'active')
+        .order('joined_at', { ascending: true }),
+      client.from('projects').select('workspace_id').in('workspace_id', workspaceIds),
+    ]);
+    if (projectsError) {
+      throw new Error('Failed to load workspace project counts.', { cause: projectsError });
+    }
+
+    for (const p of projectRows ?? []) {
+      const wsId = String(p['workspace_id']);
+      projectCountsByWs.set(wsId, (projectCountsByWs.get(wsId) ?? 0) + 1);
+    }
 
     for (const m of memberRows ?? []) {
       const wsId = String(m['workspace_id']);
@@ -190,7 +202,7 @@ export class SupabaseGovernanceRepository implements GovernanceRepository {
       return {
         ...ws,
         role: row.role as WorkspaceSummary['role'],
-        projectCount: 0,
+        projectCount: projectCountsByWs.get(ws.id) ?? 0,
         memberCount: countsByWs.get(ws.id) ?? 1,
         memberPreviews: previewsByWs.get(ws.id) ?? [],
       };

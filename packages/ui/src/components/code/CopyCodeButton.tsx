@@ -8,6 +8,7 @@ export interface CopyCodeButtonProps {
   readonly copiedLabel?: string;
   readonly ariaLabel?: string;
   readonly compact?: boolean;
+  readonly iconOnly?: boolean;
   readonly className?: string;
 }
 
@@ -21,21 +22,26 @@ export function CopyCodeButton({
   copiedLabel = 'Copied',
   ariaLabel,
   compact = false,
+  iconOnly = false,
   className,
 }: CopyCodeButtonProps) {
   const { status, copy } = useCopyToClipboard();
   const display = status === 'copied' ? copiedLabel : status === 'error' ? 'Failed' : label;
+  const accessibleName = ariaLabel ?? (status === 'copied' ? copiedLabel : `${label} to clipboard`);
 
   return (
     <button
       type="button"
       onClick={() => void copy(value)}
-      aria-label={ariaLabel ?? (status === 'copied' ? copiedLabel : `${label} to clipboard`)}
+      aria-label={accessibleName}
+      title={display}
       className={cn(
-        'inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--radius-button)] border border-transparent text-[0.6875rem] font-medium whitespace-nowrap transition-colors',
+        'inline-flex shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-button)] border border-transparent font-medium whitespace-nowrap transition-colors',
         'text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]',
         'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]',
-        compact ? 'h-7 px-2.5' : 'h-7 min-w-[4rem] px-3',
+        iconOnly
+          ? 'size-7 p-0'
+          : cn('gap-1.5 text-[0.6875rem]', compact ? 'h-7 px-2.5' : 'h-7 min-w-[4rem] px-3'),
         status === 'copied' && 'text-[var(--success-foreground)]',
         status === 'error' && 'text-[var(--danger-foreground)]',
         className,
@@ -43,9 +49,9 @@ export function CopyCodeButton({
     >
       <Icon
         name={status === 'copied' ? 'check' : status === 'error' ? 'warning' : 'copy'}
-        size={13}
+        size={iconOnly ? 14 : 13}
       />
-      <span>{display}</span>
+      {!iconOnly ? <span>{display}</span> : null}
     </button>
   );
 }

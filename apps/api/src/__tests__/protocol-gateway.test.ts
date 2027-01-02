@@ -76,9 +76,18 @@ describe('@synclab/api Phase 08 protocol validation gateway', () => {
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body.protocolVersion).toBe(PROTOCOL_VERSION);
-    expect(body.implementedCapabilities).toEqual(['protocol-validation', 'operation-fingerprints']);
-    expect(body.implementedCapabilities).not.toContain('push-batch');
-    expect(body.implementedCapabilities).not.toContain('crdt-operations');
+    expect(body.implementedCapabilities).toEqual([
+      'protocol-validation',
+      'operation-fingerprints',
+      'push-batch',
+      'incremental-pull',
+      'checkpoint-acknowledgement',
+      'tombstones',
+      'conflict-reporting',
+      'manual-conflict-resolution',
+      'crdt-operations',
+      'compression',
+    ]);
   });
 
   it('negotiates handshake, rejects unsupported versions, and conceals non-member workspaces', async () => {

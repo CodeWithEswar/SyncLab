@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { RouterProvider } from 'react-router';
@@ -35,38 +35,46 @@ function renderQueues() {
   );
 }
 
-describe('Queue Lifecycle Simulator & Inspector', () => {
-  it('runs manual operations via Actions menu, clock submenu, recovery, inspection, and passes axe', async () => {
+describe('Queues (Queue Management Studio)', () => {
+  it('runs manual operations via Controls sheet Actions menu, clock submenu, recovery, Sheet inspection, and passes axe', async () => {
     const user = userEvent.setup();
     const { container } = renderQueues();
 
     expect(
-      await screen.findByRole('heading', { name: 'Queue Management Studio' }, { timeout: 8000 }),
+      await screen.findByRole('heading', { name: 'Queues' }, { timeout: 8000 }),
     ).toBeInTheDocument();
 
-    // Compact Popover info trigger replaces oversized banner
-    await user.click(screen.getByRole('button', { name: 'Simulation isolation info' }));
-    expect(await screen.findByText('Simulation mode')).toBeInTheDocument();
+    // Compact mode Popover beside TabsList explains sandbox isolation
+    await user.click(screen.getByRole('button', { name: 'Sandbox mode information' }));
+    expect(await screen.findByText('Sandbox mode')).toBeInTheDocument();
     await user.keyboard('{Escape}');
+
+    // Open Sandbox controls Sheet
+    await user.click(screen.getByRole('button', { name: 'Controls' }));
+    expect(await screen.findByRole('heading', { name: 'Sandbox controls' })).toBeInTheDocument();
 
     const openActions = async () => {
       await user.click(screen.getByRole('button', { name: 'Manual queue actions' }));
     };
 
-    // Add root operation & dependent update via Actions dropdown
+    // Add root operation & dependent update via Actions dropdown inside Sheet
     await openActions();
     await user.click(await screen.findByRole('menuitem', { name: 'Add operation' }));
-    await waitFor(() => expect(screen.getByText('Outbox: 1')).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Outbox (1)', hidden: true })).toBeInTheDocument(),
+    );
 
     await openActions();
     await user.click(await screen.findByRole('menuitem', { name: 'Add dependent operation' }));
-    await waitFor(() => expect(screen.getByText('Outbox: 2')).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Outbox (2)', hidden: true })).toBeInTheDocument(),
+    );
 
     // Claim batch via Actions dropdown
     await openActions();
     await user.click(await screen.findByRole('menuitem', { name: /Process next batch/i }));
     await waitFor(() =>
-      expect(screen.getByRole('tab', { name: 'Leases (1)' })).toBeInTheDocument(),
+      expect(screen.getByRole('tab', { name: 'Leases (1)', hidden: true })).toBeInTheDocument(),
     );
 
     // Advance clock via submenu (+15 seconds) using keyboard navigation, then recover expired claims
@@ -90,17 +98,25 @@ describe('Queue Lifecycle Simulator & Inspector', () => {
       name: /Recover expired claims \(1\)/i,
     });
     await user.click(recoverItem);
-    await waitFor(() => expect(screen.getByText('Outbox: 2')).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Outbox (2)', hidden: true })).toBeInTheDocument(),
+    );
 
-    // Inspect operation envelope & timeline
+    // Close Controls Sheet and inspect operation envelope & timeline in Sheet
+    await user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Sandbox controls' })).not.toBeInTheDocument(),
+    );
+
     await user.click(screen.getByRole('tab', { name: 'Outbox (2)' }));
     const inspectBtns = await screen.findAllByRole('button', { name: 'Inspect' });
     const firstInspect = inspectBtns[0];
     if (!firstInspect) throw new Error('Expected Inspect button');
     await user.click(firstInspect);
-    await waitFor(() => expect(screen.getByText('Immutable Outbox Envelope')).toBeInTheDocument());
-    await user.click(screen.getByRole('tab', { name: /Timeline/i }));
-    expect(await screen.findByText(/pending → claimed/i)).toBeInTheDocument();
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByText('Immutable Outbox Envelope')).toBeInTheDocument();
+    await user.click(within(sheet).getByRole('tab', { name: /Timeline/i }));
+    expect(await within(sheet).findByText(/pending → claimed/i)).toBeInTheDocument();
     await user.keyboard('{Escape}');
 
     const results = await axe.run(container, {
@@ -110,26 +126,31 @@ describe('Queue Lifecycle Simulator & Inspector', () => {
     vi.unstubAllGlobals();
   }, 35_000);
 
-  it('steps through a guided scenario and handles inbox quarantine', async () => {
+  it('steps through a guided scenario from Controls sheet and handles inbox quarantine', async () => {
     const user = userEvent.setup();
     renderQueues();
 
-    await screen.findByRole('heading', { name: 'Queue Management Studio' }, { timeout: 5000 });
+    await screen.findByRole('heading', { name: 'Queues' }, { timeout: 5000 });
 
-    // Execute real engine step via guided scenario Step icon button
+    // Open Sandbox controls Sheet and execute real engine step
+    await user.click(screen.getByRole('button', { name: 'Controls' }));
+    await screen.findByRole('heading', { name: 'Sandbox controls' });
     await user.click(screen.getByRole('button', { name: 'Step forward' }));
-    await waitFor(() => expect(screen.getByText('Outbox: 1')).toBeInTheDocument());
-    expect(screen.getByText('Step 1 of 4')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('Step 1 of 4')).toBeInTheDocument());
     expect(screen.getByText('Paused')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Outbox (1)' })).toBeInTheDocument(),
+    );
 
     // Verify inbox deduplication & incompatible duplicate quarantine
     await user.click(screen.getByRole('tab', { name: /Inbox/i }));
     await user.click(screen.getByRole('button', { name: 'Ingest seq #1' }));
-    await waitFor(() => expect(screen.getByText('received')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText('received').length).toBeGreaterThan(0));
 
     await user.click(screen.getByRole('button', { name: 'Send conflicting seq #1' }));
-    await waitFor(() => expect(screen.getByText('quarantined')).toBeInTheDocument());
-    expect(screen.getByText('INBOX_INCOMPATIBLE_DUPLICATE')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText('quarantined').length).toBeGreaterThan(0));
+    expect(screen.getAllByText('INBOX_INCOMPATIBLE_DUPLICATE').length).toBeGreaterThan(0);
     vi.unstubAllGlobals();
   });
 });

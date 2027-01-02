@@ -14,7 +14,7 @@ const TEST_CONFIG = loadWebConfig({
   VITE_API_BASE_URL: 'http://localhost:4000',
 });
 
-describe('Recovery & Reliability Studio (Phases 14–15)', () => {
+describe('Recovery & Reliability Studio', () => {
   it('runs crash recovery lab, verifies journal & worker tabs, exercises backoff & circuit breaker, and passes axe-core', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
     const user = userEvent.setup();
@@ -38,12 +38,13 @@ describe('Recovery & Reliability Studio (Phases 14–15)', () => {
     );
 
     expect(
-      await screen.findByRole(
-        'heading',
-        { name: 'Recovery & Reliability Studio' },
-        { timeout: 8000 },
-      ),
+      await screen.findByRole('heading', { name: 'Recovery & Reliability' }, { timeout: 8000 }),
     ).toBeInTheDocument();
+
+    // Check compact Lab boundary info Popover (replaces permanent blue banner)
+    await user.click(screen.getByRole('button', { name: 'Recovery runtime boundary information' }));
+    expect(await screen.findByText('RET-027 · REC-029')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
 
     // Advance Crash Laboratory to "Server committed", inject crash, restart & recover.
     const nextBtn = screen.getByRole('button', { name: 'Next execution step' });
@@ -51,29 +52,31 @@ describe('Recovery & Reliability Studio (Phases 14–15)', () => {
     await user.click(nextBtn); // submitted
     await user.click(nextBtn); // server_committed
     await user.click(screen.getByRole('button', { name: 'Inject crash' }));
-    await waitFor(() => expect(screen.getByText('Worker: recovery_required')).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getAllByText('Worker: recovery_required').length).toBeGreaterThanOrEqual(1),
+    );
 
     await user.click(screen.getByRole('button', { name: 'Restart and recover' }));
     await waitFor(() => expect(screen.getByText('operational')).toBeInTheDocument());
-    expect(screen.getByText('Worker: ready')).toBeInTheDocument();
+    expect(screen.getAllByText('Worker: ready').length).toBeGreaterThanOrEqual(1);
 
     // Journal tab shows real emitted entries.
-    await user.click(screen.getByRole('tab', { name: 'Execution Journal' }));
-    expect(await screen.findByText('recovery_completed')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Journal \(/ }));
+    expect((await screen.findAllByText('recovery_completed')).length).toBeGreaterThanOrEqual(1);
 
-    // Worker & Integrity tab displays explicit statuses without fake health score.
-    await user.click(screen.getByRole('tab', { name: 'Worker & Integrity' }));
-    expect(await screen.findByText('PRAGMA quick_check')).toBeInTheDocument();
-    expect(screen.getByText('unsupported')).toBeInTheDocument();
+    // Workers tab displays explicit statuses without fake health score.
+    await user.click(screen.getByRole('tab', { name: 'Workers' }));
+    expect((await screen.findAllByText('PRAGMA quick_check')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('unsupported').length).toBeGreaterThanOrEqual(1);
 
-    // Backoff Laboratory tab (Phase 14 preserved).
-    await user.click(screen.getByRole('tab', { name: 'Backoff Laboratory' }));
+    // Backoff tab.
+    await user.click(screen.getByRole('tab', { name: 'Backoff' }));
     expect(screen.getByText(/Seed: #42/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Resample' }));
     await waitFor(() => expect(screen.getByText(/Seed: #43/i)).toBeInTheDocument());
 
-    // Circuit Breakers tab (Phase 14 preserved).
-    await user.click(screen.getByRole('tab', { name: 'Circuit Breakers' }));
+    // Circuits tab.
+    await user.click(screen.getByRole('tab', { name: 'Circuits' }));
     const failBtn = screen.getByRole('button', { name: 'Inject failure' });
     for (let i = 0; i < 5; i += 1) {
       await user.click(failBtn);

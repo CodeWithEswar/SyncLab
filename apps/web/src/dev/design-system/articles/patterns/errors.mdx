@@ -1,0 +1,15 @@
+# Error recovery
+
+Explain the impact and offer a safe way forward.
+
+## Composition
+
+Use an inline field error for a rejected input, a panel fallback when a read fails and a recovery state for unsafe local storage. Keep pending local data intact.
+
+## Verification
+
+Copy only sanitized diagnostics. Do not automatically resubmit writes after a timeout.
+
+## Working examples
+
+<Links ids="error-state error-details recovery-state" />

@@ -354,6 +354,7 @@ export function useNotificationMutations(config: WebConfig) {
               membership: 0,
               invitation: 0,
               permissions: 0,
+              operations: 0,
             },
             byWorkspace: [],
           });

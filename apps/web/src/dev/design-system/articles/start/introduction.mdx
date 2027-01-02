@@ -1,0 +1,40 @@
+# Design System
+
+Build SyncLab interfaces with shared components, semantic tokens and interaction patterns.
+
+## Foundations
+
+<Links ids="colors typography spacing icons" />
+
+## Components
+
+Start with an action, a field or a data view. Change a property in Preview and open Code to see the typed example.
+
+<Links ids="button input dialog data-table" />
+
+### Explore by task
+
+- **Actions and navigation** — [Icon Button](/dev/design-system/icon-button), [Tabs](/dev/design-system/tabs) and [Sidebar](/dev/design-system/sidebar).
+- **Forms and overlays** — [Form](/dev/design-system/form), [Select](/dev/design-system/select) and [Sheet](/dev/design-system/sheet).
+- **Feedback and data** — [Status Indicator](/dev/design-system/status-indicator), [Badge](/dev/design-system/badge) and [Bar Chart](/dev/design-system/bar-chart).
+- **Distributed systems** — [Operations](/dev/design-system/operation-card), [Conflict comparison](/dev/design-system/visual-merge-panel) and [Topology](/dev/design-system/canvas).
+
+[Browse the full inventory](/dev/design-system/inventory)
+
+## Design principles
+
+Make the next action clear. Keep pending edits visible through a disconnection. Pair every status color with a label and explain what the system has confirmed.
+
+## Package usage
+
+```tsx
+import { Button } from '@synclab/ui';
+
+export function SaveDraft() {
+  return <Button type="submit">Save draft</Button>;
+}
+```
+
+## Contributing
+
+[Set up the workspace](/dev/design-system/installation), read the [accessibility guidance](/dev/design-system/accessibility) and [add a tested example](/dev/design-system/contributing).

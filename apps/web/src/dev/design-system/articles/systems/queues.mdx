@@ -1,0 +1,24 @@
+# Queue inspection
+
+Separate local outbox attempts, incoming records and server operations. The diagnostic view explains the current observation. Simulator controls and saved sessions belong to the sandbox.
+
+export const members =
+  'ProjectQueueOperationsPanel ProjectQueueInboxPanel ProjectQueueDiagnosticsPanel SimulatorControlPanel SavedSessionsDialog SaveSimulationDialog SimulationInfoDialog';
+
+## Interaction and accessibility
+
+Keep last observed checkpoint and receipt details scoped to the device. Distinguish missing observations from empty queues. Never infer delivery from a retry counter.
+
+## Related examples
+
+<Links ids="project-queue-capacity-card project-queue-metric-grid execution-terminal-panel" />
+
+## Feature contracts
+
+These components belong to the web application. Inspect their interfaces here without mounting a live feature runtime.
+
+<PropsTable />
+
+## Usage locations
+
+<Usage />

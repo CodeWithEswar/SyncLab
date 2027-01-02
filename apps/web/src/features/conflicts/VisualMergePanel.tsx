@@ -420,7 +420,7 @@ export function VisualMergePanel() {
                     className="whitespace-nowrap"
                     onClick={handleSubmitPhase18}
                   >
-                    Run Phase 18 preview
+                    Run merge preview
                   </Button>
                 ) : undefined
               }
@@ -433,7 +433,7 @@ export function VisualMergePanel() {
                     ? 'info'
                     : 'danger'
                 }
-                title={`Phase 18 engine decision: ${phase18Preview.decision.kind}`}
+                title={`Engine decision: ${phase18Preview.decision.kind}`}
                 description={`${phase18Preview.validationFindings.filter((f) => f.status === 'passed').length}/${phase18Preview.validationFindings.length} validation checks passed locally. Live PostgreSQL commit to public.conflict_resolutions requires wiring POST /v1/projects/:projectId/conflicts/:conflictId/resolve.`}
               />
             ) : null}

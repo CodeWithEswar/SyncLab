@@ -9,10 +9,12 @@ import {
   CodeTabs,
   CodeWorkspace,
   DiffBlock,
+  InlineCode,
   JsonViewer,
   PackageManagerTabs,
   REDACTED_MARKER,
   TerminalBlock,
+  classifyInlineCode,
   clearHighlightCache,
   computeLineDiff,
   redactSensitiveValue,
@@ -37,6 +39,43 @@ describe('@synclab/ui Phase 40-R4 Code Presentation System', () => {
     expect(resolveLanguage('yml').id).toBe('yaml');
     expect(resolveLanguage('sh').id).toBe('shell');
     expect(resolveLanguage('nonexistent-lang').id).toBe('plaintext');
+  });
+
+  it('conservatively classifies semantic inline code and respects explicit kind overrides', () => {
+    expect(classifyInlineCode('@synclab/sdk')).toBe('package');
+    expect(classifyInlineCode('@synclab/sdk@0.1.0-alpha.1')).toBe('package');
+    expect(classifyInlineCode('@synclab/react')).toBe('package');
+    expect(classifyInlineCode('client.initialize()')).toBe('method');
+    expect(classifyInlineCode('SyncClient')).toBe('type');
+    expect(classifyInlineCode('OUTCOME_UNKNOWN')).toBe('warning');
+    expect(classifyInlineCode('outcome_unknown')).toBe('warning');
+    expect(classifyInlineCode('REVISION_CONFLICT')).toBe('error');
+    expect(classifyInlineCode('STORAGE_CAPABILITY_MISSING')).toBe('error');
+    expect(classifyInlineCode('SYNCLAB_ACCESS_TOKEN')).toBe('env');
+    expect(classifyInlineCode('src/client.ts')).toBe('path');
+    expect(classifyInlineCode('packages/sdk/src/index.ts')).toBe('path');
+    expect(classifyInlineCode('pnpm install --frozen-lockfile')).toBe('command');
+    // Conservative fallbacks — never color ordinary acronyms or words.
+    expect(classifyInlineCode('JSON')).toBe('default');
+    expect(classifyInlineCode('HTTP')).toBe('default');
+    expect(classifyInlineCode('UUID')).toBe('default');
+    expect(classifyInlineCode('manual')).toBe('default');
+
+    render(
+      <ThemeProvider defaultMode="dark">
+        <p>
+          <InlineCode>@synclab/sdk</InlineCode>
+          <InlineCode>client.initialize()</InlineCode>
+          <InlineCode kind="constant">DEFAULT_RETRY_POLICY</InlineCode>
+        </p>
+      </ThemeProvider>,
+    );
+    expect(screen.getByText('@synclab/sdk')).toHaveAttribute('data-inline-kind', 'package');
+    expect(screen.getByText('client.initialize()')).toHaveAttribute('data-inline-kind', 'method');
+    expect(screen.getByText('DEFAULT_RETRY_POLICY')).toHaveAttribute(
+      'data-inline-kind',
+      'constant',
+    );
   });
 
   it('tokenizes TypeScript with Shiki JS regex engine, caches hits, and falls back safely on oversized code', async () => {
@@ -104,6 +143,66 @@ describe('@synclab/ui Phase 40-R4 Code Presentation System', () => {
     expect(container.querySelector('img')).toBeNull();
   });
 
+  it('supports macOS terminal variant with prompt excluded from copy and line-number toggle', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+
+    render(
+      <ThemeProvider defaultMode="dark">
+        <div>
+          <CodeBlock
+            variant="terminal"
+            language="bash"
+            code="pnpm add @synclab/sdk"
+            showLineNumbers
+          />
+          <CodeBlock
+            code={'const a = 1;\nconst b = 2;'}
+            language="typescript"
+            filename="client.ts"
+            showLineNumbers
+            allowLineNumbersToggle
+            status={{
+              title: 'Example snippet',
+              description: 'Verify options against @synclab/sdk exports.',
+              tone: 'info',
+            }}
+          />
+        </div>
+      </ThemeProvider>,
+    );
+
+    // Terminal variant never renders line numbers and excludes `$` from clipboard.
+    expect(document.querySelector('[data-code-variant="terminal"] .synclab-code-line-num')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Copy command' }));
+    expect(writeText).toHaveBeenCalledWith('pnpm add @synclab/sdk');
+
+    // Status popover opens on click and closes on Escape.
+    await user.click(screen.getByRole('button', { name: 'Example snippet — details' }));
+    expect(await screen.findByText('Verify options against @synclab/sdk exports.')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    // Line numbers toggle hides/shows gutter & persists locally.
+    const hideLines = screen.getByRole('button', { name: 'Hide line numbers' });
+    expect(document.querySelectorAll('.synclab-code-line-num').length).toBe(2);
+    await user.click(hideLines);
+    expect(document.querySelectorAll('.synclab-code-line-num').length).toBe(0);
+    expect(window.localStorage.getItem('synclab.code.lineNumbers')).toBe('false');
+    await user.click(screen.getByRole('button', { name: 'Show line numbers' }));
+    expect(document.querySelectorAll('.synclab-code-line-num').length).toBe(2);
+    expect(window.localStorage.getItem('synclab.code.lineNumbers')).toBe('true');
+
+    // Mobile overflow menu contains Copy code, Word wrap, and Line numbers.
+    const actionButtons = screen.getAllByRole('button', { name: 'Code block actions' });
+    const snippetMenu = actionButtons[1];
+    expect(snippetMenu).toBeDefined();
+    if (snippetMenu) await user.click(snippetMenu);
+    expect(await screen.findByRole('menuitem', { name: 'Copy code' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Word wrap/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Line numbers/i })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+  });
+
   it('supports copy original source, wrap toggle, collapse/expand, and expanded dialog', async () => {
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
@@ -151,7 +250,11 @@ describe('@synclab/ui Phase 40-R4 Code Presentation System', () => {
         illustrative
       />,
     );
-    expect(screen.getByText('synclab doctor')).toBeInTheDocument();
+    expect(
+      screen.getByText((_, el) => el?.tagName === 'CODE' && el.textContent === 'synclab doctor'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('synclab')).toHaveStyle({ color: 'var(--code-function)' });
+    expect(screen.getByText('doctor')).toHaveStyle({ color: 'var(--code-keyword)' });
     expect(screen.getByText('exit 0')).toBeInTheDocument();
     expect(screen.getByText('Illustrative')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy command' })).toBeInTheDocument();

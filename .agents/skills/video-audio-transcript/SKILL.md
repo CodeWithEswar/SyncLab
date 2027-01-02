@@ -111,6 +111,7 @@ Optional flags: `--burn-captions`, `--preview`, `--force`, `--provider <auto|kok
 ## Reference Files
 
 - [Pronunciation Dictionary](./references/pronunciation.json)
+- [Video Motion Effects Skill](../video-motion-effects/SKILL.md)
 - [SyncLab Pipeline Script](../../../scripts/media/produce-case-studies.mjs)
 - [Case Studies Catalog Generator](../../../scripts/generate-case-studies-catalog.mjs)
 - [Case Studies Media Documentation](../../../docs/reports/case-studies-studio-detail-page.md)

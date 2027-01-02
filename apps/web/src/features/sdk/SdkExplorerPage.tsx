@@ -1,467 +1,234 @@
-import { useRef, useState } from 'react';
-import {
-  SDK_ERROR_CODES,
-  SDK_ERROR_METADATA,
-  SDK_METHOD_REGISTRY,
-  SDK_RUNTIME_COMPATIBILITY_MATRIX,
-  SDK_VERSION,
-  createSyncClient,
-  defineCollection,
-  type SdkLifecycleState,
-  type SyncClient,
-} from '@synclab/sdk';
-import {
-  NON_DURABLE_CAPABILITIES,
-  createInMemoryStorageAdapter,
-  createMockTransportAdapter,
-} from '@synclab/sdk/testing';
-import {
-  Alert,
-  Badge,
-  Button,
-  CodeBlock,
-  PanelBody,
-  PanelHeader,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '@synclab/ui';
-import { z } from 'zod';
-import { ContentPanel, PageHeader, PageLayout } from '../../layouts/page-layout/PageLayout';
+import { lazy, Suspense } from 'react';
+import { Link, useParams } from 'react-router';
+import { SDK_PACKAGE } from '@synclab/sdk';
+import { Button, CopyableValue, Icon, InlineCode, SystemLoadingState } from '@synclab/ui';
+import { DocsContent } from '../docs/mdx/DocsContent';
+import { DocsLayout } from '../docs/DocsLayout';
+import { DocsPagination } from '../docs/DocsPagination';
+import { useLab } from './Playground';
+import { Reference } from './Reference';
+import { TraditionalVsOfflineComparison } from './SdkConceptWidgets';
+import { groups, pages, search } from './registry';
+import heroIllustrationUrl from './assets/sdk-hero-illustration.webp';
+import './sdk.css';
 
-const sandboxTaskSchema = z.object({
-  id: z.string().min(1),
-  title: z.string().min(1),
-  completed: z.boolean(),
-});
+const Architecture = lazy(() => import('./Architecture'));
 
-const sandboxTasks = defineCollection({
-  name: 'tasks',
-  schema: sandboxTaskSchema,
-  schemaVersion: 1,
-  conflictPolicy: 'three-way-merge',
-});
-
-const QUICK_START_SNIPPET = `import { z } from 'zod';
-import { createSyncClient, defineCollection } from '@synclab/sdk';
-
-const tasks = defineCollection({
-  name: 'tasks',
-  schema: z.object({ id: z.string(), title: z.string(), completed: z.boolean() }),
-  schemaVersion: 1,
-  conflictPolicy: 'three-way-merge',
-});
-
-const client = createSyncClient({
-  workspaceId: 'my-workspace',
-  projectId: 'my-project',
-  replicaId: 'replica-01',
-  storage,
-  transport,
-  collections: [tasks],
-});
-
-await client.initialize();
-await client.start();
-const result = await client.collection('tasks').create({
-  id: crypto.randomUUID(),
-  title: 'Learn Python DSA',
-  completed: false,
-});
-await client.sync();
-await client.dispose();`;
-
-type SandboxClient = SyncClient<readonly [typeof sandboxTasks]>;
-
-export default function SdkExplorerPage() {
-  const clientRef = useRef<SandboxClient | null>(null);
-  const onlineRef = useRef(true);
-  const counterRef = useRef(0);
-
-  const [lifecycle, setLifecycle] = useState<SdkLifecycleState>('created');
-  const [online, setOnline] = useState(true);
-  const [localCount, setLocalCount] = useState(0);
-  const [pendingCount, setPendingCount] = useState(0);
-  const [syncedCount, setSyncedCount] = useState(0);
-  const [statusMessage, setStatusMessage] = useState('Client created (awaiting initialize).');
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  const ensureClient = (): SandboxClient => {
-    if (clientRef.current) return clientRef.current;
-    const baseTransport = createMockTransportAdapter();
-    const client = createSyncClient({
-      workspaceId: 'ws-sdk-sandbox',
-      projectId: 'proj-sdk-sandbox',
-      replicaId: 'replica-browser-sandbox',
-      storage: createInMemoryStorageAdapter(),
-      transport: {
-        adapterId: baseTransport.adapterId,
-        protocolVersion: baseTransport.protocolVersion,
-        push: async (ops, ctx) => {
-          if (!onlineRef.current) throw new Error('Simulated offline mode.');
-          return baseTransport.push(ops, ctx);
-        },
-        pull: async (cursor, ctx) => {
-          if (!onlineRef.current) throw new Error('Simulated offline mode.');
-          return baseTransport.pull(cursor, ctx);
-        },
-      },
-      collections: [sandboxTasks],
-    });
-    clientRef.current = client;
-    return client;
-  };
-
-  const refreshCounts = async (client: SandboxClient) => {
-    const status = await client.getStatus();
-    setLifecycle(status.lifecycle);
-    setPendingCount(status.pendingCount);
-    if (status.lifecycle !== 'disposed' && status.lifecycle !== 'created') {
-      const list = await client.collection('tasks').list();
-      setLocalCount(list.length);
-      const ops = await client.getPendingOperations();
-      setSyncedCount(ops.filter((o) => o.status === 'acknowledged').length);
-    }
-  };
-
-  const runAction = async (label: string, fn: (client: SandboxClient) => Promise<void>) => {
-    setErrorMessage(null);
-    try {
-      const client = ensureClient();
-      await fn(client);
-      await refreshCounts(client);
-      setStatusMessage(label);
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Action failed.');
-    }
-  };
-
-  const handleToggleOnline = () => {
-    setOnline((prev) => {
-      onlineRef.current = !prev;
-      setStatusMessage(!prev ? 'Transport switched online.' : 'Transport switched offline.');
-      return !prev;
-    });
-  };
-
-  const handleReset = async () => {
-    if (clientRef.current) {
-      try {
-        await clientRef.current.dispose();
-      } catch {
-        // Ignore cleanup errors on reset
-      }
-      clientRef.current = null;
-    }
-    counterRef.current = 0;
-    onlineRef.current = true;
-    setOnline(true);
-    setLifecycle('created');
-    setLocalCount(0);
-    setPendingCount(0);
-    setSyncedCount(0);
-    setErrorMessage(null);
-    setStatusMessage('Client created (awaiting initialize).');
-  };
-
-  const runtimeTone = (status: string): 'success' | 'warning' | 'neutral' => {
-    if (status === 'verified_local') return 'success';
-    if (status === 'planned') return 'warning';
-    return 'neutral';
-  };
-
+function PackageArt() {
   return (
-    <PageLayout>
-      <PageHeader
-        title="SDK Explorer"
-        description="Offline by design. Consistent by engineering. Inspect @synclab/sdk contracts, adapter capabilities, runtime compatibility, and structured error codes."
-        status={
-          <div className="flex flex-wrap gap-2">
-            <Badge tone="neutral">@synclab/sdk {SDK_VERSION}</Badge>
-            <Badge tone="warning">Unpublished (private)</Badge>
+    <img
+      src={heroIllustrationUrl}
+      alt=""
+      aria-hidden="true"
+      width={640}
+      height={640}
+      loading="eager"
+      decoding="async"
+      className="sdk-art aspect-square h-auto shrink-0 select-none object-contain"
+    />
+  );
+}
+
+export default function SdkExplorerPage({ embedded = false }: { embedded?: boolean }) {
+  const { section } = useParams();
+  const session = useLab();
+  const article = pages.find((p) => p.id === (section ?? 'overview'));
+  if (!article) return <Link to="/sdk">Return to SDK Explorer</Link>;
+  const index = pages.indexOf(article);
+  const overview = article.id === 'overview';
+
+  const body = (
+    <article className="sdk-page" data-page={article.id}>
+      <header className={overview ? 'sdk-hero sdk-hero-overview' : 'sdk-hero'}>
+        {overview && (
+          <div className="sdk-hero-dots-wrap" aria-hidden="true">
+            <div className="sdk-hero-dots-base" />
+            <div className="sdk-hero-dots-aura">
+              <div className="sdk-hero-aura-orb" />
+              <div className="sdk-hero-aura-orb-secondary" />
+            </div>
+            <div className="sdk-hero-glow" />
           </div>
-        }
-      />
+        )}
+        <div className="relative z-[1] w-full min-w-0 flex-1 space-y-3">
+          <div className="sdk-meta">
+            <Icon name="package" size={18} />
+            <CopyableValue label="Copy package name" value={SDK_PACKAGE.name} />
+            <span className="whitespace-nowrap">v{SDK_PACKAGE.version}</span>
+            <span className="whitespace-nowrap text-[var(--foreground-muted)]">
+              {SDK_PACKAGE.private ? '· Private prerelease' : '· Registry'}
+            </span>
+          </div>
+          <h1 className={overview ? 'text-balance sm:max-w-[18ch]' : undefined}>
+            {overview ? 'Build applications that work beyond the network.' : article.title}
+          </h1>
+          <p className="max-w-[58ch]">
+            {overview
+              ? 'SyncLab is a TypeScript-first SDK for offline-first data storage, reliable synchronization, and explicit recovery behavior.'
+              : article.description}
+          </p>
+          {overview && (
+            <div className="sdk-links">
+              <Button
+                asChild
+                className="shrink-0 gap-1.5 whitespace-nowrap px-3.5 text-xs sm:px-5 sm:text-sm"
+              >
+                <Link to="/sdk/installation">
+                  Get started <Icon name="arrowRight" size={15} />
+                </Link>
+              </Button>
+              <Button
+                asChild
+                variant="ghost"
+                className="shrink-0 gap-1.5 whitespace-nowrap px-2.5 text-xs sm:px-4 sm:text-sm"
+              >
+                <Link to="/sdk/api">
+                  <Icon name="book" size={14} />
+                  API reference
+                </Link>
+              </Button>
+            </div>
+          )}
+        </div>
+        {overview && <PackageArt />}
+      </header>
 
-      <Alert
-        tone="info"
-        title="Honest package & sandbox boundary"
-        description="@synclab/sdk is a prerelease workspace package (not yet published to npm). The Lifecycle Sandbox below executes the real @synclab/sdk engine against an explicitly NON-DURABLE in-memory adapter — it does not write to SQLite or Supabase."
-      />
+      {overview ? (
+        <div className="sdk-content">
+          <DocsContent>
+            <h2 id="what-is-synclab">What is SyncLab?</h2>
+            <p>
+              SyncLab provides the infrastructure needed to manage local application data and
+              synchronize changes across distributed environments. Instead of requiring every user
+              action to wait for a remote server, an offline-first application performs supported
+              operations against local storage.
+            </p>
+            <p>
+              SyncLab coordinates these local changes, tracks pending operations, and manages their
+              synchronization through a configured transport — letting you focus on application
+              behavior rather than building sync primitives from scratch.
+            </p>
 
-      <Tabs defaultValue="sandbox" className="space-y-4">
-        <TabsList aria-label="SDK Explorer sections">
-          <TabsTrigger value="sandbox">Lifecycle Sandbox</TabsTrigger>
-          <TabsTrigger value="api">API Explorer</TabsTrigger>
-          <TabsTrigger value="adapters">Adapters &amp; Runtime</TabsTrigger>
-          <TabsTrigger value="errors">Error Reference</TabsTrigger>
-        </TabsList>
+            <h2 id="why-offline-first">Why offline-first?</h2>
+            <p>
+              Server-dependent applications typically require an active connection to complete a
+              write. When the network drops, users may be unable to save a record, submit an update,
+              or continue working.
+            </p>
+            <p>
+              With an offline-first architecture, supported changes commit locally and synchronize
+              later. Using a durable storage adapter, pending operations survive application
+              restarts, while the authoritative server remains responsible for validation and
+              application constraints.
+            </p>
+          </DocsContent>
 
-        <TabsContent value="sandbox" className="space-y-4">
-          <ContentPanel>
-            <PanelHeader>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-[var(--foreground)]">
-                    SyncLab SDK Sandbox (Non-Durable In-Memory)
-                  </h2>
-                  <p className="text-xs text-[var(--foreground-muted)]">
-                    Try initializing the client, going offline, creating records, reconnecting, and
-                    synchronizing.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge tone={online ? 'success' : 'warning'}>
-                    {online ? 'Online' : 'Offline'}
-                  </Badge>
-                  <Badge tone={lifecycle === 'disposed' ? 'danger' : 'info'}>{lifecycle}</Badge>
-                </div>
-              </div>
-            </PanelHeader>
-            <PanelBody className="space-y-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="rounded-md border border-[var(--border)] bg-[var(--surface)] p-4">
-                  <div className="text-xs text-[var(--foreground-muted)]">Local records</div>
-                  <div className="mt-1 font-mono text-2xl font-semibold text-[var(--foreground)]">
-                    {localCount}
-                  </div>
-                </div>
-                <div className="rounded-md border border-[var(--border)] bg-[var(--surface)] p-4">
-                  <div className="text-xs text-[var(--foreground-muted)]">Pending</div>
-                  <div className="mt-1 font-mono text-2xl font-semibold text-[var(--foreground)]">
-                    {pendingCount}
-                  </div>
-                </div>
-                <div className="rounded-md border border-[var(--border)] bg-[var(--surface)] p-4">
-                  <div className="text-xs text-[var(--foreground-muted)]">Synced</div>
-                  <div className="mt-1 font-mono text-2xl font-semibold text-[var(--foreground)]">
-                    {syncedCount}
-                  </div>
-                </div>
-              </div>
+          <TraditionalVsOfflineComparison />
 
-              <div className="flex flex-wrap gap-2">
-                <Button variant="secondary" size="compact" onClick={handleToggleOnline}>
-                  {online ? 'Go offline' : 'Go online'}
-                </Button>
-                <Button
-                  variant="primary"
-                  size="compact"
-                  onClick={() => void runAction('Client initialized.', (c) => c.initialize())}
+          <DocsContent>
+            <h2 id="how-synclab-works">How SyncLab works</h2>
+            <p>
+              When your application creates or updates a record, SyncLab processes the mutation
+              through the configured storage adapter. With a transactional adapter, the record and
+              its corresponding outbox operation commit together in one atomic step.
+            </p>
+            <p>
+              When connectivity is available, the synchronization engine submits eligible operations
+              to the server. The server validates the request, applies its authoritative effect, and
+              returns a receipt. SyncLab records the acknowledgement locally, and other authorized
+              replicas retrieve committed changes via incremental pulls.
+            </p>
+          </DocsContent>
+
+          <Suspense fallback={<SystemLoadingState label="Loading architecture…" compact />}>
+            <Architecture events={session.view.events} durable={session.mode === 'opfs'} />
+          </Suspense>
+
+          <DocsContent>
+            <h2 id="what-you-can-build">What can you build?</h2>
+            <p>
+              SyncLab is designed for applications that must remain usable during unreliable
+              connectivity:
+            </p>
+            <ul>
+              <li>Field data collection and inspection apps</li>
+              <li>Inventory and warehouse management</li>
+              <li>Reporting and checklist workflows</li>
+              <li>Personal productivity and note-taking tools</li>
+              <li>Distributed applications operating in low-connectivity environments</li>
+            </ul>
+            <p>
+              Domain-specific invariants, authorization rules, and transactional constraints must
+              still be enforced by your application and authoritative backend.
+            </p>
+
+            <h2 id="capabilities">What SyncLab provides</h2>
+            <p>
+              Verified inside the <InlineCode>{SDK_PACKAGE.name}</InlineCode> client runtime:
+            </p>
+            <ul>
+              <li>Storage adapters (in-memory for tests, Node.js SQLite, browser OPFS lab)</li>
+              <li>Atomic local mutations paired with a bounded persistent outbox queue</li>
+              <li>Push and pull synchronization with numeric sequence checkpoints</li>
+              <li>Stable operation identities, SHA-256 fingerprints, and receipt reconciliation</li>
+              <li>Full-jitter retry backoff, Retry-After support, and per-client circuit breaker</li>
+              <li>Explicit manual conflict detection and resolution APIs</li>
+              <li>13-state client lifecycle, typed event subscriptions, and redacted error codes</li>
+            </ul>
+            <p>
+              Additional distributed systems algorithms — Lamport, Vector, and Hybrid Logical Clocks,
+              Merkle radix trees, and six CRDT types — live in <InlineCode>@synclab/algorithms</InlineCode> and
+              SyncLab&apos;s standalone interactive studios rather than durable SDK client storage.
+            </p>
+
+            <h2 id="availability">Current availability</h2>
+            <p>
+              <code className="font-mono font-bold text-[var(--interactive-foreground)]">
+                {SDK_PACKAGE.name}@{SDK_PACKAGE.version}
+              </code>{' '}
+              is a <strong>private prerelease</strong> (<code>private: true</code>) and is not
+              published to the public npm registry. Install it inside this workspace or via local
+              tarballs. Local SQLite files are not encrypted at rest by default. See the{' '}
+              <Link to="/sdk/readiness">release readiness report</Link> for full verification
+              evidence and remaining limits.
+            </p>
+
+            <h2 id="next-steps">Next steps</h2>
+          </DocsContent>
+          <ul className="m-0 list-none space-y-3 p-0 text-sm">
+            {[
+              { to: '/sdk/installation', title: 'Installation', desc: 'Prepare your environment and choose a storage adapter.' },
+              { to: '/sdk/quick-start', title: 'Quick start', desc: 'Build and run your first offline-first example.' },
+              { to: '/sdk/concepts', title: 'Core concepts', desc: 'Understand the engineering behind synchronization.' },
+              { to: '/sdk/presentation', title: 'Guided tour', desc: 'Step through a 10-slide overview with speaker notes.' },
+            ].map((item) => (
+              <li key={item.to} className="min-w-0 leading-relaxed">
+                <Link
+                  to={item.to}
+                  className="inline border-b-2 border-[var(--border-strong)] pb-0.5 font-semibold text-[var(--foreground)] transition-colors hover:border-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
-                  Initialize
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="compact"
-                  onClick={() => void runAction('Client running.', (c) => c.start())}
-                >
-                  Start / Resume
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="compact"
-                  onClick={() =>
-                    void runAction('Created local record + outbox entry.', async (c) => {
-                      counterRef.current += 1;
-                      await c.collection('tasks').create({
-                        id: `task-${counterRef.current}`,
-                        title: `Sandbox task ${counterRef.current}`,
-                        completed: false,
-                      });
-                    })
-                  }
-                >
-                  Create record
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="compact"
-                  onClick={() =>
-                    void runAction('Sync cycle completed.', async (c) => {
-                      await c.sync();
-                    })
-                  }
-                >
-                  Sync records
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="compact"
-                  onClick={() =>
-                    void runAction('Client paused.', async (c) => {
-                      c.pause();
-                    })
-                  }
-                >
-                  Pause
-                </Button>
-                <Button
-                  variant="destructive"
-                  size="compact"
-                  onClick={() => void runAction('Client disposed.', (c) => c.dispose())}
-                >
-                  Dispose
-                </Button>
-                <Button variant="ghost" size="compact" onClick={() => void handleReset()}>
-                  Reset demonstration
-                </Button>
-              </div>
+                  {item.title}
+                </Link>
+                <span className="text-[var(--foreground-muted)]"> — {item.desc}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <div className="sdk-content">
+          <Reference key={article.id} id={article.id} session={session} />
+        </div>
+      )}
 
-              <p className="font-mono text-xs text-[var(--foreground-muted)]">{statusMessage}</p>
-              {errorMessage ? (
-                <Alert tone="danger" title="SDK Error" description={errorMessage} />
-              ) : null}
-            </PanelBody>
-          </ContentPanel>
-        </TabsContent>
+      <DocsPagination prev={pages[index - 1] ?? null} next={pages[index + 1] ?? null} />
+    </article>
+  );
 
-        <TabsContent value="api" className="space-y-4">
-          <ContentPanel>
-            <PanelHeader>
-              <h2 className="text-sm font-semibold text-[var(--foreground)]">
-                Public Method Registry
-              </h2>
-            </PanelHeader>
-            <PanelBody className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Method</TableHead>
-                    <TableHead>Signature</TableHead>
-                    <TableHead>Stability</TableHead>
-                    <TableHead>Description</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {SDK_METHOD_REGISTRY.map((m) => (
-                    <TableRow key={m.name}>
-                      <TableCell className="font-mono text-xs">{m.name}</TableCell>
-                      <TableCell className="font-mono text-xs">{m.signature}</TableCell>
-                      <TableCell>
-                        <Badge tone="warning">{m.stability}</Badge>
-                      </TableCell>
-                      <TableCell className="text-xs">{m.description}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </PanelBody>
-          </ContentPanel>
-
-          <ContentPanel>
-            <PanelHeader>
-              <h2 className="text-sm font-semibold text-[var(--foreground)]">
-                Quick Start Example
-              </h2>
-            </PanelHeader>
-            <PanelBody>
-              <CodeBlock
-                code={QUICK_START_SNIPPET}
-                language="typescript"
-                filename="quick-start.ts"
-                showLineNumbers
-                highlightLines={[11, 12, 13, 14, 15, 16, 17, 18]}
-                allowExpand
-                allowWrapToggle
-              />
-            </PanelBody>
-          </ContentPanel>
-        </TabsContent>
-
-        <TabsContent value="adapters" className="space-y-4">
-          <ContentPanel>
-            <PanelHeader>
-              <h2 className="text-sm font-semibold text-[var(--foreground)]">
-                Runtime Compatibility Matrix
-              </h2>
-            </PanelHeader>
-            <PanelBody className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Runtime</TableHead>
-                    <TableHead>Adapter / Scope</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Notes</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {SDK_RUNTIME_COMPATIBILITY_MATRIX.map((row) => (
-                    <TableRow key={row.runtime}>
-                      <TableCell className="text-xs font-medium">{row.runtime}</TableCell>
-                      <TableCell className="font-mono text-xs">{row.adapter}</TableCell>
-                      <TableCell>
-                        <Badge tone={runtimeTone(row.status)}>{row.status}</Badge>
-                      </TableCell>
-                      <TableCell className="text-xs">{row.notes}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </PanelBody>
-          </ContentPanel>
-
-          <ContentPanel>
-            <PanelHeader>
-              <h2 className="text-sm font-semibold text-[var(--foreground)]">
-                Testing Adapter Capabilities (@synclab/sdk/testing)
-              </h2>
-            </PanelHeader>
-            <PanelBody className="flex flex-wrap gap-2">
-              {Object.entries(NON_DURABLE_CAPABILITIES).map(([cap, supported]) => (
-                <Badge key={cap} tone={supported ? 'success' : 'neutral'}>
-                  {cap}: {supported ? 'true' : 'false'}
-                </Badge>
-              ))}
-            </PanelBody>
-          </ContentPanel>
-        </TabsContent>
-
-        <TabsContent value="errors" className="space-y-4">
-          <ContentPanel>
-            <PanelHeader>
-              <h2 className="text-sm font-semibold text-[var(--foreground)]">
-                Structured Error Reference (v1)
-              </h2>
-            </PanelHeader>
-            <PanelBody className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Code</TableHead>
-                    <TableHead>Retryable</TableHead>
-                    <TableHead>Recommended Action</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {SDK_ERROR_CODES.map((code) => {
-                    const meta = SDK_ERROR_METADATA[code];
-                    return (
-                      <TableRow key={code}>
-                        <TableCell className="font-mono text-xs">{code}</TableCell>
-                        <TableCell>
-                          <Badge tone={meta.retryable ? 'warning' : 'neutral'}>
-                            {meta.retryable ? 'retryable' : 'non-retryable'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-xs">{meta.recommendedAction}</TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </PanelBody>
-          </ContentPanel>
-        </TabsContent>
-      </Tabs>
-    </PageLayout>
+  return embedded ? (
+    <div className="mx-auto max-w-5xl p-4 sm:p-8">{body}</div>
+  ) : (
+    <DocsLayout
+      collection={{ label: 'SDK Explorer', home: '/sdk', article, groups, search, children: body }}
+    />
   );
 }

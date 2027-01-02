@@ -61,9 +61,9 @@ describe('@synclab/web Phase 03 Application Shell', () => {
 
     expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
     expect(screen.getAllByText('0.1.0-alpha.1').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('Available (local engine)')).toBeInTheDocument();
-    expect(screen.getByText('Supabase unconfigured')).toBeInTheDocument();
-    expect(await screen.findByText('API unreachable')).toBeInTheDocument();
+    expect(screen.getByText('Local engine')).toBeInTheDocument();
+    expect(screen.getAllByText('Supabase unconfigured')[0]).toBeInTheDocument();
+    expect(await screen.findByText('Backend API unreachable')).toBeInTheDocument();
   });
 
   it('navigates across Settings and Help via sidebar and updates breadcrumbs', async () => {
@@ -80,8 +80,12 @@ describe('@synclab/web Phase 03 Application Shell', () => {
 
     await user.click(screen.getByRole('button', { name: 'Help' }));
     expect(
-      await screen.findByRole('heading', { name: 'Help & Platform Roadmap' }),
+      await screen.findByRole('heading', { name: 'Help Center', level: 1 }),
     ).toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'Search Help Center' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(
+      'SyncLab/System/Help',
+    );
   });
 
   it('persists sidebar collapse toggle via Ctrl+B and ignores corrupted storage', async () => {

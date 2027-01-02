@@ -1,4 +1,10 @@
-import { canonicalizeStateValue, createSeededRng, sha256HexUtf8 } from '@synclab/algorithms';
+import {
+  G_COUNTER_V1,
+  PN_COUNTER_V1,
+  canonicalizeStateValue,
+  createSeededRng,
+  sha256HexUtf8,
+} from '@synclab/algorithms';
 import { DATASET_LIMITS, type DomainType } from './contracts.js';
 
 export const SYNTHETIC_GENERATOR_ID = 'synclab-seeded-generator' as const;
@@ -9,6 +15,8 @@ export interface SyntheticGenerationConfig {
   readonly seed: string;
   readonly count: number;
   readonly schemaVersion: number;
+  /** Generate a typed counter field instead of the legacy numeric display example. */
+  readonly counterType?: 'g-counter' | 'pn-counter';
   readonly includeEdgeCases?: boolean;
   readonly nullFrequency?: number; // 0..0.5
 }
@@ -70,6 +78,13 @@ function pick<T>(rng: () => number, items: readonly T[]): T {
 export async function generateSyntheticDataset(
   config: SyntheticGenerationConfig,
 ): Promise<SyntheticGenerationResult<Record<string, unknown>>> {
+  if (
+    config.counterType !== undefined &&
+    (config.domainType !== 'distributed-counter' ||
+      !['g-counter', 'pn-counter'].includes(config.counterType))
+  ) {
+    throw new Error('Invalid distributed counter configuration.');
+  }
   const safeCount = Math.max(
     0,
     Math.min(Math.floor(config.count), DATASET_LIMITS.maxSyntheticRecordsPerRun),
@@ -149,6 +164,24 @@ export async function generateSyntheticDataset(
         break;
       }
       case 'distributed-counter':
+        if (config.counterType) {
+          const counts = {
+            alpha: String(1 + Math.floor(rng() * 99)),
+            beta: String(1 + Math.floor(rng() * 99)),
+          };
+          const state =
+            config.counterType === 'g-counter'
+              ? G_COUNTER_V1.validate({ counts })
+              : PN_COUNTER_V1.validate({
+                  positive: { counts },
+                  negative: { counts: { beta: String(1 + Math.floor(rng() * 99)) } },
+                });
+          records.push({
+            id,
+            counter: { crdtType: config.counterType, crdtVersion: 1, stateFormatVersion: 1, state },
+          });
+          break;
+        }
         records.push({
           id,
           counterName: `metric_${i + 1}`,
@@ -179,6 +212,7 @@ export async function generateSyntheticDataset(
       schemaVersion: config.schemaVersion,
       includeEdgeCases: Boolean(config.includeEdgeCases),
       nullFrequency: nullFreq,
+      ...(config.counterType ? { counterType: config.counterType } : {}),
     }),
   );
 

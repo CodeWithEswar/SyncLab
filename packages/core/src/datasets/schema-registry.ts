@@ -1,3 +1,4 @@
+import { G_COUNTER_V1, PN_COUNTER_V1 } from '@synclab/algorithms';
 import {
   DATASET_LIMITS,
   FORBIDDEN_PROTOTYPE_KEYS,
@@ -393,11 +394,26 @@ function validateValueAgainstField(
       return;
     case 'crdt_g_counter':
     case 'crdt_pn_counter':
-      if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      try {
+        const type = field.type === 'crdt_g_counter' ? G_COUNTER_V1 : PN_COUNTER_V1;
+        if (
+          !value ||
+          typeof value !== 'object' ||
+          !('crdtType' in value) ||
+          value.crdtType !== type.typeId ||
+          !('crdtVersion' in value) ||
+          value.crdtVersion !== type.version ||
+          !('stateFormatVersion' in value) ||
+          value.stateFormatVersion !== 1 ||
+          !('state' in value)
+        )
+          throw new Error('Incompatible envelope.');
+        type.validate(value.state);
+      } catch {
         issues.push({
           path,
           code: 'INVALID_CRDT_STATE',
-          message: 'Expected CRDT state envelope object.',
+          message: 'Expected a compatible v1 counter envelope with validated actor components.',
         });
       }
       return;

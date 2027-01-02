@@ -1,0 +1,24 @@
+# Responsive inspector
+
+Use one sheet for a selected record. Keep identity in the header, the current section in navigation and changing metadata in the scrollable content. The footer owns the actions.
+
+export const members =
+  'ResponsiveInspector InspectorHeader InspectorNavigation InspectorContent InspectorFooter InspectorSection InspectorMetadata InspectorMetadataRow InspectorLoading InspectorEmptyState InspectorErrorState';
+
+## Interaction and accessibility
+
+Retain focus when expanding. Keep loading, unavailable and error presentations distinct. Closing must restore focus to the invoking row.
+
+## Related examples
+
+<Links ids="inspector-id-row record-details overlays" />
+
+## Feature contracts
+
+These components belong to the web application. Inspect their interfaces here without mounting a live feature runtime.
+
+<PropsTable />
+
+## Usage locations
+
+<Usage />

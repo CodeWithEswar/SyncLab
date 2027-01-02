@@ -37,14 +37,24 @@ const row = z.object({
 });
 type Row = z.infer<typeof row>;
 const result = z.object({ devices: z.array(row), storageStatus: z.literal('postgres') });
-export function useDeviceRegistry() {
-  const { workspaceSlug, projectSlug } = useParams();
+export interface DeviceRegistryScopeOverride {
+  readonly workspaceSlug?: string | undefined;
+  readonly projectSlug?: string | undefined;
+  readonly cloud?: boolean | undefined;
+}
+
+export function useDeviceRegistry(override?: DeviceRegistryScopeOverride) {
+  const params = useParams();
+  const workspaceSlug = override?.workspaceSlug ?? params.workspaceSlug;
+  const projectSlug = override?.projectSlug ?? params.projectSlug;
   const { config } = useOutletContext<ShellOutletContext>();
   const { identity, getAccessToken, accessMode } = useAuth();
   const accountId = accessMode === 'authenticated' ? identity?.userId : 'guest-local';
-  const workspace = useWorkspaceQuery(workspaceSlug).data;
-  const project = useProjectQuery(workspace?.id, projectSlug).data;
-  const cloud = Boolean(projectSlug);
+  const workspaceQuery = useWorkspaceQuery(workspaceSlug);
+  const workspace = workspaceQuery.data;
+  const projectQuery = useProjectQuery(workspace?.id, projectSlug);
+  const project = projectQuery.data;
+  const cloud = override?.cloud ?? Boolean(projectSlug);
   const workspaceId = cloud ? (workspace?.id ?? '') : '00000000-0000-4000-8000-000000000001';
   const projectId = cloud ? (project?.id ?? '') : '00000000-0000-4000-8000-000000000002';
   const key = ['device-registry', accountId, workspaceId, projectId];
@@ -256,6 +266,10 @@ export function useDeviceRegistry() {
     cloud,
     workspaceId,
     projectId,
+    workspaceSlug: workspace?.slug ?? workspaceSlug ?? null,
+    projectSlug: project?.slug ?? projectSlug ?? null,
+    workspaceName: workspace?.name ?? null,
+    projectName: project?.name ?? null,
     accountId,
     request,
     role: workspace?.role ?? null,

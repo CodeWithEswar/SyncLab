@@ -26,6 +26,17 @@ export function resolveInvalidationsForEvent(
 
   const wsId = event.workspaceId;
   const projId = event.projectId;
+  if (
+    wsId &&
+    projId &&
+    (event.eventType.startsWith('device.') ||
+      event.eventType.startsWith('sync.') ||
+      event.eventType.startsWith('conflict.') ||
+      event.eventType === 'collection.changed')
+  ) {
+    keys.push(queryKeys.crdt.snapshot(currentUserId, wsId, projId));
+    keys.push(queryKeys.causality.snapshot(currentUserId, wsId, projId));
+  }
 
   switch (event.eventType) {
     case 'notification.created':
@@ -120,7 +131,9 @@ export function resolveInvalidationsForEvent(
     case 'conflict.detected':
     case 'conflict.resolved':
       if (wsId && projId) {
+        keys.push(queryKeys.conflicts.projectPrefix(currentUserId, wsId, projId));
         keys.push(queryKeys.sync.operations(currentUserId, wsId, projId));
+        keys.push(queryKeys.sync.receipts(currentUserId, wsId, projId));
         keys.push(queryKeys.sync.changeLog(currentUserId, wsId, projId));
         keys.push(queryKeys.projects.summary(currentUserId, wsId, projId));
       }

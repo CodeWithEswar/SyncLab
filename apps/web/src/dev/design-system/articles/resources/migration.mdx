@@ -1,0 +1,11 @@
+# Migration guidelines
+
+Move changes through the shared API first and verify the affected callers.
+
+## Replace a local control
+
+Find the public family in the [inventory](/dev/design-system/inventory). Compare event signatures, default values, controlled state, keyboard behavior and pending feedback. Update callers only after checking the behavior they rely on.
+
+## Change a token
+
+Edit the authoritative stylesheet. Compare both themes and inspect affected pairings in [Colors](/dev/design-system/colors). Check hover, disabled, focus and selected states before retiring an alias.

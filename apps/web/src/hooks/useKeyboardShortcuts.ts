@@ -15,7 +15,8 @@ export interface GlobalShortcutHandlers {
 
 /**
  * Registers a single global keyboard listener for verified SyncLab shortcuts.
- * Skips editable controls so typing inside forms or editors is never hijacked.
+ * Skips IME composition, key repeats, and editable controls so typing inside
+ * forms, search inputs, or editors is never hijacked.
  */
 export function useKeyboardShortcuts({
   onToggleCommandPalette,
@@ -23,6 +24,7 @@ export function useKeyboardShortcuts({
 }: GlobalShortcutHandlers): void {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.repeat) return;
       const hasPrimaryModifier = event.ctrlKey || event.metaKey;
       if (!hasPrimaryModifier || event.altKey || event.shiftKey) return;
 

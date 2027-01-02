@@ -1,0 +1,31 @@
+# Code Block
+
+Highlights read-only code and terminal commands with the shared macOS-inspired Shiki renderer.
+
+export const members = 'CodeBlock InlineCode CopyCodeButton MacWindowDots CodeBrandIcon CodeStatusPopover ShellCommandTokens';
+
+## Playground
+
+<Playground />
+
+## Usage
+
+Use `variant="snippet"` (default) for source code with optional filenames, persistent icon-only word-wrap and line-number toggles, highlighted lines, and fullscreen expansion. Narrow containers (`< 480px`) automatically collapse toolbar actions into a single three-dot `DropdownMenu`. Use `variant="terminal"` for shell commands so the `$` prompt is excluded from copy and line numbers stay hidden. Pass `status` to surface availability or prerequisite notes inside a compact header popover, and use `InlineCode` for single technical tokens — it conservatively highlights `@synclab/*` packages, API methods, PascalCase types, error/warning codes, environment variables, and file paths (with optional `kind` override). Exclude secrets before supplying code.
+
+<Imports />
+
+<Variants />
+
+## Props
+
+<PropsTable />
+
+## Accessibility and layout
+
+Use Tab to check the focus indicator. Compare pointer and keyboard activation, then check that unavailable actions cannot be submitted. Check the narrowest container first. Let labels wrap and keep technical overflow inside its own region.
+
+## In SyncLab
+
+<Usage />
+
+<Related />

@@ -1,9 +1,18 @@
+import { RealtimeWakeupCoalescer } from '@synclab/core';
+import {
+  abortable,
+  checkSignal,
+  executeAdapterCycle,
+  type EngineStorage,
+  type Mode,
+} from './cycle.js';
 import { computeRecordFingerprint, sha256HexUtf8 } from '@synclab/algorithms';
 import { canonicalizeJson } from '@synclab/protocol';
-import type { z } from 'zod';
+import { z } from 'zod';
 import {
   clientScopeSchema,
-  type AdapterCapabilities,
+  defineCollection,
+  canTransitionSdkLifecycle,
   type CollectionDefinition,
   type CollectionQueryOptions,
   type MutationOutcomeStatus,
@@ -18,7 +27,7 @@ import {
   type StoredRecordEnvelope,
   type SyncClientConfig,
 } from './contracts.js';
-import { SDK_VERSION, SdkError } from './errors.js';
+import { SDK_VERSION, SdkError, toSdkError } from './errors.js';
 import { PluginHost } from './plugins.js';
 
 export interface MutationOptions {
@@ -53,6 +62,14 @@ export interface CollectionManifest {
 }
 
 export interface SyncClientStatus {
+  readonly metrics?: Readonly<{
+    initializationMs: number;
+    lastMutationMs: number;
+    lastCycleMs: number;
+    committed: number;
+    storageErrors: number;
+    lastCycle: SyncExecutionSummary | null;
+  }>;
   readonly sdkVersion: string;
   readonly lifecycle: SdkLifecycleState;
   readonly scope: StorageScope;
@@ -96,7 +113,10 @@ export interface SyncClient<
   dispose(): Promise<void>;
   getStatus(): Promise<SyncClientStatus>;
   getDiagnostics(): Promise<SyncClientStatus>;
-  getPendingOperations(): Promise<readonly PendingOperationRecord[]>;
+  getPendingOperations(options?: {
+    readonly limit?: number;
+    readonly offset?: number;
+  }): Promise<readonly PendingOperationRecord[]>;
   collection<TName extends TCollections[number]['name']>(
     name: TName,
   ): TypedCollectionHandle<InferRecord<CollectionByName<TCollections, TName>>>;
@@ -121,7 +141,17 @@ function makeUuidLike(): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
     return globalThis.crypto.randomUUID();
   }
-  return `op_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
+    bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+    const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+  }
+  throw new SdkError({
+    code: 'CONFIGURATION_INVALID',
+    message: 'Web Crypto API is required to generate cryptographic UUID operation IDs.',
+  });
 }
 
 /**
@@ -133,6 +163,56 @@ function makeUuidLike(): string {
 export function createSyncClient<const TCollections extends readonly CollectionDefinition[]>(
   config: SyncClientConfig<TCollections>,
 ): SyncClient<TCollections> {
+  return buildClient(config);
+}
+type EngineConfig<T extends readonly CollectionDefinition[]> = Omit<
+  SyncClientConfig<T>,
+  'storage' | 'transport'
+> & { storage: EngineStorage };
+export function buildClient<const TCollections extends readonly CollectionDefinition[]>(
+  config: SyncClientConfig<TCollections> | EngineConfig<TCollections>,
+): SyncClient<TCollections> {
+  if (
+    !config ||
+    config.storage?.capabilities?.atomicTransactions !== true ||
+    typeof config.storage.adapterId !== 'string' ||
+    !config.storage.adapterId ||
+    (config.subscribeWakeups !== undefined && typeof config.subscribeWakeups !== 'function') ||
+    (config.auth?.subscribe !== undefined && typeof config.auth.subscribe !== 'function') ||
+    (config.auth?.refreshAccessToken !== undefined &&
+      typeof config.auth.refreshAccessToken !== 'function') ||
+    ('transport' in config &&
+      !['setCheckpoint', 'recordConflict', 'updateOperationStatus', 'verifyIntegrity'].every(
+        (k) => typeof Reflect.get(config.storage, k) === 'function',
+      )) ||
+    ![
+      'initialize',
+      'dispose',
+      'get',
+      'list',
+      'applyAtomicMutation',
+      'listPendingOperations',
+      'getCheckpoint',
+      'listConflicts',
+      'resolveConflictRecord',
+    ].every((k) => typeof Reflect.get(config.storage, k) === 'function') ||
+    (!('transport' in config) && typeof config.storage.execute !== 'function') ||
+    !Array.isArray(config.collections) ||
+    !config.collections.length ||
+    ('transport' in config &&
+      (typeof config.transport?.push !== 'function' ||
+        typeof config.transport?.pull !== 'function')) ||
+    (config.auth && typeof config.auth.getAccessToken !== 'function') ||
+    !z
+      .object({
+        batchSize: z.number().int().min(1).max(100).optional(),
+        maxPages: z.number().int().min(1).max(20).optional(),
+        timeoutMs: z.number().int().min(100).max(60000).optional(),
+        maxQueryLimit: z.number().int().min(1).max(500).optional(),
+      })
+      .safeParse(config).success
+  )
+    throw toSdkError(null, 'CONFIGURATION_INVALID');
   const scopeParsed = clientScopeSchema.safeParse({
     workspaceId: config.workspaceId,
     projectId: config.projectId,
@@ -147,17 +227,20 @@ export function createSyncClient<const TCollections extends readonly CollectionD
     });
   }
 
-  let scope: StorageScope = scopeParsed.data;
+  const scope: StorageScope = Object.freeze(scopeParsed.data);
   const maxQueryLimit = Math.max(1, Math.min(500, Math.floor(config.maxQueryLimit ?? 100)));
   const collectionMap = new Map<string, CollectionDefinition>();
   for (const col of config.collections) {
+    if (!col) throw toSdkError(null, 'CONFIGURATION_INVALID');
     if (collectionMap.has(col.name)) {
       throw new SdkError({
         code: 'CONFIGURATION_INVALID',
         message: `Duplicate collection definition "${col.name}".`,
       });
     }
-    collectionMap.set(col.name, col);
+    if (typeof col.schema?.safeParse !== 'function')
+      throw toSdkError(null, 'CONFIGURATION_INVALID');
+    collectionMap.set(col.name, defineCollection(col));
   }
 
   const pluginHost = new PluginHost();
@@ -165,8 +248,41 @@ export function createSyncClient<const TCollections extends readonly CollectionD
     pluginHost.register(plugin);
   }
 
+  const metrics = {
+    initializationMs: 0,
+    lastMutationMs: 0,
+    lastCycleMs: 0,
+    committed: 0,
+    storageErrors: 0,
+    lastCycle: null as SyncExecutionSummary | null,
+  };
   let lifecycle: SdkLifecycleState = 'created';
-  let executionGeneration = 0;
+  let controller: AbortController | null = null;
+  let activeMode: Mode | null = null;
+  let wakeUnsub: (() => void) | undefined;
+  let coalescer: RealtimeWakeupCoalescer | undefined;
+  const writes = new Set<Promise<unknown>>();
+  function move(next: SdkLifecycleState) {
+    if (lifecycle === next) return;
+    if (!canTransitionSdkLifecycle(lifecycle, next))
+      throw toSdkError(
+        null,
+        lifecycle === 'disposing' || lifecycle === 'disposed'
+          ? 'CLIENT_DISPOSED'
+          : 'CLIENT_NOT_INITIALIZED',
+      );
+    lifecycle = next;
+  }
+  function report(error: unknown) {
+    const err = toSdkError(error);
+    if (err.category === 'storage') metrics.storageErrors++;
+    emit('error', {
+      code: err.code,
+      message: err.recommendedAction,
+      correlationId: err.correlationId,
+    });
+    return err;
+  }
   let initPromise: Promise<void> | null = null;
   let disposePromise: Promise<void> | null = null;
   let activeSyncPromise: Promise<SyncExecutionSummary> | null = null;
@@ -175,6 +291,7 @@ export function createSyncClient<const TCollections extends readonly CollectionD
   const listeners: { [K in SdkEventType]: Set<SdkEventListener<K>> } = {
     status: new Set(),
     operation: new Set(),
+    change: new Set(),
     conflict: new Set(),
     error: new Set(),
   };
@@ -192,6 +309,7 @@ export function createSyncClient<const TCollections extends readonly CollectionD
   function countSubscriptions(): number {
     return (
       listeners.status.size +
+      listeners.change.size +
       listeners.operation.size +
       listeners.conflict.size +
       listeners.error.size
@@ -216,124 +334,132 @@ export function createSyncClient<const TCollections extends readonly CollectionD
     }
   }
 
-  async function emitStatus(): Promise<void> {
-    if (lifecycle === 'disposed') return;
-    const pending = await config.storage.listPendingOperations();
+  const pendingCount = async () =>
+    config.storage.pendingCount
+      ? config.storage.pendingCount()
+      : (await config.storage.listPendingOperations()).filter((o) => o.status !== 'acknowledged')
+          .length;
+  async function emitStatus() {
+    if (!listeners.status.size || disposePromise) return;
+    const count = await pendingCount();
     const checkpoint = await config.storage.getCheckpoint();
-    emit('status', { lifecycle, pendingCount: pending.length, checkpoint });
+    if (!disposePromise) emit('status', { lifecycle, pendingCount: count, checkpoint });
   }
-
-  async function initialize(): Promise<void> {
-    if (lifecycle === 'disposed' || lifecycle === 'disposing') {
-      throw new SdkError({ code: 'CLIENT_DISPOSED', message: 'SyncClient has been disposed.' });
-    }
-    if (lifecycle !== 'created' && lifecycle !== 'failed') return;
-    if (initPromise) return initPromise;
-
-    initPromise = (async () => {
-      lifecycle = 'initializing';
+  function disconnect() {
+    const unsub = authUnsub;
+    authUnsub = null;
+    const wake = wakeUnsub;
+    wakeUnsub = undefined;
+    coalescer?.dispose();
+    coalescer = undefined;
+    for (const fn of [unsub, wake]) {
       try {
-        const required: readonly (keyof AdapterCapabilities)[] = config.requiredCapabilities ?? [];
-        for (const cap of required) {
-          if (!config.storage.capabilities[cap]) {
-            throw new SdkError({
-              code: 'STORAGE_CAPABILITY_MISSING',
-              message: `Storage adapter "${config.storage.adapterId}" lacks required capability "${cap}".`,
-              safeDetails: { adapterId: config.storage.adapterId, missingCapability: cap },
+        fn?.();
+      } catch (e) {
+        report(e);
+      }
+    }
+  }
+  async function initialize(): Promise<void> {
+    if (disposePromise) throw toSdkError(null, 'CLIENT_DISPOSED');
+    if (initPromise) return initPromise;
+    if (lifecycle !== 'created' && lifecycle !== 'failed') return;
+    const started = performance.now();
+    move('initializing');
+    initPromise = Promise.resolve()
+      .then(async () => {
+        try {
+          for (const cap of config.requiredCapabilities ?? []) {
+            if (config.storage.capabilities[cap] !== true)
+              throw toSdkError(null, 'STORAGE_CAPABILITY_MISSING');
+          }
+          if (config.auth?.subscribe) {
+            authUnsub = config.auth.subscribe((next) => {
+              if (next.accountId !== scope.accountId || !next.accessToken)
+                void dispose().catch(report);
             });
           }
+          if (disposePromise) throw toSdkError(null, 'CLIENT_DISPOSED');
+          await config.storage.initialize(scope);
+          if (disposePromise) throw toSdkError(null, 'CLIENT_DISPOSED');
+          await pluginHost.activateAll({ scope, sdkVersion: SDK_VERSION, subscribe });
+          if (config.subscribeWakeups) {
+            coalescer = new RealtimeWakeupCoalescer(async () => {
+              if (lifecycle !== 'running') return;
+              if (activeSyncPromise) {
+                await activeSyncPromise.catch(() => undefined);
+                if (disposePromise) return;
+              }
+              if (lifecycle === 'running') await executeSyncCycle('pull').catch(() => undefined);
+            });
+            wakeUnsub = config.subscribeWakeups(() => {
+              if (lifecycle === 'running') coalescer?.notify();
+            });
+          }
+          metrics.initializationMs = performance.now() - started;
+          move('ready');
+          await emitStatus().catch(report);
+        } catch (e) {
+          disconnect();
+          await pluginHost.disposeAll();
+          if (!disposePromise) {
+            move('failed');
+            await config.storage.dispose().catch(report);
+          }
+          throw report(e);
         }
-
-        await config.storage.initialize(scope);
-
-        if (config.auth?.subscribe) {
-          authUnsub = config.auth.subscribe((next) => {
-            if (next.accountId !== scope.accountId) {
-              // Fence any in-flight responses from the previous account immediately (SDK-009).
-              executionGeneration += 1;
-              scope = { ...scope, accountId: next.accountId };
-            }
-          });
-        }
-
-        await pluginHost.activateAll({
-          scope,
-          sdkVersion: SDK_VERSION,
-          subscribe,
-        });
-
-        lifecycle = 'ready';
-        await emitStatus();
-      } catch (err) {
-        lifecycle = 'failed';
-        const sdkErr =
-          err instanceof SdkError
-            ? err
-            : new SdkError({
-                code: 'STORAGE_UNAVAILABLE',
-                message: err instanceof Error ? err.message : 'Initialization failed.',
-              });
-        emit('error', {
-          code: sdkErr.code,
-          message: sdkErr.message,
-          correlationId: sdkErr.correlationId,
-        });
-        throw sdkErr;
-      } finally {
+      })
+      .finally(() => {
         initPromise = null;
-      }
-    })();
-
+      });
     return initPromise;
   }
-
-  async function start(): Promise<void> {
+  async function start() {
     assertUsable();
-    lifecycle = 'running';
-    await emitStatus();
+    if (lifecycle === 'running') return;
+    move('starting');
+    move('running');
+    coalescer?.notify();
+    await emitStatus().catch(report);
   }
-
-  function pause(): void {
+  function pause() {
     assertUsable();
-    lifecycle = 'paused';
-    void emitStatus();
+    if (lifecycle === 'paused') return;
+    move('paused');
+    controller?.abort();
+    void emitStatus().catch(report);
   }
-
-  async function resume(): Promise<void> {
+  const resume = start;
+  function stop() {
     assertUsable();
-    lifecycle = 'running';
-    await emitStatus();
+    if (lifecycle === 'stopped') return;
+    move('stopping');
+    controller?.abort();
+    move('stopped');
+    void emitStatus().catch(report);
   }
-
-  function stop(): void {
-    if (lifecycle === 'disposed' || lifecycle === 'disposing' || lifecycle === 'created') return;
-    lifecycle = 'stopped';
-    void emitStatus();
-  }
-
-  async function dispose(): Promise<void> {
-    if (lifecycle === 'disposed') return;
+  function dispose(): Promise<void> {
     if (disposePromise) return disposePromise;
-
-    disposePromise = (async () => {
-      lifecycle = 'disposing';
-      executionGeneration += 1;
-      authUnsub?.();
-      authUnsub = null;
+    move('disposing');
+    disposePromise = Promise.resolve().then(async () => {
+      await Promise.allSettled([initPromise, activeSyncPromise, ...writes]);
+      disconnect();
       await pluginHost.disposeAll();
-      await config.storage.dispose();
-      listeners.status.clear();
-      listeners.operation.clear();
-      listeners.conflict.clear();
-      listeners.error.clear();
-      lifecycle = 'disposed';
-    })();
-
+      try {
+        await config.storage.dispose();
+      } catch (e) {
+        throw report(e);
+      } finally {
+        move('disposed');
+        emit('status', { lifecycle, pendingCount: 0, checkpoint: null });
+        for (const set of Object.values(listeners)) set.clear();
+      }
+    });
+    controller?.abort();
     return disposePromise;
   }
-
   function subscribe<T extends SdkEventType>(event: T, listener: SdkEventListener<T>): () => void {
-    if (lifecycle === 'disposed') return () => undefined;
+    if (disposePromise) return () => undefined;
     listeners[event].add(listener);
     return () => {
       listeners[event].delete(listener);
@@ -347,7 +473,7 @@ export function createSyncClient<const TCollections extends readonly CollectionD
     if (!def) {
       throw new SdkError({
         code: 'VALIDATION_FAILED',
-        message: `Collection "${name}" is not registered on this SyncClient.`,
+        message: 'Collection is not registered on this SyncClient.',
       });
     }
 
@@ -366,20 +492,45 @@ export function createSyncClient<const TCollections extends readonly CollectionD
         });
       }
 
+      const started = performance.now();
       const operationId = input.options?.operationId ?? makeUuidLike();
+      if (
+        !z
+          .string()
+          .min(1)
+          .max(128)
+          .regex(/^[^\0]+$/)
+          .safeParse(input.recordId).success ||
+        !z.string().min(1).max(128).safeParse(operationId).success
+      )
+        throw toSdkError(null, 'VALIDATION_FAILED');
+      if (
+        input.options?.expectedRevision !== undefined &&
+        input.options.expectedRevision !== input.baseRevision
+      )
+        throw toSdkError(null, 'REVISION_CONFLICT');
       const nextRevision = input.baseRevision + 1;
       const now = new Date().toISOString();
-      const fingerprint = await sha256HexUtf8(
-        canonicalizeJson({
-          operationId,
-          collection: name,
-          recordId: input.recordId,
-          opType: input.opType,
-          baseRevision: input.baseRevision,
-          payload: input.data,
-        }),
-      );
-
+      let fingerprint: string;
+      try {
+        const encoded = canonicalizeJson(input.data);
+        if (new TextEncoder().encode(encoded).byteLength > 65536)
+          throw toSdkError(null, 'RESOURCE_LIMIT_EXCEEDED');
+        fingerprint = await sha256HexUtf8(
+          canonicalizeJson({
+            operationId,
+            collection: name,
+            recordId: input.recordId,
+            opType: input.opType,
+            baseRevision: input.baseRevision,
+            payload: input.data,
+          }),
+        );
+      } catch (e) {
+        throw toSdkError(e, 'VALIDATION_FAILED');
+      }
+      assertUsable();
+      if (input.options?.signal) checkSignal(input.options.signal);
       const record: StoredRecordEnvelope = {
         id: input.recordId,
         collection: name,
@@ -403,14 +554,22 @@ export function createSyncClient<const TCollections extends readonly CollectionD
         attempts: 0,
       };
 
-      const { duplicate } = await config.storage.applyAtomicMutation({ record, operation });
+      const write = config.storage.applyAtomicMutation({ record, operation });
+      writes.add(write);
+      const { duplicate } = await write
+        .catch((e) => {
+          throw report(e);
+        })
+        .finally(() => writes.delete(write));
+      metrics.lastMutationMs = performance.now() - started;
+      if (!duplicate) metrics.committed++;
       emit('operation', {
         operationId,
         collection: name,
         recordId: input.recordId,
         status: 'pending_sync',
       });
-      await emitStatus();
+      await emitStatus().catch(report);
 
       return {
         operationId,
@@ -431,7 +590,13 @@ export function createSyncClient<const TCollections extends readonly CollectionD
       async list(options) {
         assertUsable();
         const requested = options?.limit ?? maxQueryLimit;
-        if (requested > maxQueryLimit) {
+        if (
+          !Number.isSafeInteger(requested) ||
+          requested < 1 ||
+          !Number.isSafeInteger(options?.offset ?? 0) ||
+          (options?.offset ?? 0) < 0 ||
+          requested > maxQueryLimit
+        ) {
           throw new SdkError({
             code: 'RESOURCE_LIMIT_EXCEEDED',
             message: `Query limit (${requested}) exceeds maxQueryLimit (${maxQueryLimit}).`,
@@ -463,7 +628,7 @@ export function createSyncClient<const TCollections extends readonly CollectionD
         if (!existing || existing.deleted) {
           throw new SdkError({
             code: 'VALIDATION_FAILED',
-            message: `Record "${id}" not found in collection "${name}".`,
+            message: 'Record not found in this collection.',
           });
         }
         if (
@@ -497,7 +662,7 @@ export function createSyncClient<const TCollections extends readonly CollectionD
         if (!existing || existing.deleted) {
           throw new SdkError({
             code: 'VALIDATION_FAILED',
-            message: `Record "${id}" not found in collection "${name}".`,
+            message: 'Record not found in this collection.',
           });
         }
         if (
@@ -525,123 +690,83 @@ export function createSyncClient<const TCollections extends readonly CollectionD
     };
   }
 
-  async function executeSyncCycle(
-    mode: 'both' | 'push' | 'pull',
-    signal?: AbortSignal,
-  ): Promise<SyncExecutionSummary> {
+  async function executeSyncCycle(mode: Mode, signal?: AbortSignal): Promise<SyncExecutionSummary> {
     assertUsable();
-    if (activeSyncPromise) return activeSyncPromise;
-
-    const myGeneration = executionGeneration;
-    activeSyncPromise = (async () => {
-      const accessToken = (await config.auth?.getAccessToken()) ?? null;
-      let pushedCount = 0;
-      let acknowledgedCount = 0;
-      let conflictedCount = 0;
-      let rejectedCount = 0;
-      let unknownCount = 0;
-      let pulledCount = 0;
-
-      if (mode === 'both' || mode === 'push') {
-        const pending = (await config.storage.listPendingOperations()).filter(
-          (op) => op.status === 'pending_sync' || op.status === 'outcome_unknown',
-        );
-        if (pending.length > 0 && !signal?.aborted) {
-          pushedCount = pending.length;
-          try {
-            const outcomes = await config.transport.push(pending, { scope, accessToken, signal });
-            if (myGeneration !== executionGeneration || lifecycle === 'disposed') {
-              return {
-                pushedCount,
-                acknowledgedCount: 0,
-                conflictedCount: 0,
-                rejectedCount: 0,
-                unknownCount: pending.length,
-                pulledCount: 0,
-                checkpoint: null,
-              };
-            }
-            for (const outcome of outcomes) {
-              await config.storage.updateOperationStatus(outcome.operationId, outcome.status, true);
-              if (outcome.status === 'acknowledged') acknowledgedCount += 1;
-              else if (outcome.status === 'conflicted') {
-                conflictedCount += 1;
-                if (outcome.conflict) {
-                  await config.storage.recordConflict(outcome.conflict);
-                  emit('conflict', outcome.conflict);
-                }
-              } else if (outcome.status === 'rejected') rejectedCount += 1;
-              else unknownCount += 1;
-
-              const op = pending.find((p) => p.operationId === outcome.operationId);
-              if (op) {
-                emit('operation', {
-                  operationId: op.operationId,
-                  collection: op.collection,
-                  recordId: op.recordId,
-                  status: outcome.status,
-                });
-              }
-            }
-          } catch (err) {
-            // Transport interruption preserves pending ops as outcome_unknown (`SDK-027`).
-            for (const op of pending) {
-              await config.storage.updateOperationStatus(op.operationId, 'outcome_unknown', true);
-              unknownCount += 1;
-            }
-            if (signal?.aborted) {
-              throw new SdkError({
-                code: 'OPERATION_CANCELLED',
-                message:
-                  'Sync interrupted by AbortSignal; pending operation outcomes remain recoverable.',
-              });
-            }
-            throw new SdkError({
-              code: 'NETWORK_UNAVAILABLE',
-              message: err instanceof Error ? err.message : 'Push transport failed.',
-            });
-          }
-        }
-      }
-
-      if ((mode === 'both' || mode === 'pull') && !signal?.aborted) {
-        const cursor = await config.storage.getCheckpoint();
-        const pulled = await config.transport.pull(cursor, { scope, accessToken, signal });
-        if (myGeneration !== executionGeneration || lifecycle === 'disposed') {
-          return {
-            pushedCount,
-            acknowledgedCount,
-            conflictedCount,
-            rejectedCount,
-            unknownCount,
-            pulledCount: 0,
-            checkpoint: cursor,
-          };
-        }
-        pulledCount = pulled.changes.length;
-        await config.storage.setCheckpoint(pulled.nextCursor);
-      }
-
-      const checkpoint = await config.storage.getCheckpoint();
-      await emitStatus();
-      return {
-        pushedCount,
-        acknowledgedCount,
-        conflictedCount,
-        rejectedCount,
-        unknownCount,
-        pulledCount,
-        checkpoint,
-      };
-    })().finally(() => {
-      activeSyncPromise = null;
-    });
-
+    if (lifecycle === 'paused' || lifecycle === 'stopped')
+      throw toSdkError(null, 'CLIENT_NOT_INITIALIZED');
+    if (signal) checkSignal(signal);
+    if (activeSyncPromise) {
+      if (activeMode !== mode || signal) throw toSdkError(null, 'RESOURCE_LIMIT_EXCEEDED');
+      return activeSyncPromise;
+    }
+    const started = performance.now();
+    activeMode = mode;
+    const abort = new AbortController();
+    controller = abort;
+    const cancel = () => abort.abort();
+    signal?.addEventListener('abort', cancel, { once: true });
+    const timer = setTimeout(
+      () => abort.abort(new DOMException('Timeout', 'TimeoutError')),
+      config.timeoutMs ?? 30000,
+    );
+    activeSyncPromise = Promise.resolve()
+      .then(async () => {
+        const args = {
+          mode,
+          signal: abort.signal,
+          emit,
+          batchSize: config.batchSize ?? 50,
+          maxPages: config.maxPages ?? 5,
+        };
+        checkSignal(abort.signal);
+        if (!('transport' in config)) return config.storage.execute(args);
+        const accessToken = config.auth
+          ? ((await abortable(
+              abort.signal,
+              config.auth.getAccessToken().catch(() => null),
+            )) ??
+            (await abortable(
+              abort.signal,
+              config.auth.refreshAccessToken?.().catch(() => null) ?? Promise.resolve(null),
+            )) ??
+            null)
+          : null;
+        if (config.auth && !accessToken) throw toSdkError(null, 'AUTHENTICATION_REQUIRED');
+        checkSignal(abort.signal);
+        return executeAdapterCycle({
+          ...args,
+          transport: config.transport,
+          storage: config.storage,
+          scope,
+          accessToken,
+          collections: collectionMap,
+        });
+      })
+      .catch((e) => {
+        throw report(e);
+      })
+      .then((result) => {
+        metrics.lastCycle = { ...result };
+        return result;
+      })
+      .finally(async () => {
+        metrics.lastCycleMs = performance.now() - started;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', cancel);
+        controller = null;
+        activeMode = null;
+        activeSyncPromise = null;
+        await emitStatus().catch(report);
+      });
     return activeSyncPromise;
   }
-
   async function getStatus(): Promise<SyncClientStatus> {
-    if (lifecycle === 'disposed') {
+    if (
+      disposePromise ||
+      lifecycle === 'created' ||
+      lifecycle === 'initializing' ||
+      lifecycle === 'failed'
+    ) {
       return {
         sdkVersion: SDK_VERSION,
         lifecycle,
@@ -651,11 +776,11 @@ export function createSyncClient<const TCollections extends readonly CollectionD
         pendingCount: 0,
         openConflictsCount: 0,
         checkpoint: null,
-        activeSubscriptions: 0,
+        activeSubscriptions: disposePromise ? 0 : countSubscriptions(),
         plugins: pluginHost.snapshots(),
       };
     }
-    const pending = await config.storage.listPendingOperations();
+    const pending = await pendingCount();
     const conflicts = await config.storage.listConflicts();
     const checkpoint = await config.storage.getCheckpoint();
     return {
@@ -664,7 +789,7 @@ export function createSyncClient<const TCollections extends readonly CollectionD
       scope,
       storageAdapterId: config.storage.adapterId,
       durablePersistence: config.storage.capabilities.durablePersistence,
-      pendingCount: pending.filter((op) => op.status !== 'acknowledged').length,
+      pendingCount: pending,
       openConflictsCount: conflicts.filter((c) => c.status === 'open').length,
       checkpoint,
       activeSubscriptions: countSubscriptions(),
@@ -680,10 +805,19 @@ export function createSyncClient<const TCollections extends readonly CollectionD
     stop,
     dispose,
     getStatus,
-    getDiagnostics: getStatus,
-    async getPendingOperations() {
+    async getDiagnostics() {
+      return { ...(await getStatus()), metrics: structuredClone(metrics) };
+    },
+    async getPendingOperations(options = {}) {
       assertUsable();
-      return config.storage.listPendingOperations();
+      const page = z
+        .strictObject({
+          limit: z.number().int().min(1).max(500).default(500),
+          offset: z.number().int().nonnegative().safe().default(0),
+        })
+        .safeParse(options);
+      if (!page.success) throw toSdkError(null, 'VALIDATION_FAILED');
+      return (await config.storage.listPendingOperations(page.data)).slice(0, page.data.limit);
     },
     collection,
     sync: (opts) => executeSyncCycle('both', opts?.signal),
@@ -707,38 +841,49 @@ export function createSyncClient<const TCollections extends readonly CollectionD
         if (!target || target.status !== 'open') {
           throw new SdkError({
             code: 'VALIDATION_FAILED',
-            message: `Open conflict "${input.conflictId}" not found.`,
+            message: 'Open conflict not found.',
           });
         }
         const def = collectionMap.get(target.collection);
-        if (def) {
-          const parsed = def.schema.safeParse({ ...input.resolvedData, id: target.recordId });
-          if (!parsed.success) {
-            throw new SdkError({
-              code: 'VALIDATION_FAILED',
-              message: `Resolved payload failed schema validation for "${target.collection}".`,
-            });
-          }
+        if (!def) throw toSdkError(null, 'SCHEMA_INCOMPATIBLE');
+        const parsed = def.schema.safeParse({ ...input.resolvedData, id: target.recordId });
+        if (!parsed.success) {
+          throw new SdkError({
+            code: 'VALIDATION_FAILED',
+            message: `Resolved payload failed schema validation for "${target.collection}".`,
+          });
         }
         const resolvedRecord: StoredRecordEnvelope = {
           id: target.recordId,
           collection: target.collection,
-          data: { ...input.resolvedData, id: target.recordId },
+          data: parsed.data,
           revision: Math.max(target.localRevision, target.remoteRevision) + 1,
           deleted: false,
           updatedAt: new Date().toISOString(),
         };
-        await config.storage.resolveConflictRecord(target.conflictId, resolvedRecord);
-        return resolvedRecord;
+        assertUsable();
+        const resolving = config.storage.resolveConflictRecord(target.conflictId, resolvedRecord);
+        writes.add(resolving);
+        await resolving.finally(() => writes.delete(resolving));
+        emit('change', { collection: target.collection, recordId: target.recordId });
+        await emitStatus().catch(report);
+        return (await config.storage.get(target.collection, target.recordId)) ?? resolvedRecord;
       },
     },
     consistency: {
       async createManifest(collectionName) {
         assertUsable();
-        const records = await config.storage.list(collectionName, {
-          limit: maxQueryLimit,
-          includeDeleted: true,
-        });
+        const records: StoredRecordEnvelope[] = [];
+        for (;;) {
+          const page = await config.storage.list(collectionName, {
+            limit: maxQueryLimit,
+            offset: records.length,
+            includeDeleted: true,
+          });
+          records.push(...page);
+          if (records.length > 10000) throw toSdkError(null, 'RESOURCE_LIMIT_EXCEEDED');
+          if (page.length < maxQueryLimit) break;
+        }
         const sorted = [...records].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
         const digests: string[] = [];
         for (const rec of sorted) {

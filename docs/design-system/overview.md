@@ -6,7 +6,7 @@
 
 - [Brand identity & logo](./brand.md)
 - [Color tokens & contrast](./color-tokens.md)
-- [Typography (Geist Sans & Mono)](./typography.md)
+- [Typography](./typography.md)
 - [Spacing, heights & layout tokens](./spacing.md)
 - [Component inventory & APIs](./components.md)
 - [Responsive layout patterns](./responsive-layouts.md)
@@ -25,9 +25,9 @@
 
 Wrap the root application with `ThemeProvider`, `MotionProvider`, `TooltipProvider`, and `ToastProvider` once.
 
-## Component Laboratory
+## Design System portal
 
-In local development (`pnpm dev`), open `/dev/design-system` to inspect all 22 interactive component sections. The laboratory is dynamically imported solely when `import.meta.env.DEV` is `true` and is statically excluded from production builds.
+In local development, open `/dev/design-system` for the Design System. Browse foundations, search for a prop or token, and use Preview and Code to compare local examples. The portal uses the standalone documentation layout outside the application shell. Its articles and source inventory load only in development. Run `pnpm check:docs` to audit coverage.
 
 ## Known Limitations
 

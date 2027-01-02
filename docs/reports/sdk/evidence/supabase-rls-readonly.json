@@ -1,0 +1,11 @@
+{
+  "capturedAt": "2027-01-02",
+  "mode": "read-only aggregate via npx supabase db query --remote --read-only",
+  "query": "SELECT count(*) AS total_tables, count(*) FILTER (WHERE rowsecurity) AS rls_enabled_tables, array_agg(tablename ORDER BY tablename) FILTER (WHERE NOT rowsecurity) AS tables_without_rls FROM pg_tables WHERE schemaname = 'public';",
+  "result": {
+    "total_tables": 69,
+    "rls_enabled_tables": 69,
+    "tables_without_rls": null
+  },
+  "note": "Read-only check only; no hosted writes, schema changes, or credential values recorded."
+}

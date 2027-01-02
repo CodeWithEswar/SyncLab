@@ -13,6 +13,18 @@
     "./testing": {
       "types": "./dist/testing/index.d.ts",
       "import": "./dist/testing/index.js"
+    },
+    "./sqlite": {
+      "types": "./dist/sqlite.d.ts",
+      "import": "./dist/sqlite.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "import": "./dist/node.js"
+    },
+    "./crdt": {
+      "types": "./dist/crdt.d.ts",
+      "import": "./dist/crdt.js"
     }
   },
   "files": [
@@ -23,7 +35,7 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node generate.mjs && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src",
     "lint:fix": "eslint src --fix",
@@ -33,7 +45,9 @@
   "dependencies": {
     "@synclab/algorithms": "workspace:*",
     "@synclab/protocol": "workspace:*",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "@synclab/core": "workspace:*",
+    "@synclab/sqlite-adapter": "workspace:*"
   },
   "devDependencies": {
     "@synclab/config": "workspace:*",
@@ -41,5 +55,7 @@
     "fast-check": "^5.0.1",
     "typescript": "^5.8.3",
     "vitest": "^4.1.12"
-  }
+  },
+  "types": "./dist/index.d.ts",
+  "license": "UNLICENSED"
 }

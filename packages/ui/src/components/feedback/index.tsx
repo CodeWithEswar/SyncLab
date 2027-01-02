@@ -66,7 +66,7 @@ export function Alert({ tone = 'neutral', title, description, action, className 
     >
       <Icon name={TONE_ICON[tone]} size={16} className="mt-0.5 shrink-0" />
       <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <div className="min-w-[10rem] flex-1">
+        <div className="min-w-[min(100%,10rem)] flex-1">
           <p className="font-medium text-[var(--foreground)]">{title}</p>
           {description ? (
             <p className="mt-0.5 text-xs leading-relaxed text-[var(--foreground-secondary)]">
@@ -74,7 +74,7 @@ export function Alert({ tone = 'neutral', title, description, action, className 
             </p>
           ) : null}
         </div>
-        {action ? <div className="shrink-0">{action}</div> : null}
+        {action ? <div className="w-full min-w-0 max-w-full sm:w-auto">{action}</div> : null}
       </div>
     </div>
   );

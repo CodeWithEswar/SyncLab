@@ -63,6 +63,30 @@ export class SnapshotBootstrapEngine {
     let afterRecordId: SnapshotBootstrapRequestV1['afterRecordId'];
     let lastManifest: SnapshotManifest | null = null;
     let pagesStaged = 0;
+    let seen = 0;
+    let complete = false;
+    const local = this.store.getScopeContext();
+    const starting = this.store.getCheckpoint(context.streamId)?.cursorSequence;
+    const failed = (errorMessage: string): BootstrapExecutionSummary => ({
+      runId,
+      lifecycle: options.signal?.aborted ? 'cancelled' : 'failed',
+      snapshotId: snapshotId ?? null,
+      boundaryCursor: lastManifest?.boundaryCursor ?? null,
+      pagesStaged,
+      recordsActivated: 0,
+      preservedPendingCount: 0,
+      conflictsRecorded: 0,
+      durationMs: performance.now() - startedMs,
+      errorMessage,
+    });
+    if (
+      local.workspaceId !== context.workspaceId ||
+      local.projectId !== context.projectId ||
+      local.deviceId !== context.deviceId ||
+      local.accountId !== context.accountId ||
+      local.isGuest !== context.isGuest
+    )
+      return failed('Snapshot scope mismatch.');
 
     for (let page = 0; page < maxPages; page += 1) {
       if (options.signal?.aborted) {
@@ -153,6 +177,33 @@ export class SnapshotBootstrapEngine {
         };
       }
 
+      if (
+        options.signal?.aborted ||
+        res.response.requestId !== request.requestId ||
+        !manifest.complete ||
+        Date.parse(manifest.expiresAt) <= this.clock().getTime() ||
+        records.length > pageSize ||
+        seen + records.length > manifest.totalRecords ||
+        manifest.totalRecords > maxPages * pageSize ||
+        (lastManifest &&
+          (manifest.snapshotId !== lastManifest.snapshotId ||
+            manifest.boundaryCursor !== lastManifest.boundaryCursor ||
+            manifest.totalRecords !== lastManifest.totalRecords ||
+            manifest.expiresAt !== lastManifest.expiresAt)) ||
+        (hasMore
+          ? !nextAfterRecordId || nextAfterRecordId !== records.at(-1)?.recordId
+          : nextAfterRecordId !== null)
+      )
+        return failed('Snapshot changed, expired or exceeded the page budget.');
+      let previous = afterRecordId;
+      for (const record of records) {
+        if (previous && record.recordId <= previous)
+          return failed('Snapshot page order is invalid.');
+        previous = record.recordId;
+      }
+      seen += records.length;
+      complete = !hasMore && seen === manifest.totalRecords;
+      if (!hasMore && !complete) return failed('Incomplete snapshot.');
       this.store.stageSnapshotPage(manifest, records);
       snapshotId = manifest.snapshotId;
       lastManifest = manifest;
@@ -164,6 +215,12 @@ export class SnapshotBootstrapEngine {
       afterRecordId = nextAfterRecordId;
     }
 
+    if (
+      !complete ||
+      options.signal?.aborted ||
+      this.store.getCheckpoint(context.streamId)?.cursorSequence !== starting
+    )
+      return failed('Snapshot activation cancelled or incomplete.');
     if (!lastManifest) {
       return {
         runId,
@@ -186,6 +243,7 @@ export class SnapshotBootstrapEngine {
       this.clock().toISOString(),
     );
 
+    if (!activation.activated) return failed('Snapshot activation refused.');
     return {
       runId,
       lifecycle: activation.conflictsRecorded > 0 ? 'partially_completed' : 'completed',

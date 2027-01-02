@@ -39,7 +39,14 @@ export type LocalStorageErrorCode =
   | 'CONSTRAINT_VIOLATION'
   | 'STORAGE_QUOTA_EXCEEDED'
   | 'DATABASE_LOCK_UNAVAILABLE'
-  | 'OPERATION_OUTCOME_UNKNOWN';
+  | 'OPERATION_OUTCOME_UNKNOWN'
+  | 'ENCRYPTION_UNAVAILABLE'
+  | 'ENCRYPTION_LOCKED'
+  | 'ENCRYPTION_WRONG_PASSPHRASE'
+  | 'ENCRYPTION_ALREADY_ENABLED'
+  | 'ENCRYPTION_NOT_ENABLED'
+  | 'ENCRYPTION_INVALID_ENVELOPE'
+  | 'ENCRYPTION_PASSPHRASE_WEAK';
 
 export type LocalErrorDisposition =
   'retryable' | 'non-retryable' | 'user-action' | 'recovery-required' | 'outcome-unknown';
@@ -65,6 +72,13 @@ const DEFAULT_ERROR_DISPOSITION: Readonly<Record<LocalStorageErrorCode, LocalErr
   STORAGE_QUOTA_EXCEEDED: 'user-action',
   DATABASE_LOCK_UNAVAILABLE: 'user-action',
   OPERATION_OUTCOME_UNKNOWN: 'outcome-unknown',
+  ENCRYPTION_UNAVAILABLE: 'user-action',
+  ENCRYPTION_LOCKED: 'user-action',
+  ENCRYPTION_WRONG_PASSPHRASE: 'user-action',
+  ENCRYPTION_ALREADY_ENABLED: 'non-retryable',
+  ENCRYPTION_NOT_ENABLED: 'non-retryable',
+  ENCRYPTION_INVALID_ENVELOPE: 'recovery-required',
+  ENCRYPTION_PASSPHRASE_WEAK: 'user-action',
 };
 
 export class LocalStorageError extends Error {
@@ -262,6 +276,19 @@ export interface LocalDatabaseRegistryEntry {
   readonly lastIntegrityCheck: IntegrityCheckResult | null;
 }
 
+export type EncryptionStatusState = 'disabled' | 'locked' | 'unlocked' | 'unavailable';
+
+export interface LocalEncryptionStatus {
+  readonly state: EncryptionStatusState;
+  readonly algorithm: 'A256GCM' | null;
+  readonly kdf: 'PBKDF2-SHA256' | null;
+  readonly kdfIterations: number | null;
+  readonly keyId: string | null;
+  readonly scope: 'payload-columns' | null;
+  readonly enabledAt: string | null;
+  readonly rotatedAt: string | null;
+}
+
 export interface LocalDiagnosticsSnapshot {
   readonly pendingOperations?: number;
   readonly queueStates?: Readonly<Record<string, number>>;
@@ -271,6 +298,10 @@ export interface LocalDiagnosticsSnapshot {
   readonly schemaVersion: number;
   readonly collectionCount: number;
   readonly recordCount: number;
+  readonly pageCount?: number;
+  readonly pageSize?: number;
+  readonly databaseSizeBytes?: number;
+  readonly encryption?: LocalEncryptionStatus;
   readonly lastOperationDurationMs: number | null;
   readonly lastIntegrityCheck: IntegrityCheckResult | null;
   readonly lastError: SerializedLocalStorageError | null;
@@ -325,6 +356,12 @@ export const workerActionSchema = z.enum([
   'getDiagnostics',
   'getTableCounts',
   'listTableRows',
+  'getEncryptionStatus',
+  'enableEncryption',
+  'unlockEncryption',
+  'lockEncryption',
+  'rotateEncryptionPassphrase',
+  'disableEncryption',
 ]);
 
 export interface TableRowsPage {

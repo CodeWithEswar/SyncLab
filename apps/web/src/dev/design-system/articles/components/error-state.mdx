@@ -1,0 +1,31 @@
+# Error State
+
+Explains a failed task and offers a safe recovery.
+
+export const members = 'ErrorState RetryAction InlineError';
+
+## Playground
+
+<Playground />
+
+## Usage
+
+Use InlineError near a field and ErrorState for a failed region. Only retry a write when its outcome is known or retry is idempotent.
+
+<Imports />
+
+<Variants />
+
+## Props
+
+<PropsTable />
+
+## Accessibility and layout
+
+Use Tab to check the focus indicator. Compare pointer and keyboard activation, then check that unavailable actions cannot be submitted. Check the narrowest container first. Let labels wrap and keep technical overflow inside its own region.
+
+## In SyncLab
+
+<Usage />
+
+<Related />

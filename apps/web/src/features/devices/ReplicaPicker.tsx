@@ -2,7 +2,7 @@ import { useSearchParams } from 'react-router';
 import { Badge, Button, Card, Icon, Select, cn } from '@synclab/ui';
 import { DeviceArtwork } from './DeviceArtwork';
 import { LabOperations } from './LabOperations';
-import { useDeviceRegistry } from './registry';
+import { useDeviceRegistry, type DeviceRegistryScopeOverride } from './registry';
 
 function runtimeTone(runtime: string): 'success' | 'warning' | 'neutral' {
   if (runtime === 'running') return 'success';
@@ -10,8 +10,8 @@ function runtimeTone(runtime: string): 'success' | 'warning' | 'neutral' {
   return 'neutral';
 }
 
-export function useReplicaPicker() {
-  const registry = useDeviceRegistry();
+export function useReplicaPicker(override?: DeviceRegistryScopeOverride) {
+  const registry = useDeviceRegistry(override);
   const { query } = registry;
   const [params, setParams] = useSearchParams();
   const requested = params.get('replica');
@@ -45,12 +45,15 @@ export function useReplicaPicker() {
               })),
             ]}
             onValueChange={(v) =>
-              setParams((old) => {
-                const next = new URLSearchParams(old);
-                if (v === 'browser-primary') next.delete('replica');
-                else next.set('replica', v);
-                return next;
-              })
+              setParams(
+                (old) => {
+                  const next = new URLSearchParams(old);
+                  if (v === 'browser-primary') next.delete('replica');
+                  else next.set('replica', v);
+                  return next;
+                },
+                { replace: true },
+              )
             }
           />
         </div>
@@ -67,11 +70,14 @@ export function useReplicaPicker() {
             size="compact"
             className="whitespace-nowrap"
             onClick={() =>
-              setParams((old) => {
-                const next = new URLSearchParams(old);
-                next.delete('replica');
-                return next;
-              })
+              setParams(
+                (old) => {
+                  const next = new URLSearchParams(old);
+                  next.delete('replica');
+                  return next;
+                },
+                { replace: true },
+              )
             }
           >
             Return to browser

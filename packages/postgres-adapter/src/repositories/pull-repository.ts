@@ -30,6 +30,23 @@ export interface SnapshotPageResult {
 export class PostgresPullRepository {
   constructor(private readonly clientManager: PostgresClientManager) {}
 
+  public async isActiveDevice(
+    workspaceId: string,
+    projectId: string,
+    deviceId: string,
+  ): Promise<boolean> {
+    const conn = await this.clientManager.connect();
+    try {
+      const result = await conn.query(
+        "SELECT 1 FROM public.devices WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND status='active'",
+        [workspaceId, projectId, deviceId],
+      );
+      return result.rowCount === 1;
+    } finally {
+      conn.release();
+    }
+  }
+
   public async pullChanges(
     workspaceId: string,
     projectId: string,
@@ -84,7 +101,7 @@ export class PostgresPullRepository {
            FROM public.change_log
            WHERE workspace_id = $1::uuid AND project_id = $2::uuid
              AND sequence > $3::bigint
-           ORDER BY sequence ASC
+           ORDER BY change_log.sequence ASC
            LIMIT $4`,
           [workspaceId, projectId, afterSequence.toString(10), safeLimit + 1],
         );
@@ -144,7 +161,7 @@ export class PostgresPullRepository {
     snapshotId: string | undefined,
     afterRecordId: string | undefined,
     limit: number,
-  ): Promise<SnapshotPageResult> {
+  ): Promise<SnapshotPageResult | null> {
     const safeLimit = Math.max(1, Math.min(500, Math.trunc(limit)));
     return withTransaction(
       this.clientManager,
@@ -180,11 +197,13 @@ export class PostgresPullRepository {
             `SELECT snapshot_id, boundary_sequence::text, total_records, created_at, expires_at
              FROM public.sync_snapshots
              WHERE workspace_id = $1::uuid AND project_id = $2::uuid AND snapshot_id = $3::uuid
-               AND expires_at > now()
+               AND expires_at > now() AND stream_id=$4 AND created_by=$5::uuid AND complete
              LIMIT 1`,
-            [workspaceId, projectId, snapshotId],
+            [workspaceId, projectId, snapshotId, streamId, actorId],
           );
           manifestRow = existing.rows[0];
+          // Each page runs in its own consistent transaction. Never mix pages across commits.
+          if (!manifestRow || manifestRow.boundary_sequence !== boundarySeq) return null;
         }
 
         if (!manifestRow) {
@@ -211,6 +230,7 @@ export class PostgresPullRepository {
             [newId, workspaceId, projectId, streamId, boundarySeq, total, actorId],
           );
           manifestRow = inserted.rows[0];
+          if (!manifestRow) throw new Error('Snapshot could not be created.');
         }
 
         const recRes = await tx.query<Record<string, unknown>>(
@@ -249,24 +269,20 @@ export class PostgresPullRepository {
         }));
 
         const manifest: SnapshotManifest = {
-          snapshotId: manifestRow?.snapshot_id ?? randomUUID(),
+          snapshotId: manifestRow.snapshot_id,
           workspaceId: workspaceId as SnapshotManifest['workspaceId'],
           projectId: projectId as SnapshotManifest['projectId'],
           streamId: streamId as SnapshotManifest['streamId'],
-          boundaryCursor: formatScopedCursor(
-            workspaceId,
-            projectId,
-            manifestRow?.boundary_sequence ?? boundarySeq,
-          ),
-          totalRecords: Number(manifestRow?.total_records ?? records.length),
+          boundaryCursor: formatScopedCursor(workspaceId, projectId, manifestRow.boundary_sequence),
+          totalRecords: Number(manifestRow.total_records),
           createdAt:
-            manifestRow?.created_at instanceof Date
+            manifestRow.created_at instanceof Date
               ? manifestRow.created_at.toISOString()
-              : String(manifestRow?.created_at ?? new Date().toISOString()),
+              : String(manifestRow.created_at),
           expiresAt:
-            manifestRow?.expires_at instanceof Date
+            manifestRow.expires_at instanceof Date
               ? manifestRow.expires_at.toISOString()
-              : String(manifestRow?.expires_at ?? new Date(Date.now() + 3_600_000).toISOString()),
+              : String(manifestRow.expires_at),
           complete: true,
         };
 

@@ -1,0 +1,24 @@
+# Inbox and activity
+
+The header popover summarizes authorized inbox items. Activity and immutable audit views retain their own timelines and detail inspection. Preferences govern delivery.
+
+export const members =
+  'NotificationInboxPopover NotificationResourceAvatar NotificationPreferencesSection PendingNotificationsDialog WorkspaceActivityTimeline ActivityTimelineSkeleton AuditEventInspectorDialog';
+
+## Interaction and accessibility
+
+Do not open pending notifications for zero unread items. Match the workspace, project or user avatar to the referenced resource. Restrict detail fields to authorized readers.
+
+## Related examples
+
+<Links ids="notifications notification-empty-state notification-status-icon" />
+
+## Feature contracts
+
+These components belong to the web application. Inspect their interfaces here without mounting a live feature runtime.
+
+<PropsTable />
+
+## Usage locations
+
+<Usage />

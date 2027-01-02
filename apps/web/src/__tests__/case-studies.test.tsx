@@ -104,7 +104,7 @@ describe('Case Studies Studio & Detail Page', () => {
     const video = container.querySelector('video');
     expect(video).not.toBeNull();
     expect(video?.getAttribute('src')).toBe(
-      '/case-studies-media/production/offline-first-recovery/output/final.mp4',
+      '/case-studies-media/production/offline-first-recovery/output/final-enhanced.mp4',
     );
     const track = container.querySelector('track[kind="captions"]');
     expect(track?.getAttribute('src')).toBe(

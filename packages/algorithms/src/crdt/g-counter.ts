@@ -27,7 +27,11 @@ function parseCounts(raw: unknown, bounds: CrdtBoundsPolicy): Map<string, bigint
     assertSafeCrdtKey(key);
     assertValidReplicaId(key);
     const valRaw = rec[key];
-    if (typeof valRaw !== 'string' || !DECIMAL_NONNEG_PATTERN.test(valRaw)) {
+    if (
+      typeof valRaw !== 'string' ||
+      valRaw.length > bounds.maxCounterValue.toString().length ||
+      !DECIMAL_NONNEG_PATTERN.test(valRaw)
+    ) {
       throw new Error(`G-Counter value for "${key}" must be a non-negative decimal string.`);
     }
     const val = BigInt(valRaw);
@@ -65,7 +69,7 @@ export function createGCounterType(
     initial: () => ({ counts: {} }),
     apply(state, command, context) {
       assertValidReplicaId(context.replicaId);
-      if (command.amount <= 0n) {
+      if (typeof command.amount !== 'bigint' || command.amount <= 0n) {
         throw new Error('G-Counter increment amount must be strictly positive.');
       }
       const map = parseCounts(state.counts, bounds);

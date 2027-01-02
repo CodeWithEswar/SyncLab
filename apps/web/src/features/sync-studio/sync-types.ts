@@ -56,19 +56,21 @@ export interface LiveChangeLogItem {
 }
 
 export interface LiveCloudOperation {
-  readonly id: string;
+  readonly operationId: string;
   readonly collectionId: string;
-  readonly collectionName: string;
+  readonly collectionName: string | null;
+  readonly collectionSlug: string | null;
   readonly recordId: string;
   readonly deviceId: string | null;
   readonly operationType: 'create' | 'update' | 'delete';
   readonly status: 'pending' | 'applied' | 'conflicted' | 'rejected';
-  readonly schemaVersion: number;
-  readonly baseRevision: string | null;
-  readonly resultingRevision: string | null;
+  readonly protocolVersion: number;
+  readonly baseRevision: number | null;
+  readonly resultRevision: number | null;
+  readonly payloadHash: string;
   readonly errorCode: string | null;
-  readonly createdAt: string;
-  readonly appliedAt: string | null;
+  readonly receivedAt: string;
+  readonly processedAt: string | null;
 }
 
 export interface LiveOperationsResponse {
@@ -129,7 +131,8 @@ export interface LiveRetentionDryRunResponse {
   readonly dryRunOnly: boolean;
 }
 
-export function truncateSyncId(id: string): string {
+export function truncateSyncId(id: string | null | undefined): string {
+  if (!id) return '—';
   if (id.length <= 16) return id;
   return `${id.slice(0, 8)}…${id.slice(-4)}`;
 }

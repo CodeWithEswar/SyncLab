@@ -1,10 +1,29 @@
-export type OperationLocalState = 'committed' | 'failed';
+export type OperationLocalState = 'not_created' | 'committed' | 'failed';
 export type OperationDeliveryState =
-  'queued' | 'in_flight' | 'waiting_retry' | 'outcome_unknown' | 'acknowledged' | 'dead_letter';
+  | 'not_queued'
+  | 'queued'
+  | 'in_flight'
+  | 'waiting_retry'
+  | 'outcome_unknown'
+  | 'acknowledged'
+  | 'dead_letter';
 export type OperationAuthoritativeOutcome =
   'not_yet_verified' | 'accepted' | 'duplicate' | 'rejected' | 'conflicted';
 export type OperationDependencyState = 'clear' | 'blocked';
 export type OperationReceiptState = 'none' | 'lookup_pending' | 'available' | 'missing';
+
+export type DerivedOperationStatus =
+  | 'not_created'
+  | 'pending'
+  | 'queued'
+  | 'processing'
+  | 'awaiting_ack'
+  | 'retry_scheduled'
+  | 'acknowledged'
+  | 'conflicted'
+  | 'failed'
+  | 'dead_letter'
+  | 'recovery_required';
 
 export interface OperationStateDimensions {
   readonly localMutation: OperationLocalState;
@@ -13,6 +32,57 @@ export interface OperationStateDimensions {
   readonly dependency: OperationDependencyState;
   readonly receipt: OperationReceiptState;
   readonly conflictId: string | null;
+}
+
+/**
+ * Validates state-dimension invariants so contradictory states (e.g. `not_created` + `queued`
+ * or `failed` + `acknowledged`) are explicitly caught (`OPS-003`).
+ */
+export function validateOperationStateInvariants(
+  dimensions: OperationStateDimensions,
+): readonly string[] {
+  const issues: string[] = [];
+  if (dimensions.localMutation === 'not_created' && dimensions.delivery !== 'not_queued') {
+    issues.push('Uncreated operation cannot have an active delivery state.');
+  }
+  if (dimensions.localMutation === 'failed' && dimensions.delivery === 'acknowledged') {
+    issues.push('Failed local mutation cannot be marked acknowledged.');
+  }
+  if (
+    dimensions.delivery === 'acknowledged' &&
+    dimensions.authoritativeOutcome === 'not_yet_verified'
+  ) {
+    issues.push('Acknowledged operation must carry a verified authoritative outcome.');
+  }
+  if (dimensions.authoritativeOutcome === 'conflicted' && !dimensions.conflictId) {
+    issues.push('Conflicted operation should reference a conflict identifier.');
+  }
+  return issues;
+}
+
+/**
+ * Single centralized status derivation used across inspector lists, KPIs, and detail sheets (`OPS-003`).
+ */
+export function deriveOperationStatus(dimensions: OperationStateDimensions): DerivedOperationStatus {
+  if (dimensions.localMutation === 'not_created') return 'not_created';
+  if (dimensions.authoritativeOutcome === 'conflicted') return 'conflicted';
+  if (dimensions.delivery === 'dead_letter') return 'dead_letter';
+  if (dimensions.authoritativeOutcome === 'rejected') return 'failed';
+  if (dimensions.localMutation === 'failed') return 'failed';
+  if (
+    dimensions.delivery === 'acknowledged' &&
+    (dimensions.authoritativeOutcome === 'accepted' ||
+      dimensions.authoritativeOutcome === 'duplicate')
+  ) {
+    return 'acknowledged';
+  }
+  if (dimensions.delivery === 'outcome_unknown') {
+    return dimensions.receipt === 'available' ? 'recovery_required' : 'awaiting_ack';
+  }
+  if (dimensions.delivery === 'waiting_retry') return 'retry_scheduled';
+  if (dimensions.delivery === 'in_flight') return 'processing';
+  if (dimensions.delivery === 'queued') return 'queued';
+  return 'pending';
 }
 
 export type OperationBlockerKind =
@@ -116,9 +186,21 @@ export function redactDiagnosticPayload(value: unknown, depth = 0): unknown {
   return out;
 }
 
+const TRACE_CATEGORY_ORDER: Readonly<Record<OperationTraceEvent['category'], number>> = {
+  mutation: 0,
+  outbox: 1,
+  lease: 2,
+  transport: 3,
+  receipt: 4,
+  conflict: 5,
+  reconciliation: 6,
+  checkpoint: 7,
+};
+
 /**
  * Deterministic, read-only trace projection preserving event identity and honest completeness (`OPS-021`, `OPS-022`).
- * Never fabricates missing server or transport spans.
+ * Orders strictly by observed timestamp; when two events share the exact same timestamp, uses lifecycle category
+ * order purely for deterministic display without fabricating causal timestamps or missing spans.
  */
 export function projectOperationTrace(
   operationId: string,
@@ -143,8 +225,15 @@ export function projectOperationTrace(
     }
   }
   const sorted = [...dedup.values()].sort((a, b) => {
+    const aMs = Date.parse(a.observedAt);
+    const bMs = Date.parse(b.observedAt);
+    if (Number.isFinite(aMs) && Number.isFinite(bMs) && aMs !== bMs) {
+      return aMs - bMs;
+    }
     const tCmp = a.observedAt.localeCompare(b.observedAt);
-    return tCmp !== 0 ? tCmp : a.eventId.localeCompare(b.eventId);
+    if (tCmp !== 0) return tCmp;
+    const cCmp = TRACE_CATEGORY_ORDER[a.category] - TRACE_CATEGORY_ORDER[b.category];
+    return cCmp !== 0 ? cCmp : a.eventId.localeCompare(b.eventId);
   });
 
   if (sorted.length === 0) {
@@ -187,6 +276,399 @@ export type DeadLetterRecoveryAction =
   | 'resolve_conflict'
   | 'create_linked_correction'
   | 'manual_investigation';
+
+export type OperationRecoveryFailureKind =
+  | 'unknown_outcome'
+  | 'transient_exhausted'
+  | 'conflict'
+  | 'invalid_payload'
+  | 'domain_constraint';
+
+export type RecoveryEligibilityState =
+  | 'not_required'
+  | 'pending_delivery'
+  | 'reconciliation_required'
+  | 'retry_eligible'
+  | 'conflict_resolution'
+  | 'correction_required'
+  | 'dead_letter'
+  | 'unavailable';
+
+export interface RecoveryEligibilityInput {
+  readonly operationId: string;
+  readonly dimensions: OperationStateDimensions;
+  readonly authorized: boolean;
+  readonly hasReceiptLookup: boolean;
+  readonly projectActive?: boolean;
+  readonly storageAvailable?: boolean;
+  readonly leaseOwnedByAnother?: boolean;
+  readonly retryEligible?: boolean;
+  readonly failureKind?: OperationRecoveryFailureKind | null;
+  readonly errorCode?: string | null;
+}
+
+export interface RecoveryEligibilityResult {
+  readonly operationId: string;
+  readonly state: RecoveryEligibilityState;
+  readonly label: string;
+  readonly summary: string;
+  readonly eligibilityLabel: string;
+  readonly preservesOriginalEnvelope: true;
+  readonly generatesNewOperationId: boolean;
+  readonly eligibleActions: readonly DeadLetterRecoveryAction[];
+  readonly blockedReasons: readonly string[];
+  readonly technicalNote: string;
+}
+
+export function formatRecoveryActionLabel(action: DeadLetterRecoveryAction): string {
+  switch (action) {
+    case 'reconcile_receipt':
+      return 'Reconcile receipt';
+    case 'resume_same_operation':
+      return 'Resume operation';
+    case 'resolve_conflict':
+      return 'Resolve conflict';
+    case 'create_linked_correction':
+      return 'Create linked correction';
+    case 'manual_investigation':
+      return 'Manual investigation';
+  }
+}
+
+export function formatOperationDimensionLabel(value: string): string {
+  switch (value) {
+    case 'not_created':
+      return 'Not created';
+    case 'not_queued':
+      return 'Not queued';
+    case 'committed':
+      return 'Committed';
+    case 'failed':
+      return 'Failed';
+    case 'queued':
+      return 'Queued';
+    case 'in_flight':
+      return 'In flight';
+    case 'waiting_retry':
+      return 'Waiting for retry';
+    case 'outcome_unknown':
+      return 'Outcome unknown';
+    case 'acknowledged':
+      return 'Acknowledged';
+    case 'dead_letter':
+      return 'Dead letter';
+    case 'not_yet_verified':
+      return 'Not yet verified';
+    case 'accepted':
+      return 'Accepted';
+    case 'duplicate':
+      return 'Duplicate';
+    case 'rejected':
+      return 'Rejected';
+    case 'conflicted':
+      return 'Conflicted';
+    case 'clear':
+      return 'Clear';
+    case 'blocked':
+      return 'Blocked';
+    case 'none':
+      return 'None recorded';
+    case 'lookup_pending':
+      return 'Lookup pending';
+    case 'available':
+      return 'Available';
+    case 'missing':
+      return 'Missing';
+    default:
+      return value;
+  }
+}
+
+export function formatTraceCompletenessLabel(completeness: TraceCompleteness): string {
+  switch (completeness) {
+    case 'complete-for-recorded-boundary':
+      return 'Complete (recorded boundary)';
+    case 'partial':
+      return 'Partial trace';
+    case 'unavailable':
+      return 'Unavailable';
+    case 'redacted':
+      return 'Redacted';
+  }
+}
+
+/**
+ * Centralized domain-level recovery eligibility evaluator consumed by both UI and API surfaces.
+ * Prevents healthy/acknowledged or normal pending operations from exposing dead-letter actions,
+ * while strictly enforcing immutable envelopes and original operation identity (`OPS-001`–`012`).
+ */
+export function evaluateOperationRecoveryEligibility(
+  input: RecoveryEligibilityInput,
+): RecoveryEligibilityResult {
+  const projectActive = input.projectActive ?? true;
+  const storageAvailable = input.storageAvailable ?? true;
+  const leaseOwnedByAnother = input.leaseOwnedByAnother ?? false;
+  const { dimensions } = input;
+
+  // 1. Completed / fully acknowledged lifecycle — never expose recovery actions.
+  if (
+    dimensions.localMutation === 'committed' &&
+    dimensions.delivery === 'acknowledged' &&
+    (dimensions.authoritativeOutcome === 'accepted' ||
+      dimensions.authoritativeOutcome === 'duplicate')
+  ) {
+    return {
+      operationId: input.operationId,
+      state: 'not_required',
+      label: 'No recovery required',
+      summary: 'The operation has completed its required synchronization lifecycle.',
+      eligibilityLabel: 'Not required',
+      preservesOriginalEnvelope: true,
+      generatesNewOperationId: false,
+      eligibleActions: [],
+      blockedReasons: [],
+      technicalNote:
+        'Operation envelope remains immutable and retains its original operation ID (OPS-001, OPS-002, OPS-010).',
+    };
+  }
+
+  // 2. Unavailable observations or local storage offline.
+  if (dimensions.localMutation === 'not_created' || !storageAvailable) {
+    const blockedReasons: string[] = [];
+    if (dimensions.localMutation === 'not_created') {
+      blockedReasons.push('No durable local mutation has been created for this operation yet.');
+    }
+    if (!storageAvailable) {
+      blockedReasons.push('Required storage observations are currently unavailable.');
+    }
+    return {
+      operationId: input.operationId,
+      state: 'unavailable',
+      label: 'Recovery status unavailable',
+      summary: 'Required operation observations are missing. Do not assume recovery is safe.',
+      eligibilityLabel: 'Unavailable',
+      preservesOriginalEnvelope: true,
+      generatesNewOperationId: false,
+      eligibleActions: [],
+      blockedReasons,
+      technicalNote:
+        'Verify durable persistence and receipt state before issuing any recovery command (OPS-007, OPS-008).',
+    };
+  }
+
+  // 3. Normal queued or in-flight delivery is not a recovery failure.
+  if (
+    (dimensions.delivery === 'queued' || dimensions.delivery === 'in_flight') &&
+    dimensions.authoritativeOutcome === 'not_yet_verified'
+  ) {
+    return {
+      operationId: input.operationId,
+      state: 'pending_delivery',
+      label: 'Normal delivery in progress',
+      summary:
+        dimensions.delivery === 'in_flight'
+          ? 'This operation is currently being processed. No recovery action is needed.'
+          : 'This operation is awaiting normal synchronization delivery.',
+      eligibilityLabel: 'Not required',
+      preservesOriginalEnvelope: true,
+      generatesNewOperationId: false,
+      eligibleActions: [],
+      blockedReasons: leaseOwnedByAnother
+        ? ['Operation is currently leased by another active worker (OPS-015).']
+        : [],
+      technicalNote:
+        'Normal delivery preserves queue scheduling, dependencies, and lease ownership (OPS-014, OPS-015).',
+    };
+  }
+
+  // 4. Authoritative conflict requires Conflict Studio resolution.
+  if (dimensions.authoritativeOutcome === 'conflicted') {
+    const blockedReasons: string[] = [];
+    if (!input.authorized) {
+      blockedReasons.push('You do not have permission to resolve conflicts in this project.');
+    } else if (!projectActive) {
+      blockedReasons.push('Project must be active before resolving conflicts.');
+    } else {
+      blockedReasons.push('Conflicts must be resolved in Conflict Studio.');
+    }
+    return {
+      operationId: input.operationId,
+      state: 'conflict_resolution',
+      label: 'Conflict resolution required',
+      summary:
+        'The server detected a concurrent update conflict. The original operation remains immutable.',
+      eligibilityLabel: input.authorized && projectActive ? 'Conflict Studio' : 'Restricted',
+      preservesOriginalEnvelope: true,
+      generatesNewOperationId: false,
+      eligibleActions:
+        input.authorized && projectActive ? ['resolve_conflict', 'manual_investigation'] : [],
+      blockedReasons,
+      technicalNote: 'Original conflicted operation stays immutable for audit history (OPS-011).',
+    };
+  }
+
+  // 5. Unknown outcome / lost acknowledgement requires receipt reconciliation.
+  if (dimensions.delivery === 'outcome_unknown') {
+    const plan = planDeadLetterRecovery({
+      operationId: input.operationId,
+      failureKind: 'unknown_outcome',
+      authorized: input.authorized && projectActive,
+      hasReceiptLookup: input.hasReceiptLookup,
+    });
+    const extraBlocks: string[] = [];
+    if (!projectActive) extraBlocks.push('Project is archived or inactive.');
+    if (leaseOwnedByAnother) {
+      extraBlocks.push('Another worker currently holds the active lease (OPS-015).');
+    }
+    const eligibleActions = leaseOwnedByAnother
+      ? plan.eligibleActions.filter((a) => a === 'manual_investigation')
+      : plan.eligibleActions;
+
+    return {
+      operationId: input.operationId,
+      state: 'reconciliation_required',
+      label:
+        dimensions.receipt === 'available'
+          ? 'Receipt ready to apply'
+          : 'Reconciliation required',
+      summary:
+        dimensions.receipt === 'available'
+          ? 'An authoritative receipt exists. Reconcile and apply it locally without duplicating the effect.'
+          : 'The authoritative commit outcome is unknown. Reconcile the original receipt before retrying.',
+      eligibilityLabel: eligibleActions.includes('reconcile_receipt')
+        ? 'Eligible'
+        : input.authorized
+          ? 'Manual review'
+          : 'Restricted',
+      preservesOriginalEnvelope: true,
+      generatesNewOperationId: false,
+      eligibleActions,
+      blockedReasons: [...plan.blockedReasons, ...extraBlocks],
+      technicalNote: plan.notice,
+    };
+  }
+
+  // 6. Retry scheduled / waiting retry.
+  if (dimensions.delivery === 'waiting_retry') {
+    const canRetry =
+      input.authorized &&
+      projectActive &&
+      !leaseOwnedByAnother &&
+      (input.retryEligible ?? true);
+    const blockedReasons: string[] = [];
+    if (!input.authorized) {
+      blockedReasons.push('You do not have permission to execute recovery actions.');
+    }
+    if (!projectActive) blockedReasons.push('Project is archived or inactive.');
+    if (leaseOwnedByAnother) {
+      blockedReasons.push('Another worker currently holds the active lease (OPS-015).');
+    }
+    if (input.retryEligible === false) {
+      blockedReasons.push('Retry policy currently disallows immediate retry (OPS-009).');
+    }
+    return {
+      operationId: input.operationId,
+      state: 'retry_eligible',
+      label: canRetry ? 'Retry eligible' : 'Retry waiting',
+      summary: canRetry
+        ? 'A retryable failure occurred. Resuming must preserve the exact original operation identity.'
+        : 'Automatic retry is waiting on policy, lease ownership, or authorization checks.',
+      eligibilityLabel: canRetry ? 'Eligible' : 'Blocked',
+      preservesOriginalEnvelope: true,
+      generatesNewOperationId: false,
+      eligibleActions: canRetry
+        ? input.hasReceiptLookup
+          ? ['resume_same_operation', 'reconcile_receipt']
+          : ['resume_same_operation']
+        : [],
+      blockedReasons,
+      technicalNote: 'Retries must reuse the exact original operation ID (OPS-002, OPS-009, OPS-010).',
+    };
+  }
+
+  // 7. Rejected / permanent domain failure requires linked correction.
+  if (dimensions.authoritativeOutcome === 'rejected') {
+    const failureKind: OperationRecoveryFailureKind =
+      input.failureKind === 'domain_constraint' ? 'domain_constraint' : 'invalid_payload';
+    const plan = planDeadLetterRecovery({
+      operationId: input.operationId,
+      failureKind,
+      authorized: input.authorized && projectActive,
+      hasReceiptLookup: input.hasReceiptLookup,
+    });
+    return {
+      operationId: input.operationId,
+      state: 'correction_required',
+      label: 'Linked correction required',
+      summary: input.errorCode
+        ? `Rejected with ${input.errorCode}. Preserve this record and issue a new linked correction if needed.`
+        : 'This operation was permanently rejected. It cannot be modified or retried under the same key.',
+      eligibilityLabel:
+        input.authorized && projectActive ? 'New linked operation' : 'Restricted',
+      preservesOriginalEnvelope: true,
+      generatesNewOperationId: true,
+      eligibleActions: plan.eligibleActions,
+      blockedReasons: [
+        ...plan.blockedReasons,
+        ...(!projectActive ? ['Project is archived or inactive.'] : []),
+      ],
+      technicalNote: plan.notice,
+    };
+  }
+
+  // 8. Dead-letter operation.
+  if (dimensions.delivery === 'dead_letter') {
+    const failureKind: OperationRecoveryFailureKind = input.failureKind ?? 'transient_exhausted';
+    const plan = planDeadLetterRecovery({
+      operationId: input.operationId,
+      failureKind,
+      authorized: input.authorized && projectActive,
+      hasReceiptLookup: input.hasReceiptLookup,
+    });
+    const extraBlocks: string[] = [];
+    if (!projectActive) extraBlocks.push('Project is archived or inactive.');
+    if (leaseOwnedByAnother) {
+      extraBlocks.push('Another worker currently holds the active lease (OPS-015).');
+    }
+    const eligibleActions = leaseOwnedByAnother
+      ? plan.eligibleActions.filter((a) => a === 'manual_investigation')
+      : plan.eligibleActions;
+
+    return {
+      operationId: input.operationId,
+      state: 'dead_letter',
+      label: 'Dead-letter review required',
+      summary:
+        failureKind === 'transient_exhausted'
+          ? 'Automatic retries are exhausted. Review before resuming with the original operation identity.'
+          : 'This operation requires authorized dead-letter recovery planning.',
+      eligibilityLabel: eligibleActions.length > 0 ? 'Eligible' : 'Restricted',
+      preservesOriginalEnvelope: true,
+      generatesNewOperationId: plan.generatesNewOperationId,
+      eligibleActions,
+      blockedReasons: [...plan.blockedReasons, ...extraBlocks],
+      technicalNote: plan.notice,
+    };
+  }
+
+  // 9. Local failure or unverified partial state.
+  return {
+    operationId: input.operationId,
+    state: 'unavailable',
+    label: 'Manual review required',
+    summary:
+      dimensions.localMutation === 'failed'
+        ? 'The local mutation did not commit durably. Verify storage health before retrying.'
+        : 'Current operation observations are insufficient to determine safe recovery actions.',
+    eligibilityLabel: 'Unavailable',
+    preservesOriginalEnvelope: true,
+    generatesNewOperationId: false,
+    eligibleActions: input.authorized ? ['manual_investigation'] : [],
+    blockedReasons: input.authorized ? [] : ['Authorization required for recovery planning.'],
+    technicalNote:
+      'Never fabricate healthy status or assume rollback without verified evidence (OPS-006, OPS-007).',
+  };
+}
 
 export interface DeadLetterRecoveryPlan {
   readonly operationId: string;
@@ -325,8 +807,8 @@ export const OP_8F21_INITIAL_STATE: Op8f21LifecycleState = {
   serverEffects: 0,
   eventLog: ['01 · Initial authoritative inventory: 100 units'],
   dimensions: {
-    localMutation: 'failed',
-    delivery: 'queued',
+    localMutation: 'not_created',
+    delivery: 'not_queued',
     authoritativeOutcome: 'not_yet_verified',
     dependency: 'clear',
     receipt: 'none',

@@ -71,6 +71,8 @@ export const CRDT_MAP_V1: CrdtType<
           ...state,
           tags: OR_SET_V1.apply(state.tags, cmd.command, context),
         };
+      default:
+        throw new Error('Unsupported CRDT map field.');
     }
   },
   merge(left, right) {
@@ -94,6 +96,10 @@ export const CRDT_MAP_V1: CrdtType<
       throw new Error('Invalid CRDT Map state.');
     }
     const r = input as Record<string, unknown>;
+    const fields = ['displayName', 'completedSessions', 'achievements', 'tags'];
+    if (Object.keys(r).length !== fields.length || !fields.every((k) => Object.hasOwn(r, k))) {
+      throw new Error('Incompatible CRDT Map fields.');
+    }
     return {
       displayName: LWW_REGISTER_V1.validate(r['displayName']),
       completedSessions: G_COUNTER_V1.validate(r['completedSessions']),

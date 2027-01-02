@@ -13,7 +13,7 @@ if (!HTMLElement.prototype.hasPointerCapture) {
   HTMLElement.prototype.hasPointerCapture = () => false;
 }
 if (!HTMLElement.prototype.scrollIntoView) {
-  HTMLElement.prototype.scrollIntoView = () => {};
+  HTMLElement.prototype.scrollIntoView = vi.fn();
 }
 
 const TEST_CONFIG = loadWebConfig({
@@ -69,6 +69,21 @@ describe('Dataset & Transaction Studio (Phase 25)', () => {
     await waitFor(() => expect(screen.getByText('INR 9000.00')).toBeInTheDocument());
     expect(screen.getByText('INR 1000.00')).toBeInTheDocument();
     expect(screen.getByText('duplicate')).toBeInTheDocument();
+
+    // Templates tab: Grid/List toggle, search empty state, and TemplateInspector viewer
+    await user.click(screen.getByRole('tab', { name: 'Templates' }));
+    expect(await screen.findByText('7 templates')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'List view' }));
+    expect(screen.getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: 'Grid view' }));
+    expect(screen.getByRole('button', { name: 'Grid view' })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByRole('button', { name: 'View Inventory Studio' }));
+    expect(await screen.findByText('Required collections')).toBeInTheDocument();
+    expect(screen.getByText('inventory.reserve')).toBeInTheDocument();
+    expect(screen.getByText('inventory.non_negative')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open in Inventory Lab' }));
+    expect(await screen.findByRole('combobox', { name: 'Inventory scenario' })).toBeInTheDocument();
 
     // Synthetic & Import tab
     await user.click(screen.getByRole('tab', { name: 'Synthetic & Import' }));

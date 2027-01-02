@@ -614,3 +614,41 @@ describe('Phase 25 — Collaboration, Generators, Bulk, Import/Export, Snapshots
     expect(stats.pendingOperations).toBe(1);
   });
 });
+
+it('validates opt-in distributed counters against their configured field type and format', async () => {
+  for (const counterType of ['g-counter', 'pn-counter'] as const) {
+    const schema: CollectionSchemaV1 = {
+      ...BASE_PRODUCT_SCHEMA,
+      domainType: 'distributed-counter',
+      fields: [
+        {
+          name: 'counter',
+          label: 'Counter',
+          type: counterType === 'g-counter' ? 'crdt_g_counter' : 'crdt_pn_counter',
+          required: true,
+        },
+      ],
+    };
+    const result = await generateSyntheticDataset({
+      domainType: 'distributed-counter',
+      counterType,
+      seed: 'test',
+      count: 1,
+      schemaVersion: 1,
+    });
+    const counter = result.records[0]?.['counter'];
+    expect(validateRecordAgainstSchema(schema, { counter }).valid).toBe(true);
+    for (const bad of [
+      42,
+      {},
+      {
+        crdtType: counterType,
+        crdtVersion: 1,
+        stateFormatVersion: 1,
+        state: { counts: { alpha: '-1' } },
+      },
+    ]) {
+      expect(validateRecordAgainstSchema(schema, { counter: bad }).valid).toBe(false);
+    }
+  }
+});

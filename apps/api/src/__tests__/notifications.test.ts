@@ -240,7 +240,54 @@ describe('Notifications API security, lifecycle & pagination', () => {
           membership: true,
           invitation: true,
           permissions: true,
+          operations: true,
         },
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('rejects unauthenticated or invalid runtime events and reports honest not_enabled_live without DB', async () => {
+    const app = await createTestApp();
+    try {
+      const unauth = await app.inject({
+        method: 'POST',
+        url: '/v1/notifications/runtime-events',
+        payload: {
+          eventType: 'storage.pool_exhausted',
+          workspaceId: WS_ID,
+        },
+      });
+      expect(unauth.statusCode).toBe(401);
+
+      const badType = await app.inject({
+        method: 'POST',
+        url: '/v1/notifications/runtime-events',
+        headers: { authorization: `Bearer ${ALICE_TOKEN}` },
+        payload: {
+          eventType: 'arbitrary.injected.event',
+          workspaceId: WS_ID,
+        },
+      });
+      expect(badType.statusCode).toBe(400);
+
+      const validNoDb = await app.inject({
+        method: 'POST',
+        url: '/v1/notifications/runtime-events',
+        headers: { authorization: `Bearer ${ALICE_TOKEN}` },
+        payload: {
+          eventType: 'storage.pool_exhausted',
+          workspaceId: WS_ID,
+          errorCode: 'SAH_POOL_EXHAUSTED',
+        },
+      });
+      expect(validNoDb.statusCode).toBe(200);
+      expect(validNoDb.json()).toEqual({
+        recorded: false,
+        deduplicated: false,
+        eventType: 'storage.pool_exhausted',
+        storageStatus: 'not_enabled_live',
       });
     } finally {
       await app.close();

@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import * as fc from 'fast-check';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EXIT_CODES, runCli } from './index.js';
 import { scaffoldProject } from './scaffolding.js';
 import {
@@ -24,6 +24,7 @@ function makeTempDir(): string {
 }
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   while (tempDirs.length > 0) {
     const d = tempDirs.pop();
     if (d) rmSync(d, { recursive: true, force: true });
@@ -31,6 +32,45 @@ afterEach(() => {
 });
 
 describe('@synclab/cli Phase 32 — Commands, Security, Scaffolding, PBT & Process Execution', () => {
+  it('verifies the account before opening a scoped SDK replica and keeps credentials out of output', async () => {
+    const env = {
+      SYNCLAB_API_URL: 'https://sync.example.invalid',
+      SYNCLAB_ACCESS_TOKEN: 'private-session',
+      SYNCLAB_WORKSPACE_ID: crypto.randomUUID(),
+      SYNCLAB_PROJECT_ID: crypto.randomUUID(),
+      SYNCLAB_DEVICE_ID: crypto.randomUUID(),
+      SYNCLAB_TASKS_ID: crypto.randomUUID(),
+      SYNCLAB_REPLICA_DIR: makeTempDir(),
+    };
+    const userId = crypto.randomUUID();
+    const output: string[] = [];
+    const opts = {
+      env,
+      writeStdout: (s: string) => output.push(s),
+      writeStderr: (s: string) => output.push(s),
+    };
+    const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer private-session');
+      if (String(url).endsWith('/v1/me')) return Response.json({ userId });
+      return new Response(null, { status: 403 });
+    });
+    vi.stubGlobal('fetch', fetchImpl);
+    expect((await runCli(['sync', 'run', '--dry-run'], opts)).exitCode).toBe(
+      EXIT_CODES.invalidArgsOrConfig,
+    );
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect((await runCli(['auth', 'status'], opts)).exitCode).toBe(0);
+    expect(
+      (await runCli(['sync', 'status', '--format', 'json'], opts)).envelope?.data,
+    ).toMatchObject({ pendingCount: 0, durablePersistence: true });
+    expect((await runCli(['sync', 'run'], opts)).exitCode).toBe(EXIT_CODES.authzDenied);
+    expect(fetchImpl.mock.calls.map((call) => String(call[0]))).toContain(
+      'https://sync.example.invalid/v1/sync/pull',
+    );
+    env.SYNCLAB_API_URL = 'http://remote.example.invalid';
+    expect((await runCli(['auth', 'status'], opts)).exitCode).toBe(EXIT_CODES.invalidArgsOrConfig);
+    expect(output.join('')).not.toContain(env.SYNCLAB_ACCESS_TOKEN);
+  });
   it('sanitizes ANSI/OSC/CR sequences, blocks path traversal & prototype pollution, and serializes BigInt safely', () => {
     const dirty = '\x1b[31mred\x1b[0m\x1b]0;evil-title\x07\rfake';
     expect(sanitizeTerminalText(dirty)).toBe('redfake');

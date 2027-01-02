@@ -90,9 +90,9 @@ export class PluginHost {
         await entry.plugin.setup(context);
         entry.state = 'active';
         activated.push(name);
-      } catch (err) {
+      } catch {
         entry.state = 'failed';
-        entry.errorMessage = err instanceof Error ? err.message : 'Plugin setup failed.';
+        entry.errorMessage = 'Plugin setup failed.';
         if (!entry.plugin.optional) {
           // Roll back already activated plugins in reverse order before throwing.
           this.activationOrder = activated;

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   CURRENCY_SCALES,
   FinancialLedgerEngine,
@@ -33,8 +34,12 @@ import {
   TableRow,
   Timestamp,
   cn,
+  useToast,
 } from '@synclab/ui';
+import { queryKeys } from '../../lib/realtime/query-keys';
+import { useAuth } from '../auth/providers/AuthProvider';
 import { ExpandableTable } from '../local-storage/ExpandableTable';
+import { postLedgerTransaction } from './datasets-api';
 
 export type LedgerScenarioId = 'lost_ack_retry' | 'compensating_reversal' | 'insufficient_funds';
 
@@ -84,6 +89,8 @@ function badgeTone(status: string): 'success' | 'danger' | 'warning' | 'info' | 
 }
 
 export interface FinancialLedgerPanelProps {
+  readonly apiBaseUrl?: string;
+  readonly isCloudProject?: boolean;
   readonly workspaceId: string;
   readonly projectId: string;
   readonly sourceDevice?: ManagedDeviceRecord | undefined;
@@ -92,12 +99,21 @@ export interface FinancialLedgerPanelProps {
 }
 
 export function FinancialLedgerPanel({
+  apiBaseUrl,
+  isCloudProject = false,
   workspaceId,
   projectId,
   sourceDevice,
   result,
   onResultChange,
 }: FinancialLedgerPanelProps) {
+  const queryClient = useQueryClient();
+  const { notify } = useToast();
+  const { identity, accessMode, getAccessToken } = useAuth();
+  const cloudReady = Boolean(
+    isCloudProject && accessMode === 'authenticated' && apiBaseUrl && workspaceId && projectId,
+  );
+  const [postingToDb, setPostingToDb] = useState(false);
   const [scenario, setScenario] = useState<LedgerScenarioId>(result?.scenario ?? 'lost_ack_retry');
   const [currency, setCurrency] = useState(result?.currency ?? 'INR');
   const [inspectTx, setInspectTx] = useState<JournalTransactionRecord | null>(null);
@@ -274,6 +290,83 @@ export function FinancialLedgerPanel({
     });
   };
 
+  const handlePostLedgerToProject = async () => {
+    if (!cloudReady || !apiBaseUrl || !result) return;
+    setPostingToDb(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) throw new Error('Sign in required.');
+      const runTag = (result.timeline[0]?.at ?? '').replace(/[^0-9]/g, '').slice(0, 14);
+      let posted = 0;
+      let duplicates = 0;
+      let rejected = 0;
+      let lastError: string | null = null;
+
+      for (const tx of result.transactions) {
+        const opId = `led-${runTag}-${tx.operationId}`;
+        try {
+          const res = await postLedgerTransaction(apiBaseUrl, token, projectId, {
+            workspaceId,
+            operationId: opId,
+            currency: tx.currency,
+            description: tx.description,
+            entries: tx.entries.map((e) => ({
+              accountCode: e.accountId,
+              accountName:
+                e.accountId === 'cash'
+                  ? 'Operating Cash'
+                  : e.accountId === 'equity'
+                    ? 'Opening Equity'
+                    : e.accountId === 'escrow'
+                      ? 'Settlement Escrow'
+                      : e.accountId,
+              accountKind: e.accountId === 'equity' ? 'equity' : 'asset',
+              allowNegativeBalance: e.accountId === 'equity',
+              direction: e.direction,
+              amountMinor: e.amountMinor,
+            })),
+          });
+          if (res.status === 'duplicate') duplicates += 1;
+          else posted += 1;
+        } catch (err) {
+          rejected += 1;
+          lastError = err instanceof Error ? err.message : 'Rejected by ledger constraint.';
+        }
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.datasets.ledger(identity?.userId, workspaceId, projectId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.datasets.invariants(identity?.userId, workspaceId, projectId),
+        }),
+      ]);
+
+      notify({
+        title:
+          posted > 0
+            ? `Posted ${posted} journal transaction${posted === 1 ? '' : 's'} to PostgreSQL`
+            : duplicates > 0
+              ? `Already posted (${duplicates} duplicate${duplicates === 1 ? '' : 's'} skipped)`
+              : 'No journal transactions posted',
+        description:
+          rejected > 0
+            ? `${rejected} rejected (${lastError ?? 'constraint violation'}).`
+            : 'Exact BigInt balances and immutable entries updated.',
+        variant: rejected > 0 ? 'warning' : 'success',
+      });
+    } catch (err) {
+      notify({
+        title: 'Unable to post ledger transactions',
+        description: err instanceof Error ? err.message : 'Storage unavailable.',
+        variant: 'error',
+      });
+    } finally {
+      setPostingToDb(false);
+    }
+  };
+
   return (
     <div className="flex w-full min-w-0 flex-col gap-4">
       <Card className="flex w-full min-w-0 flex-col gap-2.5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3.5 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-between sm:p-4">
@@ -312,6 +405,20 @@ export function FinancialLedgerPanel({
             <Icon name="play" size={13} />
             Run scenario
           </Button>
+          {cloudReady && result ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              loading={postingToDb}
+              loadingText="Posting…"
+              className="shrink-0 rounded-full whitespace-nowrap"
+              onClick={() => void handlePostLedgerToProject()}
+            >
+              <Icon name="database" size={13} />
+              Post to project
+            </Button>
+          ) : null}
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
               <Button
@@ -478,12 +585,12 @@ export function FinancialLedgerPanel({
                       />
                     </div>
                     <div className="min-w-0 space-y-0.5">
-                      <div className="flex flex-wrap items-center justify-between gap-1">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <span className="font-medium text-[var(--foreground)]">{step.title}</span>
                         <Timestamp
                           value={step.at}
                           mode="time"
-                          className="text-[0.625rem] text-[var(--foreground-subtle)]"
+                          className="shrink-0 text-[0.6875rem] text-[var(--foreground-muted)]"
                         />
                       </div>
                       <p className="text-[var(--foreground-muted)]">{step.detail}</p>

@@ -1,3 +1,23 @@
 @import 'tailwindcss';
 @source '../../../packages/ui/src';
 @import '@synclab/ui/styles.css';
+
+/* Suppress default browser focus outline on Recharts SVG elements and bars. */
+.recharts-wrapper:focus,
+.recharts-surface:focus,
+.recharts-layer:focus,
+.recharts-bar-rectangle:focus,
+.recharts-rectangle:focus,
+.recharts-tooltip-cursor:focus {
+  outline: none;
+}
+
+.recharts-tooltip-cursor {
+  stroke: none;
+}
+
+.recharts-wrapper:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-navigation);
+}

@@ -27,6 +27,7 @@ const SyncContext = createContext<SyncContextValue | null>(null);
 export interface SyncProviderProps {
   readonly client: SyncClient;
   readonly ownership?: 'external' | 'provider';
+  readonly onDisposeError?: (error: Error) => void;
   readonly autoInitialize?: boolean;
   readonly autoStart?: boolean;
   readonly children: ReactNode;
@@ -42,13 +43,22 @@ export interface SyncProviderProps {
 export function SyncProvider({
   client,
   ownership = 'external',
+  onDisposeError,
   autoInitialize = false,
   autoStart = false,
   children,
 }: SyncProviderProps) {
-  const storeRef = useRef<{ client: SyncClient; store: SyncExternalStore } | null>(null);
+  const storeRef = useRef<{
+    client: SyncClient;
+    store: SyncExternalStore;
+    generation: number;
+  } | null>(null);
   if (!storeRef.current || storeRef.current.client !== client) {
-    storeRef.current = { client, store: createSyncExternalStore(client) };
+    storeRef.current = {
+      client,
+      store: createSyncExternalStore(client),
+      generation: (storeRef.current?.generation ?? 0) + 1,
+    };
   }
   const store = storeRef.current.store;
 
@@ -57,6 +67,21 @@ export function SyncProvider({
     [client, store, ownership],
   );
 
+  // Strict Mode replays effects synchronously. Dispose only after a genuine detach.
+  const attached = useRef<SyncClient | null>(null);
+  useEffect(() => {
+    attached.current = client;
+    return () => {
+      attached.current = null;
+      if (ownership === 'provider')
+        queueMicrotask(() => {
+          if (attached.current !== client)
+            void client
+              .dispose()
+              .catch(() => onDisposeError?.(new Error('SyncProvider could not close its client.')));
+        });
+    };
+  }, [client, ownership, onDisposeError]);
   useEffect(() => {
     let cancelled = false;
 
@@ -80,13 +105,14 @@ export function SyncProvider({
 
     return () => {
       cancelled = true;
-      if (ownership === 'provider') {
-        void client.dispose();
-      }
     };
-  }, [client, store, ownership, autoInitialize, autoStart]);
+  }, [client, store, autoInitialize, autoStart]);
 
-  return <SyncContext.Provider value={contextValue}>{children}</SyncContext.Provider>;
+  return (
+    <SyncContext.Provider key={storeRef.current.generation} value={contextValue}>
+      {children}
+    </SyncContext.Provider>
+  );
 }
 
 export function useSyncContextValue(): SyncContextValue {

@@ -1,0 +1,21 @@
+# Installation
+
+Use the private workspace package from the SyncLab monorepo.
+
+## Local setup
+
+Use the Node and pnpm versions specified in the root package manifest. Install from the repository root. Build workspace packages before running the web app.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm --filter @synclab/web dev
+```
+
+## Dependencies
+
+The UI package declares React and React DOM 19 peers. The web app already includes shared styles and providers. Consumers inside this workspace should declare a workspace dependency and use the [public exports](/dev/design-system/exports).
+
+## Open the portal
+
+Open Design System from the Developer section during local development. No project selection is needed. See the [application quickstart](/docs/getting-started/quickstart) for a full walkthrough.

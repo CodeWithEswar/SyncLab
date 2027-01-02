@@ -1,3 +1,4 @@
+export { SDK_PACKAGE } from './generated.js';
 export {
   SDK_ERROR_CODES,
   SDK_ERROR_METADATA,

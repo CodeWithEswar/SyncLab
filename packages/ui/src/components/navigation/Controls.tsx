@@ -16,8 +16,12 @@ export function Accordion({
   readonly defaultOpen?: boolean;
 }) {
   return (
-    <Collapsible defaultOpen={defaultOpen} className="min-w-0 border-b border-[var(--border)]">
-      <h3>
+    <Collapsible
+      defaultOpen={defaultOpen}
+      data-slot="accordion"
+      className="min-w-0 border-b border-[var(--border)]"
+    >
+      <h3 className="m-0">
         <CollapsibleTrigger
           className={cn(
             'group flex w-full items-center justify-between gap-3 rounded-[var(--radius-navigation)] text-left font-medium hover:text-[var(--foreground-secondary)]',

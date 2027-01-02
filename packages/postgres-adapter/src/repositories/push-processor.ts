@@ -107,6 +107,52 @@ function receiptToAck(
   };
 }
 
+async function recordSyncOperation(
+  tx: { query: PostgresClientManager['query'] },
+  input: {
+    readonly envelope: OperationEnvelopeV1;
+    readonly fingerprint: string;
+    readonly status: 'applied' | 'conflicted' | 'rejected';
+    readonly resultRevision: string | null;
+    readonly errorCode: string | null;
+    readonly processedAtIso: string;
+  },
+): Promise<void> {
+  const { envelope, fingerprint, status, resultRevision, errorCode, processedAtIso } = input;
+  const payloadObj = envelope.operation.type === 'delete' ? {} : envelope.operation.payload;
+  const baseRevision =
+    envelope.baseRevision !== null && /^\d+$/.test(envelope.baseRevision)
+      ? envelope.baseRevision
+      : null;
+  await tx.query(
+    `INSERT INTO public.sync_operations (
+       operation_id, workspace_id, project_id, collection_id, record_id,
+       device_id, operation_type, base_revision, payload, payload_hash,
+       protocol_version, status, result_revision, received_at, processed_at, error_code
+     ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid,
+               $6::uuid, $7::public.operation_type, $8::bigint, $9::jsonb, $10,
+               $11, $12::public.operation_status, $13::bigint, $14::timestamptz, $14::timestamptz, $15)
+     ON CONFLICT (workspace_id, project_id, operation_id) DO NOTHING`,
+    [
+      envelope.operationId,
+      envelope.workspaceId,
+      envelope.projectId,
+      envelope.collectionId,
+      envelope.recordId,
+      envelope.deviceId,
+      envelope.operation.type,
+      baseRevision,
+      JSON.stringify(payloadObj),
+      fingerprint,
+      envelope.protocolVersion,
+      status,
+      resultRevision,
+      processedAtIso,
+      errorCode,
+    ],
+  );
+}
+
 /**
  * Authoritative PostgreSQL push processor (`PUSH-006`, `PUSH-010`, `PUSH-016`–`PUSH-020`).
  * Every operation executes inside ONE PostgreSQL transaction with row-level locking
@@ -156,6 +202,15 @@ export class PostgresPushProcessor {
             };
           }
 
+          if (colRes.rows[0].schema_version !== envelope.schemaVersion) {
+            return {
+              operationId,
+              status: 'rejected',
+              errorCode: 'SCHEMA_VERSION_UNSUPPORTED',
+              message: 'Collection schema version mismatch.',
+            };
+          }
+
           // 2.5. Verify device belongs strictly to (workspaceId, projectId) so
           // unregistered client UUIDs fail honestly instead of throwing a 23503 FK error
           // disguised as a retryable outage.
@@ -163,7 +218,8 @@ export class PostgresPushProcessor {
             `SELECT id
              FROM public.devices
              WHERE workspace_id = $1::uuid AND project_id = $2::uuid AND id = $3::uuid
-             LIMIT 1`,
+               AND status = 'active'
+             LIMIT 1 FOR SHARE`,
             [workspaceId, projectId, deviceId],
           );
           if (!devRes.rows[0]) {
@@ -272,6 +328,14 @@ export class PostgresPushProcessor {
                   nowIso,
                 ],
               );
+              await recordSyncOperation(tx, {
+                envelope,
+                fingerprint,
+                status: 'conflicted',
+                resultRevision: current.revision,
+                errorCode: null,
+                processedAtIso: nowIso,
+              });
               return {
                 operationId,
                 status: 'conflict',
@@ -368,6 +432,14 @@ export class PostgresPushProcessor {
                 nowIso,
               ],
             );
+            await recordSyncOperation(tx, {
+              envelope,
+              fingerprint,
+              status: 'applied',
+              resultRevision: newRev,
+              errorCode: null,
+              processedAtIso: nowIso,
+            });
             return {
               operationId,
               status: 'applied',
@@ -380,6 +452,14 @@ export class PostgresPushProcessor {
 
           // Update or Delete require existing record.
           if (!current) {
+            await recordSyncOperation(tx, {
+              envelope,
+              fingerprint,
+              status: 'rejected',
+              resultRevision: null,
+              errorCode: 'RECORD_NOT_FOUND',
+              processedAtIso: nowIso,
+            });
             return {
               operationId,
               status: 'rejected',
@@ -443,6 +523,14 @@ export class PostgresPushProcessor {
                 nowIso,
               ],
             );
+            await recordSyncOperation(tx, {
+              envelope,
+              fingerprint,
+              status: 'conflicted',
+              resultRevision: current.revision,
+              errorCode: null,
+              processedAtIso: nowIso,
+            });
             return {
               operationId,
               status: 'conflict',
@@ -551,6 +639,14 @@ export class PostgresPushProcessor {
               nowIso,
             ],
           );
+          await recordSyncOperation(tx, {
+            envelope,
+            fingerprint,
+            status: 'applied',
+            resultRevision: nextRev,
+            errorCode: null,
+            processedAtIso: nowIso,
+          });
 
           return {
             operationId,
@@ -655,7 +751,7 @@ export class PostgresPushProcessor {
        FROM public.change_log
        WHERE workspace_id = $1::uuid AND project_id = $2::uuid
          AND sequence > $3::bigint
-       ORDER BY sequence ASC
+       ORDER BY change_log.sequence ASC
        LIMIT $4`,
       [workspaceId, projectId, safeAfter, safeLimit],
     );

@@ -68,7 +68,7 @@ export interface CommandRegistryEntry {
   readonly options: readonly string[];
   readonly exitCodes: readonly ExitCodeValue[];
   readonly example: string;
-  readonly mode: 'local_real' | 'local_status' | 'read_only';
+  readonly mode: 'local_real' | 'local_status' | 'read_only' | 'connected';
 }
 
 export const COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
@@ -123,12 +123,22 @@ export const COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
     mode: 'local_status',
   },
   {
+    id: 'sync run',
+    syntax: 'synclab sync run [--format text|json]',
+    category: 'sync',
+    description: 'Synchronize one bounded cycle for a configured tasks v1 SQLite replica.',
+    options: ['--format'],
+    exitCodes: [0, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12],
+    example: 'synclab sync run --format json',
+    mode: 'connected',
+  },
+  {
     id: 'sync status',
     syntax: 'synclab sync status [--format text|json]',
     category: 'sync',
-    description: 'Display local synchronization runner connectivity status.',
+    description: 'Inspect the tasks v1 SQLite replica for a verified session when configured.',
     options: ['--format'],
-    exitCodes: [EXIT_CODES.ok],
+    exitCodes: [0, 2, 3, 4, 5, 6, 11, 12],
     example: 'synclab sync status --format json',
     mode: 'local_status',
   },
@@ -138,7 +148,7 @@ export const COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
     category: 'config',
     description: 'Display authentication session state without printing tokens.',
     options: ['--format'],
-    exitCodes: [EXIT_CODES.ok, EXIT_CODES.authRequired],
+    exitCodes: [0, 2, 3, 4, 6],
     example: 'synclab auth status --format json',
     mode: 'read_only',
   },

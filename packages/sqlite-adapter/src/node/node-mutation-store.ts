@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { ReplicaDatabase, ReplicaOwner } from '../replica.js';
 import type {
   AtomicMutationTx,
   FaultInjectionPoint,
@@ -8,7 +8,6 @@ import type {
   RecordVersionEntry,
 } from '@synclab/core';
 import type { JsonObject, LocalCollection, LocalRecord } from '@synclab/storage-contracts';
-import type { NodeSqliteAdapter } from './node-sqlite-adapter.js';
 
 function parseJsonObject(raw: unknown): JsonObject {
   if (typeof raw !== 'string') return {};
@@ -56,14 +55,10 @@ function mapOutbox(row: Record<string, unknown>): OutboxEntry {
   };
 }
 
-/**
- * Exposes a raw DatabaseSync handle solely to `NodeSqliteMutationStore` inside
- * the same package while keeping `NodeSqliteAdapter`'s public API safe.
- */
 export class NodeSqliteMutationStore implements LocalMutationStore {
   constructor(
-    private readonly adapter: NodeSqliteAdapter,
-    private readonly dbProvider: () => DatabaseSync,
+    private readonly adapter: ReplicaOwner,
+    private readonly dbProvider: () => ReplicaDatabase,
   ) {}
 
   public getScopeContext(): MutationContext {
@@ -124,6 +119,49 @@ export class NodeSqliteMutationStore implements LocalMutationStore {
             .get() as { last_sequence: number };
           return Number(row.last_sequence);
         },
+        resolveConcurrentUpdate: (conflictId, record, revision, now) => {
+          const match = db
+            .prepare(
+              `SELECT c.id FROM local_sync_conflicts c
+            JOIN local_authoritative_records s ON c.record_id=s.record_id AND c.collection_id=s.collection_id
+            WHERE c.id=? AND c.status='open' AND c.conflict_type='concurrent_update'
+            AND c.record_id=? AND c.collection_id=? AND c.local_revision=? AND c.server_revision=?
+            AND s.server_revision=c.server_revision AND s.deleted_at IS NULL`,
+            )
+            .get(
+              conflictId,
+              record.id,
+              record.collectionId,
+              record.localRevision,
+              String(revision),
+            );
+          const active = db
+            .prepare(
+              `SELECT operation_id,status FROM local_outbox WHERE record_id=? AND status NOT IN ('acknowledged','rejected','dead_letter') LIMIT 2`,
+            )
+            .all(record.id);
+          const op = active[0];
+          if (
+            !match ||
+            active.length !== 1 ||
+            !op ||
+            !record.lastOperationId ||
+            op['operation_id'] !== record.lastOperationId ||
+            (op['status'] !== 'conflict' && op['status'] !== 'pending')
+          )
+            return false;
+          db.prepare(
+            "UPDATE local_outbox SET status='rejected',last_error_code='SUPERSEDED_BY_RESOLUTION',last_transition_at=?,updated_at=? WHERE operation_id=?",
+          ).run(now, now, record.lastOperationId);
+          db.prepare(
+            `INSERT INTO local_queue_events(id,operation_id,from_status,to_status,actor,reason,created_at)
+            VALUES (?,?,?,'rejected','resolution','Superseded by manual resolution',?)`,
+          ).run(crypto.randomUUID(), record.lastOperationId, op['status'], now);
+          db.prepare(
+            "UPDATE local_sync_conflicts SET status='resolved' WHERE record_id=? AND local_revision=? AND status='open'",
+          ).run(record.id, record.localRevision);
+          return true;
+        },
         upsertRecord: (record) => {
           if (fault === 'before-record') throw new Error('Injected fault: before-record');
           db.prepare(
@@ -134,6 +172,7 @@ export class NodeSqliteMutationStore implements LocalMutationStore {
              ON CONFLICT (id) DO UPDATE SET
                payload = excluded.payload,
                local_revision = excluded.local_revision,
+               server_revision = excluded.server_revision,
                schema_version = excluded.schema_version,
                updated_at = excluded.updated_at,
                deleted_at = excluded.deleted_at,
@@ -257,13 +296,15 @@ export class NodeSqliteMutationStore implements LocalMutationStore {
 
   public listRecords(
     collectionId: string,
-    options?: { readonly includeDeleted?: boolean },
+    options?: { readonly includeDeleted?: boolean; limit?: number; offset?: number },
   ): LocalRecord[] {
     const includeDeleted = options?.includeDeleted ?? false;
     const sql = includeDeleted
       ? 'SELECT * FROM local_records WHERE collection_id = ? ORDER BY updated_at DESC'
       : 'SELECT * FROM local_records WHERE collection_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC';
-    const rows = this.dbProvider().prepare(sql).all(collectionId) as Record<string, unknown>[];
+    const rows = this.dbProvider()
+      .prepare(sql + ', id ASC LIMIT ? OFFSET ?')
+      .all(collectionId, options?.limit ?? -1, options?.offset ?? 0);
     return rows.map(mapRecord);
   }
 }

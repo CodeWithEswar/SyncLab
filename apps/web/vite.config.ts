@@ -1,3 +1,5 @@
+import mdx from '@mdx-js/rollup';
+import { designSystemPlugin } from '../../scripts/design-system.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -136,7 +138,13 @@ export default defineConfig(({ command }) => ({
           ]
         : [],
   },
-  plugins: [tailwindcss(), react(), caseStudiesMediaPlugin()],
+  plugins: [
+    mdx({ include: /\/dev\/design-system\/articles\/.*\.mdx$/ }),
+    designSystemPlugin(),
+    tailwindcss(),
+    react(),
+    caseStudiesMediaPlugin(),
+  ],
   envPrefix: 'VITE_',
   optimizeDeps: {
     exclude: ['@synclab/ui', '@sqlite.org/sqlite-wasm'],

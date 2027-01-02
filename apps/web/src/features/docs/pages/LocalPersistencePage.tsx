@@ -175,7 +175,7 @@ export type DatabaseLifecycleState =
   {
     path: 'packages/sqlite-adapter/src/migrations/registry.ts',
     language: 'typescript',
-    code: `export const LOCAL_SCHEMA_VERSION = 19;
+    code: `export const LOCAL_SCHEMA_VERSION = 20;
 
 // Shared, ordered, idempotent local SQLite migrations executed inside
 // single transactions by both Browser WASM and Node adapters (OFF-008).`,
@@ -359,7 +359,7 @@ export function LocalPersistencePage() {
           <Heading id="retained-data">What SyncLab persists locally</Heading>
           <p>
             Both browser and Node SQLite adapters apply the same ordered migrations up to{' '}
-            <InlineCode>LOCAL_SCHEMA_VERSION = 19</InlineCode>:
+            <InlineCode>LOCAL_SCHEMA_VERSION = 20</InlineCode>:
           </p>
           <MdxTable aria-label="Local SQLite persisted tables">
             <MdxTHead>
@@ -446,10 +446,13 @@ export function LocalPersistencePage() {
             </MdxTBody>
           </MdxTable>
           <Accordion title="Local storage security and scope isolation">
-            Browser storage does not provide an independent authorization boundary and is not
-            encrypted at rest by default. SyncLab isolates local databases by account/guest scope
-            using derived identifiers, never stores service-role credentials client-side, and always
-            enforces PostgreSQL RLS when synchronizing.
+            Browser storage does not provide an independent authorization boundary. SyncLab isolates
+            local databases by account/guest scope using derived identifiers, supports opt-in
+            passphrase-protected AES-256-GCM payload encryption for{' '}
+            <InlineCode>local_records</InlineCode>, <InlineCode>local_record_versions</InlineCode>,
+            and <InlineCode>local_outbox</InlineCode> (with SQLite file headers, table names, row
+            counts, and timestamps remaining unencrypted), never stores service-role credentials
+            client-side, and always enforces PostgreSQL RLS when synchronizing.
           </Accordion>
         </section>
 
@@ -489,8 +492,9 @@ export function LocalPersistencePage() {
           <DocsCallout type="important" title="Durability boundaries">
             <p>
               Persistent browser storage is not permanent: users or browsers may clear or evict OPFS
-              data. Local writes never prove remote durability, encryption at rest is not claimed,
-              and in-memory studio state always resets on reload.
+              data. Local writes never prove remote durability, opt-in AES-256-GCM encryption
+              protects payload columns only (not full-file SQLCipher metadata), and in-memory studio
+              state always resets on reload.
             </p>
           </DocsCallout>
         </section>

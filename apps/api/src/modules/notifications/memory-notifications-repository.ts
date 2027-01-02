@@ -117,6 +117,7 @@ export class MemoryNotificationsRepository implements NotificationsRepository {
       membership: 0,
       invitation: 0,
       permissions: 0,
+      operations: 0,
     };
     const byWs = new Map<string, number>();
     let unread = 0;

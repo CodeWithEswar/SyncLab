@@ -90,13 +90,28 @@ describe('@synclab/api Phase 29 observability routes', () => {
       ).statusCode,
     ).toBe(404);
 
+    const metrics = await app.inject({
+      method: 'GET',
+      url: `/v1/projects/${PROJECT_ID}/observability/metrics?workspaceId=${ws.id}`,
+      headers: { authorization: `Bearer ${USERS.alice.token}` },
+    });
+    expect(metrics.statusCode).toBe(200);
+    expect(metrics.json().collectorStatus).toBe('not-configured');
+    expect(metrics.json().runtimeSource).toBe('fastify_process_local');
+    expect(metrics.json().metricsSnapshot.seriesCount).toBeGreaterThanOrEqual(2);
+    expect(metrics.json().apiRuntimeStats.totalRequests).toBeGreaterThanOrEqual(1);
+
     const health = await app.inject({
       method: 'GET',
       url: `/v1/projects/${PROJECT_ID}/observability/health?workspaceId=${ws.id}`,
       headers: { authorization: `Bearer ${USERS.alice.token}` },
     });
     expect(health.statusCode).toBe(200);
+    expect(health.json().components[0].component).toBe('fastify-api');
+    expect(health.json().components[0].status).toBe('healthy');
+    expect(health.json().components[1].component).toBe('otel-collector');
     expect(health.json().components[1].status).toBe('not-configured');
+    expect(health.json().components.length).toBeGreaterThanOrEqual(6);
 
     const slo = await app.inject({
       method: 'POST',

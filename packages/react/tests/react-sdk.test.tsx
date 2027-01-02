@@ -215,3 +215,45 @@ describe('@synclab/react Phase 33 — Provider, External Store, StrictMode & Hoo
     );
   });
 });
+
+it('keeps a provider-owned client alive across StrictMode replay and refreshes on pull', async () => {
+  const client = createSyncClient({
+    workspaceId: 'lab',
+    projectId: 'demo',
+    replicaId: 'browser',
+    collections: [tasks],
+    storage: createInMemoryStorageAdapter(),
+    transport: {
+      ...createMockTransportAdapter(),
+      async pull() {
+        return {
+          nextCursor: 'one',
+          changes: [
+            {
+              collection: 'tasks',
+              id: 't-1',
+              revision: 1,
+              deleted: false,
+              updatedAt: new Date().toISOString(),
+              data: { id: 't-1', title: 'Remote', completed: false },
+            },
+          ],
+        };
+      },
+    },
+  });
+  const tree = render(
+    <StrictMode>
+      <SyncProvider client={client} ownership="provider" autoInitialize autoStart>
+        <TaskHarness />
+      </SyncProvider>
+    </StrictMode>,
+  );
+  await waitFor(() => expect(screen.getByTestId('lifecycle')).toHaveTextContent('running'));
+  await act(async () => {
+    await client.pull();
+  });
+  await waitFor(() => expect(screen.getByTestId('rec-status')).toHaveTextContent('available'));
+  tree.unmount();
+  await waitFor(async () => expect((await client.getStatus()).lifecycle).toBe('disposed'));
+});

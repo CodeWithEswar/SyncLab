@@ -3,8 +3,8 @@ import { Icon } from '@synclab/ui';
 import type { DocsArticle } from './docs-registry';
 
 export interface DocsPaginationProps {
-  readonly prev: DocsArticle | null;
-  readonly next: DocsArticle | null;
+  readonly prev: Pick<DocsArticle, 'path' | 'title' | 'category'> | null;
+  readonly next: Pick<DocsArticle, 'path' | 'title' | 'category'> | null;
 }
 
 /**

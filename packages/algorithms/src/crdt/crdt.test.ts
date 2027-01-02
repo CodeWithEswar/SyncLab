@@ -222,3 +222,19 @@ describe('State-Based CRDTs (Phase 19)', () => {
     );
   });
 });
+
+describe('CRDT integrity boundaries', () => {
+  it('rejects reused and unobserved OR-Set dots across serialized states', () => {
+    const a = { adds: { one: ['A:e1'] }, removedDots: [] };
+    expect(() => OR_SET_V1.merge(a, { adds: { two: ['A:e1'] }, removedDots: [] })).toThrow(
+      /Reused/,
+    );
+    expect(() => OR_SET_V1.validate({ ...a, removedDots: ['B:e2'] })).toThrow(/Unknown/);
+  });
+  it('rejects invalid clock metadata and incompatible map fields', () => {
+    expect(() =>
+      LWW_REGISTER_V1.validate({ ...LWW_REGISTER_V1.initial(), physicalMs: '9'.repeat(80) }),
+    ).toThrow(/bounds/);
+    expect(() => CRDT_MAP_V1.validate({ ...CRDT_MAP_V1.initial(), other: true })).toThrow(/fields/);
+  });
+});

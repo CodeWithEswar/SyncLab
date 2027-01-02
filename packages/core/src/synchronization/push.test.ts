@@ -58,6 +58,28 @@ async function setupSeededSandbox() {
   return { mutStore, mutEngine, queueStore, queueEngine, recStore };
 }
 
+describe('Bounded HTTP responses', () => {
+  it('cancels oversized chunked responses and preserves split UTF-8 characters', async () => {
+    const { readBoundedResponse } = await import('./http-transport.js');
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new Uint8Array(5));
+      },
+      cancel,
+    });
+    expect(await readBoundedResponse(new Response(body), 4)).toBeNull();
+    expect(cancel).toHaveBeenCalledOnce();
+    const split = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new Uint8Array([0xc3]));
+        c.enqueue(new Uint8Array([0xa9]));
+        c.close();
+      },
+    });
+    expect(await readBoundedResponse(new Response(split), 2)).toBe('\u00e9');
+  });
+});
 describe('PushSyncEngine & HttpSyncTransport (Phase 11)', () => {
   it('reconciles applied acknowledgements and preserves newer local edits created while in flight', async () => {
     const { mutStore, mutEngine, queueStore, queueEngine, recStore } = await setupSeededSandbox();

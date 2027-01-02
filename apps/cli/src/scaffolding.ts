@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { CLI_VERSION, type CliConfigV1 } from './contracts.js';
+import { SDK_VERSION } from '@synclab/sdk';
+import { type CliConfigV1 } from './contracts.js';
 import { safeResolveDestination, safeJsonStringify } from './security.js';
 
 export type ScaffoldTemplate = 'node' | 'browser' | 'minimal';
@@ -41,7 +42,7 @@ function buildTemplateFiles(
     "  name: 'tasks',",
     '  schema: taskSchema,',
     '  schemaVersion: 1,',
-    "  conflictPolicy: 'three-way-merge',",
+    "  conflictPolicy: 'manual',",
     '});',
     '',
     'export { createSyncClient };',
@@ -54,10 +55,10 @@ function buildTemplateFiles(
     private: true,
     type: 'module',
     scripts: {
-      start: 'node src/index.js',
+      start: 'node src/index.ts',
     },
     dependencies: {
-      '@synclab/sdk': CLI_VERSION,
+      '@synclab/sdk': SDK_VERSION,
       zod: '^4.6.7',
     },
   };
@@ -68,7 +69,20 @@ function buildTemplateFiles(
     '.env.example': 'SYNCLAB_API_URL=http://localhost:4000\n',
     '.gitignore': 'node_modules/\ndist/\n.env\n.env.local\n*.sqlite\n',
     'src/client.ts': clientSource,
-    'README.md': `# ${name}\n\nScaffolded by \`@synclab/cli\` (${template} template). Zero secrets included.\n`,
+    'src/index.ts': [
+      "import {createSyncClient,tasks} from './client.ts';",
+      "import {createInMemoryStorageAdapter,createMockTransportAdapter} from '@synclab/sdk/testing';",
+      "const client=createSyncClient({workspaceId:'demo',projectId:'tasks',replicaId:'local',collections:[tasks],storage:createInMemoryStorageAdapter(),transport:createMockTransportAdapter()});",
+      'try {',
+      '  await client.initialize();',
+      "  await client.collection('tasks').create({id:crypto.randomUUID(),title:'Offline draft',completed:false});",
+      '  const result=await client.sync();',
+      "  if(result.acknowledgedCount!==1) throw new Error('Missing test receipt');",
+      "  console.log('Temporary memory demo completed with one mock receipt.');",
+      '} finally {await client.dispose();}',
+      '',
+    ].join('\n'),
+    'README.md': `# ${name}\n\nScaffolded by \`@synclab/cli\` (${template} template). Run pnpm start with Node 24 after linking the private SDK and its dependencies. The smoke test uses temporary memory and a mock transport. The configuration file describes your target adapters. See /sdk/examples for the SQLite client.\n`,
   };
 }
 

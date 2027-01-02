@@ -73,6 +73,49 @@ describe('Multi-Device Real WAL SQLite CRDT Engine (Phase 19 Scenarios A–L)', 
       expect(cADup.duplicateCommand).toBe(true);
       expect(cADup.projectedValue).toBe(5n);
 
+      for (const recordId of ['cnt-1', 'other']) {
+        expect(() =>
+          sA.applyLocalCommand({
+            commandId: 'cmd-a1',
+            recordId,
+            recordIncarnation: 'inc-1',
+            crdtType: 'g-counter',
+            replicaId: 'B',
+            eventId: 'other-event',
+            command: { amount: 100n },
+          }),
+        ).toThrow(/identity/);
+      }
+      expect(sA.loadEnvelope('other')).toBeNull();
+      expect(() =>
+        sA.applyLocalCommand({
+          commandId: 'cmd-a1',
+          recordId: 'cnt-1',
+          recordIncarnation: 'inc-1',
+          crdtType: 'g-counter',
+          replicaId: 'A',
+          eventId: 'e-a1',
+          command: { amount: 99n },
+        }),
+      ).toThrow(/identity/);
+      const write = { kind: 'write', physicalMs: 123n, logical: 0n, value: 'blue' };
+      for (const [type, command] of [
+        ['pn-counter', { kind: 'decrement', amount: 2n }],
+        ['g-set', { kind: 'add', element: 'blue' }],
+        ['lww-register', write],
+        ['crdt-map', { field: 'displayName', command: write }],
+      ] as const) {
+        sA.applyLocalCommand({
+          commandId: 'cmd-' + type,
+          recordId: type,
+          recordIncarnation: 'inc-1',
+          crdtType: type,
+          replicaId: 'A',
+          eventId: 'ev-' + type,
+          command,
+        });
+      }
+
       const cB = sB.applyLocalCommand({
         commandId: 'cmd-b1',
         recordId: 'cnt-1',
@@ -158,6 +201,21 @@ describe('Multi-Device Real WAL SQLite CRDT Engine (Phase 19 Scenarios A–L)', 
     a2.open();
     try {
       const sA2 = new NodeSqliteCrdtStore(a2, () => a2.createMutationStore());
+      expect(sA2.loadEnvelope('tags-1')?.state).toEqual({
+        adds: { urgent: ['A:oe-1', 'B:oe-2'] },
+        removedDots: ['A:oe-1'],
+      });
+      expect(sA2.loadEnvelope('pn-counter')?.state).toMatchObject({
+        negative: { counts: { A: '2' } },
+      });
+      expect(sA2.loadEnvelope('g-set')?.state).toMatchObject({ elements: ['blue'] });
+      expect(sA2.loadEnvelope('crdt-map')?.state).toMatchObject({
+        displayName: { value: 'blue', eventId: 'ev-crdt-map' },
+      });
+      expect(sA2.loadEnvelope('lww-register')?.state).toMatchObject({
+        value: 'blue',
+        physicalMs: '123',
+      });
       expect(sA2.loadEnvelope('cnt-1')?.state).toEqual({ counts: { A: '5', B: '3', C: '7' } });
     } finally {
       a2.close();

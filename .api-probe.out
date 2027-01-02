@@ -1,0 +1,6 @@
+{"level":30,"time":1798656688423,"pid":21212,"hostname":"DESKTOP-5C1F3NG","msg":"Server listening at http://127.0.0.1:4000"}
+{"level":30,"time":1798656688424,"pid":21212,"hostname":"DESKTOP-5C1F3NG","host":"127.0.0.1","port":4000,"env":"development","msg":"SyncLab API listening"}
+{"level":30,"time":1798656689454,"pid":21212,"hostname":"DESKTOP-5C1F3NG","reqId":"3b328826-9aa1-499f-839c-d597f218a521","req":{"method":"GET","url":"/health","host":"localhost:4000","remoteAddress":"127.0.0.1","remotePort":53807},"msg":"incoming request"}
+{"level":30,"time":1798656689480,"pid":21212,"hostname":"DESKTOP-5C1F3NG","reqId":"3b328826-9aa1-499f-839c-d597f218a521","res":{"statusCode":200},"responseTime":24.8737000000001,"msg":"request completed"}
+{"level":30,"time":1798656690732,"pid":21212,"hostname":"DESKTOP-5C1F3NG","reqId":"8ea8e3ff-b0a5-4895-b01a-94e4d54ca403","req":{"method":"GET","url":"/health","host":"localhost:4000","remoteAddress":"127.0.0.1","remotePort":53807},"msg":"incoming request"}
+{"level":30,"time":1798656690734,"pid":21212,"hostname":"DESKTOP-5C1F3NG","reqId":"8ea8e3ff-b0a5-4895-b01a-94e4d54ca403","res":{"statusCode":200},"responseTime":2.1195999999999913,"msg":"request completed"}

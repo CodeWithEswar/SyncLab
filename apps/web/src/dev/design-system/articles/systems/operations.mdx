@@ -1,0 +1,24 @@
+# Operation details
+
+The detail sheet inspects a single operation. Use filters for the surrounding list and keep the simulated lifecycle separate from server-backed evidence. EventTimeline filters local transitions.
+
+export const members =
+  'OperationDetailSheet OperationsFilterDrawer LifecycleSimulatorSheet LifecycleInspector EventTimeline AddOperationDialog';
+
+## Interaction and accessibility
+
+Show pending, applied, conflicted and rejected operations as distinct outcomes. Preserve unknown results while checking receipts. Keep retry waits and dead letters specific to the local queue.
+
+## Related examples
+
+<Links ids="operation-card operation-inspection filters" />
+
+## Feature contracts
+
+These components belong to the web application. Inspect their interfaces here without mounting a live feature runtime.
+
+<PropsTable />
+
+## Usage locations
+
+<Usage />

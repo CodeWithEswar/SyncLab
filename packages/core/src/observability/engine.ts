@@ -1,4 +1,9 @@
-import { FixedHistogram, type FixedHistogramSnapshot } from '@synclab/algorithms';
+import {
+  FixedHistogram,
+  estimateHistogramPercentile,
+  mergeHistograms,
+  type FixedHistogramSnapshot,
+} from '@synclab/algorithms';
 
 export type MetricInstrumentType = 'counter' | 'gauge' | 'histogram';
 
@@ -77,7 +82,46 @@ export const METRIC_REGISTRY: readonly MetricDefinition[] = [
     approvedAttributes: ['component', 'result_category'],
     measurementBoundary: 'conflict_detector',
   },
+  {
+    name: 'synclab.api.requests',
+    description: 'HTTP API requests handled by route template (process-local).',
+    type: 'counter',
+    unit: 'requests',
+    owner: 'fastify-api',
+    approvedAttributes: ['component', 'route_template', 'result_category'],
+    measurementBoundary: 'fastify_on_response',
+  },
+  {
+    name: 'synclab.api.request.duration',
+    description: 'Elapsed duration of handled HTTP API requests (process-local).',
+    type: 'histogram',
+    unit: 'ms',
+    owner: 'fastify-api',
+    approvedAttributes: ['component', 'route_template', 'result_category'],
+    measurementBoundary: 'fastify_on_response',
+  },
+  {
+    name: 'synclab.realtime.events',
+    description: 'Realtime change signals received by this browser session.',
+    type: 'counter',
+    unit: 'events',
+    owner: 'realtime-hub',
+    approvedAttributes: ['component', 'result_category'],
+    measurementBoundary: 'browser_realtime_hub',
+  },
 ];
+
+export interface MetricCollectorSnapshot {
+  readonly counters: Readonly<Record<string, number>>;
+  readonly gauges: Readonly<Record<string, number>>;
+  readonly histograms: Readonly<Record<string, FixedHistogramSnapshot>>;
+  readonly rejectedDimensions: number;
+  readonly seriesCount: number;
+  readonly maxSeries: number;
+  readonly droppedSeries: number;
+}
+
+const DEFAULT_MAX_METRIC_SERIES = 512;
 
 /**
  * Bounded cardinality-guarded in-memory metric collector (`OBS-001`, `OBS-010`–`OBS-012`).
@@ -87,7 +131,29 @@ export class BoundedMetricCollector {
   private readonly counters = new Map<string, number>();
   private readonly gauges = new Map<string, number>();
   private readonly histograms = new Map<string, FixedHistogram>();
+  private readonly maxSeries: number;
   private rejectedDimensions = 0;
+  private droppedSeries = 0;
+
+  public constructor(options: { readonly maxSeries?: number } = {}) {
+    this.maxSeries =
+      typeof options.maxSeries === 'number' && options.maxSeries > 0
+        ? Math.floor(options.maxSeries)
+        : DEFAULT_MAX_METRIC_SERIES;
+  }
+
+  private get totalSeries(): number {
+    return this.counters.size + this.gauges.size + this.histograms.size;
+  }
+
+  private canInsert(existing: boolean): boolean {
+    if (existing) return true;
+    if (this.totalSeries >= this.maxSeries) {
+      this.droppedSeries += 1;
+      return false;
+    }
+    return true;
+  }
 
   private buildKey(name: string, attributes?: Readonly<Record<string, string>>): string {
     if (!attributes) return name;
@@ -97,7 +163,9 @@ export class BoundedMetricCollector {
         this.rejectedDimensions += 1;
         continue;
       }
-      kept.push(`${key}=${attributes[key] ?? ''}`);
+      const rawValue = attributes[key] ?? '';
+      const safeValue = rawValue.length > 64 ? rawValue.slice(0, 64) : rawValue;
+      kept.push(`${key}=${safeValue}`);
     }
     return kept.length > 0 ? `${name}{${kept.join(',')}}` : name;
   }
@@ -105,6 +173,7 @@ export class BoundedMetricCollector {
   public increment(name: string, value = 1, attributes?: Readonly<Record<string, string>>): void {
     if (!Number.isFinite(value) || value < 0) return;
     const key = this.buildKey(name, attributes);
+    if (!this.canInsert(this.counters.has(key))) return;
     this.counters.set(key, (this.counters.get(key) ?? 0) + value);
   }
 
@@ -115,6 +184,7 @@ export class BoundedMetricCollector {
   ): void {
     if (!Number.isFinite(value)) return;
     const key = this.buildKey(name, attributes);
+    if (!this.canInsert(this.gauges.has(key))) return;
     this.gauges.set(key, value);
   }
 
@@ -123,6 +193,7 @@ export class BoundedMetricCollector {
     const key = this.buildKey(name, attributes);
     let hist = this.histograms.get(key);
     if (!hist) {
+      if (!this.canInsert(false)) return;
       hist = new FixedHistogram();
       this.histograms.set(key, hist);
     }
@@ -146,6 +217,34 @@ export class BoundedMetricCollector {
 
   public getRejectedDimensionCount(): number {
     return this.rejectedDimensions;
+  }
+
+  public getDroppedSeriesCount(): number {
+    return this.droppedSeries;
+  }
+
+  public snapshot(): MetricCollectorSnapshot {
+    const counters: Record<string, number> = {};
+    for (const [key, value] of this.counters) {
+      counters[key] = value;
+    }
+    const gauges: Record<string, number> = {};
+    for (const [key, value] of this.gauges) {
+      gauges[key] = value;
+    }
+    const histograms: Record<string, FixedHistogramSnapshot> = {};
+    for (const [key, hist] of this.histograms) {
+      histograms[key] = hist.snapshot();
+    }
+    return {
+      counters,
+      gauges,
+      histograms,
+      rejectedDimensions: this.rejectedDimensions,
+      seriesCount: this.totalSeries,
+      maxSeries: this.maxSeries,
+      droppedSeries: this.droppedSeries,
+    };
   }
 }
 
@@ -229,6 +328,33 @@ export function evaluateEventBasedSlo(input: EventBasedSloInput): EventBasedSloR
     allowedBadEvents,
     remainingBadEvents,
     consumedBudgetRatio,
+  };
+}
+
+export interface HistogramSummary {
+  readonly count: number;
+  readonly p50: number | null;
+  readonly p95: number | null;
+}
+
+/**
+ * Merges compatible fixed-bucket histograms and computes percentiles without averaging percentiles (`OBS-015`).
+ */
+export function summarizeHistograms(
+  snapshots: readonly FixedHistogramSnapshot[],
+): HistogramSummary | null {
+  const first = snapshots[0];
+  if (!first) return null;
+  let merged = first;
+  for (let i = 1; i < snapshots.length; i += 1) {
+    const next = snapshots[i];
+    if (next) merged = mergeHistograms(merged, next);
+  }
+  if (merged.totalCount === 0) return null;
+  return {
+    count: merged.totalCount,
+    p50: estimateHistogramPercentile(merged, 0.5),
+    p95: estimateHistogramPercentile(merged, 0.95),
   };
 }
 

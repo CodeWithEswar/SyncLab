@@ -31,6 +31,20 @@
   --code-warning-border: #fbbf24;
   --code-error-bg: rgb(239 68 68 / 0.15);
   --code-error-border: #f87171;
+  --inline-code-bg: rgb(255 255 255 / 0.06);
+  --inline-code-border: rgb(255 255 255 / 0.08);
+  --inline-code-fg: #e4e4e7;
+  --inline-code-pkg-fg: #93c5fd;
+  --inline-code-pkg-bg: rgb(59 130 246 / 0.12);
+  --inline-code-fn-fg: #c4b5fd;
+  --inline-code-type-fg: #5eead4;
+  --inline-code-const-fg: #67e8f9;
+  --inline-code-err-fg: #fca5a5;
+  --inline-code-err-bg: rgb(239 68 68 / 0.12);
+  --inline-code-warn-fg: #fcd34d;
+  --inline-code-warn-bg: rgb(245 158 11 / 0.12);
+  --inline-code-path-fg: #a1a1aa;
+  --inline-code-env-fg: #fbbf24;
 }
 
 [data-ui-code='light'] {
@@ -59,6 +73,20 @@
   --code-warning-border: #d97706;
   --code-error-bg: rgb(220 38 38 / 0.12);
   --code-error-border: #dc2626;
+  --inline-code-bg: rgb(24 24 27 / 0.055);
+  --inline-code-border: rgb(24 24 27 / 0.09);
+  --inline-code-fg: #27272a;
+  --inline-code-pkg-fg: #1d4ed8;
+  --inline-code-pkg-bg: rgb(37 99 235 / 0.08);
+  --inline-code-fn-fg: #6d28d9;
+  --inline-code-type-fg: #0f766e;
+  --inline-code-const-fg: #0e7490;
+  --inline-code-err-fg: #b91c1c;
+  --inline-code-err-bg: rgb(220 38 38 / 0.08);
+  --inline-code-warn-fg: #9a3f07;
+  --inline-code-warn-bg: rgb(217 119 6 / 0.09);
+  --inline-code-path-fg: #52525b;
+  --inline-code-env-fg: #92400e;
 }
 
 .synclab-code-line-num {
@@ -102,4 +130,24 @@
 [data-ui-code] ::selection {
   background: var(--code-selection);
   color: var(--code-foreground);
+}
+
+.synclab-code-container {
+  container-type: inline-size;
+}
+.synclab-code-desktop-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+}
+.synclab-code-mobile-menu {
+  display: none;
+}
+@container (max-width: 479px) {
+  .synclab-code-desktop-actions {
+    display: none;
+  }
+  .synclab-code-mobile-menu {
+    display: inline-flex;
+  }
 }

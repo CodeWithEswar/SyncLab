@@ -1,4 +1,5 @@
 import { REACT_HOOK_REGISTRY, REACT_SDK_VERSION } from '@synclab/react';
+import sdkQuickStart from '../sdk/quick-start.ts?raw';
 import { SDK_ERROR_CODES, SDK_VERSION } from '@synclab/sdk';
 import type { DocsHeading, DocsInternalNavItem } from './docs-types';
 
@@ -118,9 +119,16 @@ export const DOCS_CLI_COMMANDS: readonly DocsCliCommand[] = [
     example: 'synclab device list --format json',
   },
   {
+    command: 'synclab sync run',
+    category: 'sync',
+    description:
+      'Run a bounded push and pull against the registered tasks v1 project. This can write authoritative data.',
+    example: 'synclab sync run --format json',
+  },
+  {
     command: 'synclab sync status',
     category: 'sync',
-    description: 'Display local synchronization runner connectivity status.',
+    description: 'Inspect local SQLite counts for a verified account when configured.',
     example: 'synclab sync status --format json',
   },
   {
@@ -415,6 +423,8 @@ export const PUBLISHED_ARTICLES_BY_ID: Readonly<
     badges: ['TypeScript', `@synclab/sdk ${SDK_VERSION}`],
     headings: [
       { id: 'sdk-overview', text: 'Client architecture', level: 2 },
+      { id: 'sdk-example', text: 'Try an offline write', level: 2 },
+      { id: 'sdk-connected', text: 'Connect to Supabase', level: 2 },
       { id: 'sdk-methods', text: 'Registered SDK methods', level: 2 },
     ],
     sourceFile: 'packages/sdk/src/index.ts',
@@ -424,7 +434,29 @@ export const PUBLISHED_ARTICLES_BY_ID: Readonly<
         heading: 'Client architecture',
         level: 2,
         body: [
+          'Open /sdk for a temporary memory sandbox or the local SQLite OPFS lab. The latter keeps queued edits across reloads. Neither mode sends records to workspace projects.',
+          'Use @synclab/sdk/node with a registered replica, scoped UUIDs and an authentication provider for protocol v1. Recreate clients after sign-out. A lost response requires reconciliation with the original operation ID.',
           `@synclab/sdk exports registered client methods and ${SDK_ERROR_CODES.length} typed error codes with zero React, Fastify, or Supabase coupling.`,
+        ],
+      },
+      {
+        id: 'sdk-example',
+        heading: 'Try an offline write',
+        level: 2,
+        body: [
+          'Use the private workspace package and Zod in a TypeScript ES module. This example creates one task while synchronization is paused. After resume, the mock transport acknowledges one operation and the queue returns to zero.',
+          'To follow along in /sdk, initialize and start the client. Go offline, create a record and open Outbox. Reconnect and sync to inspect the receipt. The TypeScript panel follows the active step.',
+        ],
+        code: { filename: 'quick-start.ts', language: 'typescript', code: sdkQuickStart },
+      },
+      {
+        id: 'sdk-connected',
+        heading: 'Connect to Supabase',
+        level: 2,
+        body: [
+          'Use the Node example in /sdk/examples with a signed-in Supabase client, a publishable key, a registered device and the HTTPS SyncLab API. Keep service credentials on the server. Use one writer per SQLite replica.',
+          'Realtime signals trigger a pull. Only the API receipt confirms a push. After a lost response, reopen the same replica and retry the queued operation with its original ID. Dispose on sign-out.',
+          'For browser persistence, choose Worker and reopen the same origin after reload. If synchronous OPFS handles are unavailable, reset and select temporary memory. See /sdk/readiness for tested environments.',
         ],
       },
       {
@@ -474,7 +506,7 @@ export const PUBLISHED_ARTICLES_BY_ID: Readonly<
         heading: 'Registered CLI commands',
         level: 2,
         body: [
-          'Documented commands match apps/cli/src/contracts.ts. Run workspace builds before invoking unpublished binaries.',
+          'Documented commands match apps/cli/src/contracts.ts. Run workspace builds before invoking unpublished binaries. The CLI README covers trusted process settings for connected commands. Only the tasks v1 sample is supported by sync run.',
         ],
         table: 'cli-commands',
       },
@@ -604,6 +636,9 @@ const remote = observeLamport(0n, 2n);  // max(0, 2) + 1 = 3n`,
         level: 2,
         body: [
           'Educational simulation executing real incrementVectorClock(), observeVectorClock(), and compareVectorClocksDetailed() from @synclab/algorithms.',
+          'In Causality Studio, choose Lab and open Vector Clock. Run the three-device chain or add your own local events. Each vector lists the counters for A, B and C in that order. A solid arrow links a send to its receive. A dashed path ends at a pending or dropped message.',
+          'Drag or scroll the timeline, zoom with the plus and minus buttons, or select the percentage to reset zoom. Play or step through events to highlight them in sequence. The replica cards keep their latest values. Select an event in Graph or List to inspect the clock change and jump to the other end of a delivered message.',
+          'The lab runs in memory. Selecting Project opens a read-only overview of available operations. Sequence numbers show display order and cannot establish causality on their own.',
         ],
         interactive: 'vector-clock',
       },
@@ -650,12 +685,16 @@ const result = compareVectorClocksDetailed(a, b); // relationship: 'concurrent'`
         heading: 'Semilattice merge properties',
         level: 2,
         body: [
-          'SyncLab implements immutable state-based CRDTs whose merge operator satisfies commutativity, associativity, and idempotency — guaranteeing replicas converge regardless of delivery order or duplicates.',
+          'State-based replication exchanges complete internal states. Commutative, associative and idempotent joins tolerate duplicates and reordering. Convergence requires compatible versions, stable actor identities and eventual delivery of every update after writes stop. Equal displayed values can hide different actor states.',
+          'In CRDT Studio, edit replicas in Lab, hold or drop a transfer, then merge all replicas. Select a graph node for its internal state or a transfer for the before and after comparison. Use List for individual deliveries. Fit view restores the camera and Reset layout also restores node positions.',
+          'Lab sessions stay in memory. Scenario presets start a fresh session for the selected type. Verification checks the current inputs and can generate 64 seeded cases. Passing a finite sample does not prove correctness.',
         ],
         bullets: [
-          'G_COUNTER_V1 & PN_COUNTER_V1 for additive/subtractive counters',
-          'G_SET_V1 & OR_SET_V1 for add-only and observed-remove sets',
-          'LWW_REGISTER_V1 & CRDT_MAP_V1 for keyed records',
+          'G-Counter joins each actor by maximum and sums the components. PN-Counter subtracts a separate grow-only negative total.',
+          'G-Set uses union. OR-Set removes only observed addition tags, so concurrent additions survive. Keep removal metadata when replaying old states.',
+          'LWW-Register compares physical and logical clocks, then actor and event IDs. Competing values can be discarded.',
+          'CRDT Map merges the display name register, completed session counter, achievement set and observed-remove tags independently.',
+          'Project inspection reads authorized PostgreSQL observations and can open the selected browser SQLite database. The Node store persists full state and command receipts. The merge endpoint previews results. Live CRDT field push and pull, remote device reads and saved lab replay are unavailable.',
         ],
       },
       {

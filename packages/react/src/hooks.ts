@@ -179,13 +179,17 @@ export function useCollection(
         void refresh();
       }
     });
+    const change = client.subscribe('change', (e) => {
+      if (e.collection === collectionName) void refresh();
+    });
     return () => {
+      change();
       mountedRef.current = false;
       unsub();
     };
   }, [client, collectionName, refresh]);
 
-  return { records, isLoading, error, refresh };
+  return { records: lifecycle === 'disposed' ? [] : records, isLoading, error, refresh };
 }
 
 export interface UseRecordResult {
@@ -240,13 +244,17 @@ export function useRecord(collectionName: string, recordId: string | null): UseR
         void load();
       }
     });
+    const change = client.subscribe('change', (e) => {
+      if (e.collection === collectionName && e.recordId === recordId) void load();
+    });
     return () => {
+      change();
       active = false;
       unsub();
     };
   }, [client, collectionName, recordId, lifecycle]);
 
-  return state;
+  return lifecycle === 'disposed' ? { record: null, status: 'missing', error: null } : state;
 }
 
 /**
@@ -339,7 +347,7 @@ export function usePendingOperations(): readonly PendingOperationRecord[] {
     };
   }, [client, lifecycle, pendingCount]);
 
-  return ops;
+  return lifecycle === 'disposed' ? [] : ops;
 }
 
 export function useConflicts(): {
@@ -380,7 +388,7 @@ export function useConflicts(): {
     [client, reload, store],
   );
 
-  return { conflicts, resolveConflict };
+  return { conflicts: lifecycle === 'disposed' ? [] : conflicts, resolveConflict };
 }
 
 export interface HookCatalogEntry {

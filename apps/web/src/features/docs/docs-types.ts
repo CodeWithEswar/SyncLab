@@ -86,6 +86,7 @@ export interface DocsRouteAlias {
 }
 
 export interface DocsSearchEntry {
+  readonly keywords?: readonly string[];
   readonly id: string;
   readonly title: string;
   readonly description: string;

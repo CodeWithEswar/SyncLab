@@ -1,0 +1,24 @@
+# Application shell
+
+The header keeps navigation, breadcrumbs, account actions, notifications and the global appearance selector available. The sidebar owns workspace selection and collapses to a rail. The footer reports observed connectivity independently of article scrolling.
+
+export const members =
+  'ApplicationShell ApplicationStatusBar CommandPalette KeyboardShortcutsDialog';
+
+## Interaction and accessibility
+
+The Design System opens outside this shell. In the app, use Ctrl or Cmd with B for the sidebar. In this portal Ctrl or Cmd with K searches these articles. On small screens the app drawer and article navigation open separately.
+
+## Related examples
+
+<Links ids="sidebar breadcrumb command-dialog" />
+
+## Feature contracts
+
+These components belong to the web application. Inspect their interfaces here without mounting a live feature runtime.
+
+<PropsTable />
+
+## Usage locations
+
+<Usage />

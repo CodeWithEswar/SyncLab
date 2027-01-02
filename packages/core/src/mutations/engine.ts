@@ -24,6 +24,8 @@ class InternalRejection extends Error {
 
 export interface ExecuteMutationOptions {
   readonly policy: MutationPolicyContext;
+  /** Compare the authoritative shadow inside the transaction before rebasing. */
+  readonly resolution?: { conflictId: string; serverRevision: number };
   /** Optional backpressure hook invoked before writing a new outbox entry (QUE-019). */
   readonly checkQueueCapacity?: (incomingEnvelopeBytes: number) => MutationError | null;
   /** Isolated test-only fault injection hook — never set in production. */
@@ -101,7 +103,11 @@ export class LocalMutationEngine {
     const snapshotRecord = this.store.getRecord(command.recordId);
     let built;
     try {
-      built = await buildImmutableOperation(context, command, snapshotRecord, now);
+      const base =
+        options.resolution && snapshotRecord
+          ? { ...snapshotRecord, serverRevision: options.resolution.serverRevision }
+          : snapshotRecord;
+      built = await buildImmutableOperation(context, command, base, now);
     } catch (err) {
       return {
         status: 'rejected',
@@ -182,7 +188,22 @@ export class LocalMutationEngine {
           let nextRecord: LocalRecord;
           let changeType: 'insert' | 'update' | 'delete';
           let eventType: 'record.created' | 'record.updated' | 'record.deleted';
-          const predecessorOperationId = current?.lastOperationId ?? null;
+          // A pulled operation belongs to the remote replica. Only locally queued
+          // operations can participate in this replica's dependency graph.
+          let predecessorOperationId =
+            current?.lastOperationId && tx.getOutboxEntry(current.lastOperationId)
+              ? current.lastOperationId
+              : null;
+          if (
+            current &&
+            (current.collectionId !== command.collectionId ||
+              current.serverRevision !== snapshotRecord?.serverRevision)
+          ) {
+            throw new InternalRejection({
+              code: 'LOCAL_REVISION_MISMATCH',
+              message: 'Record scope or authoritative revision changed.',
+            });
+          }
 
           if (command.type === 'create') {
             if (current) {
@@ -277,6 +298,23 @@ export class LocalMutationEngine {
           }
 
           // 5d. Atomic writes: record + version history + monotonic sequence + immutable outbox.
+          if (options.resolution) {
+            const { conflictId, serverRevision } = options.resolution;
+            if (
+              !current ||
+              command.type !== 'update' ||
+              !Number.isSafeInteger(serverRevision) ||
+              serverRevision < 1 ||
+              !tx.resolveConcurrentUpdate?.(conflictId, current, serverRevision, now)
+            ) {
+              throw new InternalRejection({
+                code: 'LOCAL_REVISION_MISMATCH',
+                message: 'Resolution requires current evidence and one unsent or conflicted edit.',
+              });
+            }
+            predecessorOperationId = null;
+            nextRecord = { ...nextRecord, serverRevision };
+          }
           const localSequence = tx.nextLocalSequence();
           tx.upsertRecord(nextRecord);
           tx.insertVersion({

@@ -1,3 +1,4 @@
+import { assertValidReplicaId } from '../clocks/contracts.js';
 import {
   DEFAULT_CRDT_BOUNDS,
   assertSafeCrdtKey,
@@ -48,6 +49,7 @@ function parseOrSet(
   }
 
   const adds = new Map<string, Set<string>>();
+  const owners = new Map<string, string>();
   const addsRec = obj.adds as Record<string, unknown>;
   for (const element of Object.keys(addsRec)) {
     assertSafeCrdtKey(element);
@@ -57,6 +59,12 @@ function parseOrSet(
     const dotSet = new Set<string>();
     for (const d of dotsRaw) {
       if (typeof d !== 'string' || d.length === 0) throw new Error('Invalid OR-Set dot.');
+      const split = d.lastIndexOf(':');
+      if (split < 1 || split === d.length - 1 || d.length - split > 129)
+        throw new Error('Invalid OR-Set dot identity.');
+      assertValidReplicaId(d.slice(0, split));
+      if (owners.has(d) && owners.get(d) !== element) throw new Error('Reused OR-Set dot.');
+      owners.set(d, element);
       dotSet.add(d);
     }
     if (dotSet.size > bounds.maxDotsPerElement) {
@@ -67,6 +75,7 @@ function parseOrSet(
   if (adds.size > bounds.maxSetElements) {
     throw new Error(`OR-Set exceeds maxSetElements (${bounds.maxSetElements}).`);
   }
+  for (const dot of removed) if (!owners.has(dot)) throw new Error('Unknown removed OR-Set dot.');
   return { adds, removed };
 }
 
@@ -92,6 +101,12 @@ export function createORSetType(
     version: 1,
     initial: () => ({ adds: {}, removedDots: [] }),
     apply(state, command, context) {
+      assertValidReplicaId(context.replicaId);
+      if (command.kind !== 'add' && command.kind !== 'remove')
+        throw new Error('Invalid OR-Set command.');
+      if (!context.eventId || context.eventId.includes(':') || context.eventId.length > 128)
+        throw new Error('Invalid OR-Set event ID.');
+      assertSafeCrdtKey(command.element);
       assertSafeScalarElement(command.element, bounds);
       const { adds, removed } = parseOrSet(state, bounds);
 
@@ -108,7 +123,9 @@ export function createORSetType(
           throw new Error(`OR-Set exceeds maxDotsPerElement (${bounds.maxDotsPerElement}).`);
         }
         adds.set(command.element, dotSet);
-        return serializeOrSet(adds, removed);
+        const result = serializeOrSet(adds, removed);
+        parseOrSet(result, bounds);
+        return result;
       }
 
       // Remove observes ONLY currently active dots for the element.
@@ -136,7 +153,9 @@ export function createORSetType(
       if (l.adds.size > bounds.maxSetElements) {
         throw new Error(`Merged OR-Set exceeds maxSetElements (${bounds.maxSetElements}).`);
       }
-      return serializeOrSet(l.adds, l.removed);
+      const result = serializeOrSet(l.adds, l.removed);
+      parseOrSet(result, bounds);
+      return result;
     },
     value(state) {
       const { adds, removed } = parseOrSet(state, bounds);

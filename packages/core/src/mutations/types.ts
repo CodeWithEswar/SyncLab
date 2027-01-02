@@ -172,6 +172,12 @@ export type MutationEvent =
  * Implementations execute all reads and writes inside ONE single atomic database transaction.
  */
 export interface AtomicMutationTx {
+  resolveConcurrentUpdate?(
+    conflictId: string,
+    record: LocalRecord,
+    serverRevision: number,
+    now: string,
+  ): boolean;
   getCollection(collectionId: string): LocalCollection | null;
   getRecord(recordId: string): LocalRecord | null;
   getOutboxEntry(operationId: string): OutboxEntry | null;

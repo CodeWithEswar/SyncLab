@@ -15,6 +15,7 @@ import {
 export interface ExpandableTableProps {
   readonly title: string;
   readonly description?: string;
+  readonly headerActions?: ReactNode;
   readonly children: ReactNode;
   readonly className?: string;
 }
@@ -24,7 +25,13 @@ export interface ExpandableTableProps {
  * expanded dialog view matching SyncLab's `DocsTable` pattern.
  * Full-screen on mobile, centered up to 95vw on desktop, restores trigger focus on close.
  */
-export function ExpandableTable({ title, description, children, className }: ExpandableTableProps) {
+export function ExpandableTable({
+  title,
+  description,
+  headerActions,
+  children,
+  className,
+}: ExpandableTableProps) {
   const [expanded, setExpanded] = useState(false);
   const expandBtnRef = useRef<HTMLButtonElement | null>(null);
 
@@ -32,21 +39,24 @@ export function ExpandableTable({ title, description, children, className }: Exp
     <div className={cn('space-y-2 min-w-0', className)}>
       <div className="flex flex-nowrap items-center justify-between gap-2">
         <h3 className="min-w-0 truncate text-xs font-semibold text-[var(--foreground)]">{title}</h3>
-        <Tooltip content="Expand table">
-          <Button
-            ref={expandBtnRef}
-            type="button"
-            variant="ghost"
-            size="compact"
-            aria-label={`Expand ${title}`}
-            aria-haspopup="dialog"
-            aria-expanded={expanded}
-            onClick={() => setExpanded(true)}
-            className="size-8 min-h-0 shrink-0 rounded-[var(--radius-navigation)] p-0 text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
-          >
-            <Icon name="expand" size={15} />
-          </Button>
-        </Tooltip>
+        <div className="flex shrink-0 items-center gap-1">
+          {headerActions}
+          <Tooltip content="Expand table">
+            <Button
+              ref={expandBtnRef}
+              type="button"
+              variant="ghost"
+              size="compact"
+              aria-label={`Expand ${title}`}
+              aria-haspopup="dialog"
+              aria-expanded={expanded}
+              onClick={() => setExpanded(true)}
+              className="size-8 min-h-0 shrink-0 rounded-[var(--radius-navigation)] p-0 text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+            >
+              <Icon name="expand" size={15} />
+            </Button>
+          </Tooltip>
+        </div>
       </div>
 
       {children}

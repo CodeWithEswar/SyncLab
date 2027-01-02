@@ -100,6 +100,28 @@ const items = rawManifest.items
         ? prod.thumbnail
         : item.thumbnail;
 
+    const hasEnhancedProd =
+      hasValidatedProd &&
+      prod.enhancedStatus === 'PASS' &&
+      typeof prod.enhancedVideo === 'string' &&
+      fs.existsSync(path.join(sourceDir, prod.enhancedVideo));
+
+    const videoRelPath = hasEnhancedProd
+      ? prod.enhancedVideo
+      : hasValidatedProd
+        ? prod.finalVideo
+        : item.video;
+    const outputBytes = hasEnhancedProd
+      ? prod.enhancedBytes
+      : hasValidatedProd
+        ? prod.bytes
+        : item.bytes;
+    const outputSha = hasEnhancedProd
+      ? prod.enhancedSha256
+      : hasValidatedProd
+        ? prod.outputSha256
+        : item.sha256;
+
     return {
       id: item.id,
       slug: item.slug,
@@ -115,12 +137,12 @@ const items = rawManifest.items
       algorithms: item.algorithms,
       durationSec: hasValidatedProd ? prod.durationSec : item.duration,
       durationLabel: item.durationLabel,
-      bytes: hasValidatedProd ? prod.bytes : item.bytes,
-      sha256: hasValidatedProd ? prod.outputSha256 : item.sha256,
+      bytes: outputBytes,
+      sha256: outputSha,
       resolution: hasValidatedProd ? prod.resolution : item.resolution,
       codec: hasValidatedProd ? `${prod.videoCodec} / ${prod.audioCodec}` : item.codec,
       fps: item.fps,
-      videoPath: hasValidatedProd ? prod.finalVideo : item.video,
+      videoPath: videoRelPath,
       thumbnailPath: thumbRelPath,
       captionsPath: captionsRelPath,
       ...(hasValidatedProd
@@ -142,7 +164,13 @@ const items = rawManifest.items
       verificationStatus: item.verificationStatus,
       mediaStatus: item.mediaStatus,
       evidencePaths: hasValidatedProd
-        ? [...(item.evidence ?? []), prod.validationJson]
+        ? [
+            ...(item.evidence ?? []),
+            prod.validationJson,
+            ...(hasEnhancedProd && prod.enhancedValidationJson
+              ? [prod.enhancedValidationJson]
+              : []),
+          ]
         : (item.evidence ?? []),
       chapters,
       cues,

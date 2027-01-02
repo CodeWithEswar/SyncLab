@@ -1,0 +1,17 @@
+# Synchronization states
+
+StatusIndicator and StatusCell use the shared presentation metadata.
+
+## Supported labels
+
+<StatusMap />
+
+## Domain boundaries
+
+Device availability, transport reachability, server operations and queue attempts describe different facts. A disconnected device can retain pending edits. An acknowledgement is evidence about one operation, not convergence across all replicas.
+
+### Unknown outcomes
+
+Preserve uncertainty after an interrupted request. Inspect the receipt before retrying a write. Isolation, dead letters and stale telemetry belong to their own domain views. Do not coerce them into a successful synchronization label.
+
+<Links ids="operation-card project-queue-metric-grid sync-pipeline-strip" />

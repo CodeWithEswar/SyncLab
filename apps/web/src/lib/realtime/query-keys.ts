@@ -118,6 +118,36 @@ export const queryKeys = {
       workspaceId: string | undefined,
       projectId: string | undefined,
     ) => ['project-operations', uid(userId), workspaceId ?? '', projectId ?? ''] as const,
+    operationList: (
+      userId: string | undefined,
+      workspaceId: string | undefined,
+      projectId: string | undefined,
+      filters: { readonly status?: string; readonly search?: string; readonly limit?: number },
+    ) =>
+      [
+        'project-operations',
+        uid(userId),
+        workspaceId ?? '',
+        projectId ?? '',
+        'list',
+        filters.status ?? 'all',
+        filters.search ?? '',
+        filters.limit ?? 100,
+      ] as const,
+    operationDetail: (
+      userId: string | undefined,
+      workspaceId: string | undefined,
+      projectId: string | undefined,
+      operationId: string | undefined,
+    ) =>
+      [
+        'project-operations',
+        uid(userId),
+        workspaceId ?? '',
+        projectId ?? '',
+        'detail',
+        operationId ?? '',
+      ] as const,
   },
   notifications: {
     all: () => ['notifications'] as const,
@@ -125,8 +155,83 @@ export const queryKeys = {
     listPrefix: (userId: string | undefined) => ['notifications', 'list', userId] as const,
     preferences: (userId: string | undefined) => ['notifications', 'preferences', userId] as const,
   },
+  datasets: {
+    runs: (
+      userId: string | undefined,
+      workspaceId: string | undefined,
+      projectId: string | undefined,
+    ) => ['dataset-runs', uid(userId), workspaceId ?? '', projectId ?? ''] as const,
+    inventory: (
+      userId: string | undefined,
+      workspaceId: string | undefined,
+      projectId: string | undefined,
+    ) => ['dataset-inventory', uid(userId), workspaceId ?? '', projectId ?? ''] as const,
+    ledger: (
+      userId: string | undefined,
+      workspaceId: string | undefined,
+      projectId: string | undefined,
+    ) => ['dataset-ledger', uid(userId), workspaceId ?? '', projectId ?? ''] as const,
+    invariants: (
+      userId: string | undefined,
+      workspaceId: string | undefined,
+      projectId: string | undefined,
+    ) => ['dataset-invariants', uid(userId), workspaceId ?? '', projectId ?? ''] as const,
+  },
+  conflicts: {
+    list: (
+      userId: string | undefined,
+      workspaceId: string | undefined,
+      projectId: string | undefined,
+      status = 'all',
+    ) => ['project-conflicts', uid(userId), workspaceId ?? '', projectId ?? '', status] as const,
+    projectPrefix: (
+      userId: string | undefined,
+      workspaceId: string | undefined,
+      projectId: string | undefined,
+    ) => ['project-conflicts', uid(userId), workspaceId ?? '', projectId ?? ''] as const,
+  },
   monitoring: {
     readiness: (apiBaseUrl: string) => ['api-readiness', apiBaseUrl] as const,
     topology: (apiBaseUrl: string) => ['topology-monitoring', apiBaseUrl] as const,
+  },
+  network: {
+    policies: (
+      userId: string | undefined,
+      workspaceId: string | undefined,
+      projectId: string | undefined,
+    ) => ['network-policies', uid(userId), workspaceId ?? '', projectId ?? ''] as const,
+  },
+  consistency: {
+    runs: (
+      userId: string | undefined,
+      workspaceId: string | undefined,
+      projectId: string | undefined,
+    ) => ['consistency-runs', uid(userId), workspaceId ?? '', projectId ?? ''] as const,
+    manifests: (
+      userId: string | undefined,
+      workspaceId: string | undefined,
+      projectId: string | undefined,
+    ) => ['consistency-manifests', uid(userId), workspaceId ?? '', projectId ?? ''] as const,
+  },
+  replay: {
+    experiments: (
+      userId: string | undefined,
+      workspaceId: string | undefined,
+      projectId: string | undefined,
+    ) => ['replay-experiments', uid(userId), workspaceId ?? '', projectId ?? ''] as const,
+  },
+  causality: {
+    snapshot: (
+      userId: string | undefined,
+      workspaceId: string | undefined,
+      projectId: string | undefined,
+    ) => ['causality-snapshot', uid(userId), workspaceId ?? '', projectId ?? ''] as const,
+  },
+  crdt: {
+    snapshot: (
+      userId: string | undefined,
+      workspaceId: string | undefined,
+      projectId: string | undefined,
+    ) => ['crdt-snapshot', uid(userId), workspaceId ?? '', projectId ?? ''] as const,
   },
 } as const;

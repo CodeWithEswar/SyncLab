@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { OperationEnvelopeV1 } from '@synclab/protocol';
 import { StorageError } from '@synclab/storage-contracts';
 import { validatePostgresConfig } from './config.js';
 import { mapPostgresError } from './errors.js';
 import { PostgresCollectionRepository } from './repositories/collection-repository.js';
+import { PostgresPushProcessor } from './repositories/push-processor.js';
+import type { PostgresClientManager } from './client.js';
 import {
   nextProjectChangeSequence,
   withRetryableTransaction,
@@ -181,5 +184,80 @@ describe('@synclab/postgres-adapter (unit & mocked transaction connector)', () =
       '00000000-0000-4000-8000-0000000000b1',
       25,
     ]);
+  });
+
+  it('atomically persists public.sync_operations alongside records, receipts, and change_log on create and RECORD_NOT_FOUND', async () => {
+    const executed: { sql: string; values: readonly unknown[] | undefined }[] = [];
+    const { connector } = createMockConnector((sql, values) => {
+      executed.push({ sql, values });
+      if (sql.includes('FROM public.operation_receipts')) return { rows: [], rowCount: 0 };
+      if (sql.includes('FROM public.collections')) {
+        return { rows: [{ id: '00000000-0000-4000-8000-0000000000c1', schema_version: 1 }], rowCount: 1 };
+      }
+      if (sql.includes('FROM public.devices')) {
+        return { rows: [{ id: '00000000-0000-4000-8000-0000000000d1' }], rowCount: 1 };
+      }
+      if (sql.includes('FROM public.records')) return { rows: [], rowCount: 0 };
+      if (sql.includes('next_project_change_sequence')) return { rows: [{ seq: '42' }], rowCount: 1 };
+      return { rows: [], rowCount: 1 };
+    });
+
+    const processor = new PostgresPushProcessor({
+      connect: connector.connect,
+      query: async () => ({ rows: [], rowCount: 0 }),
+    } as unknown as PostgresClientManager);
+
+    const fp = 'a'.repeat(64);
+    const ack = await processor.processOperation({
+      actorId: '00000000-0000-4000-8000-0000000000f1',
+      fingerprint: fp,
+      envelope: {
+        protocolVersion: 1,
+        operationId: '00000000-0000-4000-8000-000000000e01',
+        workspaceId: '00000000-0000-4000-8000-0000000000a1',
+        projectId: '00000000-0000-4000-8000-0000000000b1',
+        collectionId: '00000000-0000-4000-8000-0000000000c1',
+        deviceId: '00000000-0000-4000-8000-0000000000d1',
+        recordId: '00000000-0000-4000-8000-000000000a01',
+        baseRevision: null,
+        schemaVersion: 1,
+        createdAt: '2027-01-01T00:00:00.000Z',
+        operation: { type: 'create', payload: { title: 'Widget', qty: 2 } },
+      } as unknown as OperationEnvelopeV1,
+    });
+
+    expect(ack.status).toBe('applied');
+    const syncOpInsert = executed.find((q) => q.sql.includes('INSERT INTO public.sync_operations'));
+    expect(syncOpInsert).toBeDefined();
+    expect(syncOpInsert?.values?.[6]).toBe('create');
+    expect(syncOpInsert?.values?.[11]).toBe('applied');
+    expect(syncOpInsert?.values?.[12]).toBe('1');
+    expect(executed[executed.length - 1]?.sql).toBe('COMMIT');
+
+    // Update against nonexistent record records rejected sync_operation with RECORD_NOT_FOUND.
+    executed.length = 0;
+    const missingAck = await processor.processOperation({
+      actorId: '00000000-0000-4000-8000-0000000000f1',
+      fingerprint: fp,
+      envelope: {
+        protocolVersion: 1,
+        operationId: '00000000-0000-4000-8000-000000000e02',
+        workspaceId: '00000000-0000-4000-8000-0000000000a1',
+        projectId: '00000000-0000-4000-8000-0000000000b1',
+        collectionId: '00000000-0000-4000-8000-0000000000c1',
+        deviceId: '00000000-0000-4000-8000-0000000000d1',
+        recordId: '00000000-0000-4000-8000-000000000a99',
+        baseRevision: '1',
+        schemaVersion: 1,
+        createdAt: '2027-01-01T00:01:00.000Z',
+        operation: { type: 'update', payload: { title: 'Ghost' } },
+      } as unknown as OperationEnvelopeV1,
+    });
+
+    expect(missingAck.status).toBe('rejected');
+    const rejectedInsert = executed.find((q) => q.sql.includes('INSERT INTO public.sync_operations'));
+    expect(rejectedInsert).toBeDefined();
+    expect(rejectedInsert?.values?.[11]).toBe('rejected');
+    expect(rejectedInsert?.values?.[14]).toBe('RECORD_NOT_FOUND');
   });
 });

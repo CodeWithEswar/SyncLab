@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { ReplicaDatabase, ReplicaOwner } from '../replica.js';
 import type {
   ApplyPullPageInput,
   ApplyPullPageResult,
@@ -8,8 +8,7 @@ import type {
   MutationContext,
   PullLocalStore,
 } from '@synclab/core';
-import type { SnapshotManifest, SnapshotRecord } from '@synclab/protocol';
-import type { NodeSqliteAdapter } from './node-sqlite-adapter.js';
+import { parseScopedCursor, type SnapshotManifest, type SnapshotRecord } from '@synclab/protocol';
 
 function parseJsonObj(raw: unknown): Record<string, unknown> {
   if (typeof raw !== 'string') return {};
@@ -36,8 +35,8 @@ export class NodeSqlitePullStore implements PullLocalStore {
   public injectFaultBeforeCheckpoint: (() => boolean) | null = null;
 
   constructor(
-    private readonly adapter: NodeSqliteAdapter,
-    private readonly dbProvider: () => DatabaseSync,
+    private readonly adapter: ReplicaOwner,
+    private readonly dbProvider: () => ReplicaDatabase,
   ) {}
 
   public getScopeContext(): MutationContext {
@@ -218,7 +217,7 @@ export class NodeSqlitePullStore implements PullLocalStore {
         const pendingOp = db
           .prepare(
             `SELECT operation_id FROM local_outbox
-             WHERE record_id = ? AND status IN ('pending', 'claimed', 'in_flight', 'retry_waiting', 'outcome_unknown')
+             WHERE record_id = ? AND status IN ('pending', 'claimed', 'in_flight', 'retry_waiting', 'outcome_unknown', 'conflict')
              LIMIT 1`,
           )
           .get(ch.recordId) as { operation_id: string } | undefined;
@@ -437,6 +436,7 @@ export class NodeSqlitePullStore implements PullLocalStore {
     const db = this.dbProvider();
     db.exec('BEGIN IMMEDIATE');
     try {
+      db.prepare('DELETE FROM local_snapshots WHERE snapshot_id<>?').run(manifest.snapshotId);
       const stmt = db.prepare(
         `INSERT INTO local_snapshots (
            snapshot_id, record_id, collection_id, payload, record_revision,
@@ -483,8 +483,10 @@ export class NodeSqlitePullStore implements PullLocalStore {
   } {
     const db = this.dbProvider();
     const { workspaceId, projectId, deviceId } = this.adapter.scope;
-    const boundaryParts = manifest.boundaryCursor.split(':');
-    const boundarySeq = boundaryParts[2] ?? '0';
+    const boundary = parseScopedCursor(manifest.boundaryCursor);
+    if (!boundary || boundary.workspaceId !== workspaceId || boundary.projectId !== projectId)
+      throw new Error('Invalid snapshot scope.');
+    const boundarySeq = boundary.sequence.toString();
 
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -493,6 +495,23 @@ export class NodeSqlitePullStore implements PullLocalStore {
         .all(manifest.snapshotId) as Record<string, unknown>[];
 
       let appliedCount = 0;
+      if (
+        staged.length !== manifest.totalRecords ||
+        !manifest.complete ||
+        manifest.workspaceId !== workspaceId ||
+        manifest.projectId !== projectId ||
+        Date.parse(manifest.expiresAt) <= Date.parse(activatedAt)
+      )
+        throw new Error('Incomplete or expired snapshot.');
+      // The authoritative feed includes tombstones. Never leave stale records visible
+      // if the server omits a previously replicated ID or moves it across collections.
+      const missing = db
+        .prepare(
+          `SELECT 1 FROM local_authoritative_records AS a
+         WHERE NOT EXISTS (SELECT 1 FROM local_snapshots AS s WHERE s.snapshot_id=? AND s.record_id=a.record_id AND s.collection_id=a.collection_id) LIMIT 1`,
+        )
+        .get(manifest.snapshotId);
+      if (missing) throw new Error('Snapshot missing authoritative record.');
       let preservedPendingCount = 0;
       let conflictsRecorded = 0;
 
@@ -532,6 +551,7 @@ export class NodeSqlitePullStore implements PullLocalStore {
              server_revision = excluded.server_revision,
              last_change_sequence = excluded.last_change_sequence,
              deleted_at = excluded.deleted_at,
+             schema_version = excluded.schema_version,
              origin = 'snapshot_bootstrap',
              updated_at = excluded.updated_at`,
         ).run(
@@ -548,14 +568,43 @@ export class NodeSqlitePullStore implements PullLocalStore {
         const pending = db
           .prepare(
             `SELECT operation_id FROM local_outbox
-             WHERE record_id = ? AND status IN ('pending', 'claimed', 'in_flight', 'retry_waiting', 'outcome_unknown')
+             WHERE record_id = ? AND status IN ('pending', 'claimed', 'in_flight', 'retry_waiting', 'outcome_unknown', 'conflict')
              LIMIT 1`,
           )
           .get(recordId) as { operation_id: string } | undefined;
 
         if (pending) {
           preservedPendingCount += 1;
-          conflictsRecorded += 1;
+          const pendingLocal = db
+            .prepare(
+              'SELECT payload,local_revision,server_revision FROM local_records WHERE id=? AND collection_id=?',
+            )
+            .get(recordId, collectionId);
+          if (!pendingLocal) throw new Error('Pending operation has no scoped record.');
+          if (
+            String(pendingLocal['server_revision']) !== serverRev &&
+            !db
+              .prepare(
+                "SELECT 1 FROM local_sync_conflicts WHERE record_id=? AND server_revision=? AND status='open'",
+              )
+              .get(recordId, serverRev)
+          ) {
+            db.prepare(
+              `INSERT INTO local_sync_conflicts(id,record_id,collection_id,server_revision,local_revision,conflict_type,server_payload,local_payload,change_sequence,status,detected_at) VALUES(?,?,?,?,?,?,?,?,?,'open',?)`,
+            ).run(
+              globalThis.crypto.randomUUID(),
+              recordId,
+              collectionId,
+              serverRev,
+              Number(pendingLocal['local_revision']),
+              deletedAt ? 'delete_update' : 'concurrent_update',
+              payloadJson,
+              String(pendingLocal['payload']),
+              boundarySeq,
+              activatedAt,
+            );
+            conflictsRecorded += 1;
+          }
           continue;
         }
 
@@ -567,6 +616,9 @@ export class NodeSqlitePullStore implements PullLocalStore {
            ) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, NULL)
            ON CONFLICT (id) DO UPDATE SET
              payload = excluded.payload,
+             local_revision=local_records.local_revision+1,
+             schema_version=excluded.schema_version,
+             last_operation_id=NULL,
              server_revision = excluded.server_revision,
              deleted_at = excluded.deleted_at,
              updated_at = excluded.updated_at`,

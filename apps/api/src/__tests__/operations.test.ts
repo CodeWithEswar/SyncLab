@@ -216,5 +216,14 @@ describe('@synclab/api Phase 27 operation inspector routes', () => {
     });
     expect(body.operations[0]).not.toHaveProperty('payload');
     expect(queries[1]?.values).toEqual([ws.id, project.id, 'applied', 25]);
+
+    const detailRes = await app.inject({
+      method: 'GET',
+      url: `/v1/projects/${project.id}/operations/00000000-0000-4000-8000-000000000f10?workspaceId=${ws.id}`,
+      headers: { authorization: `Bearer ${USERS.alice.token}` },
+    });
+    expect(detailRes.statusCode).toBe(200);
+    expect(detailRes.json().operation.operationId).toBe('00000000-0000-4000-8000-000000000f10');
+    expect(detailRes.json().traceEvents.length).toBeGreaterThanOrEqual(2);
   });
 });

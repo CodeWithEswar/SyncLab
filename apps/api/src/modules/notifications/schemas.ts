@@ -46,7 +46,31 @@ export const notificationPreferencesSchema = z.object({
   membership: z.boolean(),
   invitation: z.boolean(),
   permissions: z.boolean().optional(),
+  operations: z.boolean().optional(),
 });
+
+export const RUNTIME_NOTIFICATION_EVENTS = [
+  'protocol.version_incompatible',
+  'protocol.fingerprint_mismatch',
+  'storage.initialization_failed',
+  'storage.pool_exhausted',
+  'storage.recovery_completed',
+  'sync.push_failed',
+  'sync.outcome_unknown',
+  'sync.recovered',
+] as const;
+
+export const runtimeEventInputSchema = z
+  .object({
+    eventType: z.enum(RUNTIME_NOTIFICATION_EVENTS),
+    workspaceId: uuidSchema,
+    projectId: uuidSchema.optional(),
+    component: z.string().trim().min(1).max(64).optional(),
+    errorCode: z.string().trim().min(1).max(64).optional(),
+    deviceName: z.string().trim().min(1).max(80).optional(),
+    dedupWindowKey: z.string().trim().min(1).max(80).optional(),
+  })
+  .strict();
 
 export function encodeCursor(createdAt: string, id: string): string {
   return Buffer.from(`${createdAt}|${id}`, 'utf8').toString('base64url');

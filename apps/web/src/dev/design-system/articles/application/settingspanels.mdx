@@ -1,0 +1,24 @@
+# Settings sections
+
+Compose policy rows within the section for the selected project. Character limits and progress indicators explain constraints. Dangerous operations have a dedicated section.
+
+export const members =
+  'SettingsSectionPanel PolicyRow PolicyList ProgressRing CharCounter StudioLinkButton GeneralSettingsSection SynchronizationSettingsSection SimulationSettingsSection LocalStorageSettingsSection DevicesSettingsSection QueuesSettingsSection DataConflictsSettingsSection BenchmarksSettingsSection NotificationsSettingsSection AccessPermissionsSection AuditActivitySection DangerZoneSection';
+
+## Interaction and accessibility
+
+Preserve draft input on failure. Editing a setting must not cause a second save through a nearby submit action.
+
+## Related examples
+
+<Links ids="settings confirmations" />
+
+## Feature contracts
+
+These components belong to the web application. Inspect their interfaces here without mounting a live feature runtime.
+
+<PropsTable />
+
+## Usage locations
+
+<Usage />

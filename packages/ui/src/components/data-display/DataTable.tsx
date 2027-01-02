@@ -27,6 +27,7 @@ export function DataTable<Row>({
   getKey,
   pageSize = 10,
   loading = false,
+  searchable = true,
 }: {
   readonly rows: readonly Row[];
   readonly columns: readonly DataColumn<Row>[];
@@ -34,6 +35,8 @@ export function DataTable<Row>({
   readonly getKey: (row: Row) => string;
   readonly pageSize?: number;
   readonly loading?: boolean;
+  /** Set to false when the caller renders its own unified search bar. */
+  readonly searchable?: boolean;
 }) {
   const [filter, setFilter] = useState('');
   const [page, setPage] = useState(1);
@@ -62,19 +65,21 @@ export function DataTable<Row>({
   const current = Math.min(page, total);
   return (
     <div className="grid min-w-0 gap-3" aria-busy={loading}>
-      <SearchInput
-        aria-label={`Filter ${caption}`}
-        placeholder="Filter rows"
-        value={filter}
-        onChange={(event) => {
-          setPage(1);
-          setFilter(event.target.value);
-        }}
-        onClear={() => {
-          setPage(1);
-          setFilter('');
-        }}
-      />
+      {searchable ? (
+        <SearchInput
+          aria-label={`Filter ${caption}`}
+          placeholder="Filter rows"
+          value={filter}
+          onChange={(event) => {
+            setPage(1);
+            setFilter(event.target.value);
+          }}
+          onClear={() => {
+            setPage(1);
+            setFilter('');
+          }}
+        />
+      ) : null}
       <Table stickyHeader>
         <TableCaption>{caption}</TableCaption>
         <TableHeader>

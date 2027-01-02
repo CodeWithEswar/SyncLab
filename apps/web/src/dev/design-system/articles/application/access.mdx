@@ -1,0 +1,24 @@
+# Authentication and membership
+
+Authentication actions belong to the login view. The matrix explains role permissions, while the member sheet scopes an edit to an individual. Invitation dialogs contain sensitive data.
+
+export const members =
+  'AuthLayout GoogleSignInButton PermissionGate PermissionMatrix PermissionStateIndicator MemberPermissionsSheet CreateWorkspaceInvitationDialog WorkspaceInvitationShareDialog';
+
+## Interaction and accessibility
+
+Prevent duplicate submissions. Never copy invitation URLs into example content. A hidden client control cannot enforce permission checks.
+
+## Related examples
+
+<Links ids="role-badge button confirmations" />
+
+## Feature contracts
+
+These components belong to the web application. Inspect their interfaces here without mounting a live feature runtime.
+
+<PropsTable />
+
+## Usage locations
+
+<Usage />

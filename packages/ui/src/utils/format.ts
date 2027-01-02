@@ -31,7 +31,7 @@ export function formatByteSize(bytes: number): string {
 export type TimestampMode = 'time' | 'datetime' | 'iso' | 'date' | 'local' | 'relative';
 
 /**
- * Formats a Date/timestamp into UTC technical text or human-readable local/relative text.
+ * Formats a Date/timestamp into local clock/date text, relative text, or explicit UTC/ISO text.
  */
 export function formatTimestamp(
   value: string | number | Date,
@@ -42,6 +42,13 @@ export function formatTimestamp(
   const ts = date.getTime();
   if (Number.isNaN(ts)) return 'Invalid time';
   if (mode === 'iso') return date.toISOString();
+  if (mode === 'time') {
+    return date.toLocaleTimeString(undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+  }
   if (mode === 'date') {
     return date.toLocaleDateString(undefined, {
       month: 'short',
@@ -71,7 +78,6 @@ export function formatTimestamp(
     });
   }
   const iso = date.toISOString();
-  if (mode === 'time') return iso.slice(11, 19);
   return `${iso.slice(0, 10)} ${iso.slice(11, 19)} UTC`;
 }
 

@@ -160,6 +160,13 @@ export class CrdtTypeRegistry {
 
   public assertCompatible(left: CrdtStateEnvelopeV1, right: CrdtStateEnvelopeV1): void {
     if (
+      left.stateFormatVersion !== 1 ||
+      right.stateFormatVersion !== 1 ||
+      !this.get(left.crdtType, left.crdtVersion)
+    ) {
+      throw new Error('Unsupported CRDT state format or version.');
+    }
+    if (
       left.workspaceId !== right.workspaceId ||
       left.projectId !== right.projectId ||
       left.recordId !== right.recordId

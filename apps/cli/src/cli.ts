@@ -7,7 +7,7 @@ import {
   runMicrobenchmark,
   simulateBoundedOpenLoop,
 } from '@synclab/core';
-import { SDK_VERSION } from '@synclab/sdk';
+import { SDK_VERSION, SDK_PACKAGE, SDK_ERROR_CODES } from '@synclab/sdk';
 import {
   CLI_OUTPUT_SCHEMA_VERSION,
   CLI_VERSION,
@@ -224,7 +224,11 @@ export async function runCli(
         status: nodeMajor >= 22 ? 'PASS' : 'FAIL',
         detail: `Node.js ${process.version}`,
       },
-      { check: 'sdk', status: 'PASS', detail: `@synclab/sdk ${SDK_VERSION}` },
+      {
+        check: 'sdk',
+        status: 'PASS',
+        detail: `${SDK_PACKAGE.name} ${SDK_VERSION} · ${SDK_PACKAGE.private ? 'private' : 'check distribution'} · ${SDK_PACKAGE.entries.join(', ')} · ${SDK_ERROR_CODES.length} registered errors`,
+      },
       {
         check: 'config',
         status: !hasConfig ? 'WARNING' : cfgCheck?.ok ? 'PASS' : 'FAIL',
@@ -462,6 +466,41 @@ export async function runCli(
       },
       () => 'No CLI-owned virtual devices active (browser-local workers are isolated).',
       EXIT_CODES.ok,
+    );
+  }
+
+  const env = options.env ?? process.env;
+  const command =
+    cmd === 'sync' && sub === 'run'
+      ? 'sync run'
+      : cmd === 'sync' && sub === 'status'
+        ? 'sync status'
+        : cmd === 'auth' && sub === 'status'
+          ? 'auth status'
+          : null;
+  if (command && (command === 'sync run' || env['SYNCLAB_ACCESS_TOKEN'])) {
+    if (
+      pos.length !== 2 ||
+      Object.keys(vals).some(
+        (key) => !['format', 'non-interactive', 'no-color', 'quiet'].includes(key),
+      )
+    ) {
+      stderr('Use only output options with SDK commands. No actions were taken.\n');
+      return { exitCode: EXIT_CODES.invalidArgsOrConfig };
+    }
+    const { runSdkCommand } = await import('./sdk-runner.js');
+    const { exitCode, data } = await runSdkCommand(command, env);
+    return emitEnvelope(
+      {
+        schemaVersion: CLI_OUTPUT_SCHEMA_VERSION,
+        command,
+        status: exitCode ? 'failed' : 'completed',
+        outcome: exitCode === EXIT_CODES.inconclusive ? 'inconclusive' : exitCode ? 'error' : 'ok',
+        data,
+        warnings: [],
+      },
+      () => safeJsonStringify(data, true),
+      exitCode,
     );
   }
 

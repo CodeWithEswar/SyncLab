@@ -1,7 +1,6 @@
-import { useReplicaPicker } from '../devices/ReplicaPicker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router';
 import {
   Alert,
   AlertDialog,
@@ -9,24 +8,25 @@ import {
   Badge,
   Button,
   Card,
-  ContextualEmptyState,
+  CodeBlock,
   CopyableValue,
-  Dialog,
-  DialogContent,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   EmptyState,
   Icon,
-  Input,
-  JsonPreview,
   KeyValueList,
-  LoadingState,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   Progress,
-  ProjectAvatar,
+  SearchInput,
   SegmentedControl,
   Select,
+  Sheet,
+  SheetContent,
   Table,
   TableBody,
   TableCell,
@@ -38,9 +38,6 @@ import {
   TabsList,
   TabsTrigger,
   Timestamp,
-  Tooltip,
-  WorkspaceAvatar,
-  cn,
   useToast,
   type SegmentedOption,
 } from '@synclab/ui';
@@ -59,6 +56,8 @@ import {
 } from '@synclab/core';
 import { generateOperationId } from '@synclab/protocol';
 import { deriveDatabaseId } from '@synclab/storage-contracts';
+import type { ShellOutletContext } from '../../layouts/application-shell/ApplicationShell';
+import { ContextualHelpButton } from '../../components/help/ContextualHelpButton';
 import { PageHeader, PageLayout } from '../../layouts/page-layout/PageLayout';
 import {
   deleteLocalSimulation,
@@ -69,15 +68,35 @@ import {
 } from '../../lib/simulation/localSimulationStore';
 import { useLocalDatabase } from '../../lib/sqlite/useLocalDatabase';
 import { useAuth } from '../auth/providers/AuthProvider';
+import { useReplicaPicker } from '../devices/ReplicaPicker';
 import { ExpandableTable } from '../local-storage/ExpandableTable';
 import { formatReadableBytes } from '../local-storage/schema-parser';
+import { ProjectScopeSelector } from '../operation-studio/ProjectScopeSelector';
+import { fetchProjectDeviceOptions } from '../operation-studio/operations-api';
 import { ProjectDetailsShell } from '../projects/ProjectDetailsShell';
-import { avatarConfigToPreferences } from '../workspaces/useWorkspaceAvatarPreferences';
-import { useProjectQuery, useWorkspaceQuery } from '../workspaces/useWorkspaceQueries';
-import { ApiClientError, apiRequest } from '../workspaces/workspace-api';
+import {
+  useProjectQuery,
+  useProjectsQuery,
+  useWorkspaceQuery,
+  useWorkspacesListQuery,
+} from '../workspaces/useWorkspaceQueries';
+import {
+  apiRequest,
+  type ProjectDto,
+  type WorkspaceSummaryDto,
+} from '../workspaces/workspace-api';
 import { AddOperationDialog } from './AddOperationDialog';
 import { EventTimeline } from './EventTimeline';
 import { LifecycleInspector } from './LifecycleInspector';
+import {
+  ProjectQueueCapacityCard,
+  ProjectQueueDiagnosticsPanel,
+  ProjectQueueInboxPanel,
+  ProjectQueueMetricGrid,
+  ProjectQueueOperationsPanel,
+  type CloudOperationCounts,
+  type CloudOperationSummary,
+} from './ProjectQueuePanels';
 import { SaveSimulationDialog } from './SaveSimulationDialog';
 import { SavedSessionsDialog } from './SavedSessionsDialog';
 import { SimulationInfoDialog } from './SimulationInfoDialog';
@@ -96,34 +115,7 @@ import {
   type ScenarioStepContext,
 } from './scenarios';
 
-type QueueViewMode = 'live' | 'sandbox';
-type CloudOperationStatus = 'pending' | 'applied' | 'conflicted' | 'rejected';
-
-interface CloudOperationCounts {
-  readonly total: number;
-  readonly pending: number;
-  readonly applied: number;
-  readonly conflicted: number;
-  readonly rejected: number;
-}
-
-interface CloudOperationSummary {
-  readonly operationId: string;
-  readonly collectionId: string;
-  readonly collectionName: string | null;
-  readonly collectionSlug: string | null;
-  readonly recordId: string;
-  readonly deviceId: string | null;
-  readonly operationType: 'create' | 'update' | 'delete';
-  readonly baseRevision: number | null;
-  readonly resultRevision: number | null;
-  readonly protocolVersion: number;
-  readonly status: CloudOperationStatus;
-  readonly payloadHash: string;
-  readonly receivedAt: string;
-  readonly processedAt: string | null;
-  readonly errorCode: string | null;
-}
+type QueueViewMode = 'project' | 'sandbox';
 
 interface OperationsApiResponse {
   readonly projectId: string;
@@ -132,32 +124,41 @@ interface OperationsApiResponse {
   readonly storageStatus: string;
 }
 
-const CLOUD_STATUS_FILTER_OPTIONS = [
-  { value: 'all', label: 'All statuses' },
-  { value: 'pending', label: 'Pending' },
-  { value: 'applied', label: 'Applied' },
-  { value: 'conflicted', label: 'Conflicted' },
-  { value: 'rejected', label: 'Rejected' },
-] as const;
+const LAST_QUEUES_PROJECT_KEY = 'synclab.queues.lastProject.v1';
 
-function cloudStatusTone(
-  status: CloudOperationStatus,
-): 'neutral' | 'info' | 'success' | 'warning' | 'danger' | 'outline' {
-  switch (status) {
-    case 'applied':
-      return 'success';
-    case 'pending':
-      return 'info';
-    case 'conflicted':
-      return 'warning';
-    case 'rejected':
-      return 'danger';
+function readLastQueuesProject(): { workspaceSlug: string; projectSlug: string } | null {
+  try {
+    const raw = window.localStorage.getItem(LAST_QUEUES_PROJECT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { workspaceSlug?: unknown; projectSlug?: unknown };
+    if (
+      typeof parsed.workspaceSlug === 'string' &&
+      parsed.workspaceSlug &&
+      typeof parsed.projectSlug === 'string' &&
+      parsed.projectSlug
+    ) {
+      return { workspaceSlug: parsed.workspaceSlug, projectSlug: parsed.projectSlug };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLastQueuesProject(workspaceSlug: string, projectSlug: string): void {
+  try {
+    window.localStorage.setItem(
+      LAST_QUEUES_PROJECT_KEY,
+      JSON.stringify({ workspaceSlug, projectSlug }),
+    );
+  } catch {
+    // Ignore storage quota errors.
   }
 }
 
 const MODE_OPTIONS: readonly SegmentedOption<QueueViewMode>[] = [
-  { value: 'live', label: 'Live project', icon: 'network' },
-  { value: 'sandbox', label: 'Simulator', icon: 'testTube' },
+  { value: 'sandbox', label: 'Sandbox' },
+  { value: 'project', label: 'Project' },
 ];
 
 const OUTBOX_STATUS_FILTER_OPTIONS = [
@@ -204,7 +205,7 @@ const SCENARIO_OPTIONS = SIMULATION_SCENARIOS.map((s) => ({
 }));
 
 function formatClockTime(date: Date): string {
-  return date.toISOString().slice(11, 19) + ' UTC';
+  return `${date.toISOString().slice(11, 19)} UTC`;
 }
 
 function formatLeaseRemaining(expiresAt: string, nowMs: number): string {
@@ -214,18 +215,18 @@ function formatLeaseRemaining(expiresAt: string, nowMs: number): string {
   return `Expired ${Math.abs(deltaSec)}s ago`;
 }
 
-function QueueCapacityPanel({ capacity }: { readonly capacity: QueueCapacitySnapshot }) {
+function SandboxCapacityCard({ capacity }: { readonly capacity: QueueCapacitySnapshot }) {
   const countPct = Math.min(100, Math.round(capacity.countRatio * 100));
   const bytesPct = Math.min(100, Math.round(capacity.bytesRatio * 100));
   const opsRemaining = Math.max(0, capacity.maxPendingOperations - capacity.pendingCount);
   const bytesRemaining = Math.max(0, capacity.maxPendingBytes - capacity.pendingBytes);
 
   return (
-    <Card className="space-y-2.5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4">
+    <Card className="space-y-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <h2 className="text-xs font-semibold text-[var(--foreground)]">
-            Sandbox capacity &amp; backpressure
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="truncate text-sm font-semibold text-[var(--foreground)]">
+            Queue capacity
           </h2>
           <Badge
             size="compact"
@@ -236,8 +237,9 @@ function QueueCapacityPanel({ capacity }: { readonly capacity: QueueCapacitySnap
                   ? 'warning'
                   : 'success'
             }
+            className="shrink-0 whitespace-nowrap"
           >
-            {capacity.level}
+            {capacity.level === 'ok' ? 'Normal' : capacity.level}
           </Badge>
         </div>
         <span className="font-mono text-[0.6875rem] text-[var(--foreground-muted)] tabular-nums">
@@ -246,8 +248,8 @@ function QueueCapacityPanel({ capacity }: { readonly capacity: QueueCapacitySnap
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[0.6875rem] text-[var(--foreground-muted)] tabular-nums">
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-xs text-[var(--foreground-muted)] tabular-nums">
             <span>
               Operations ({capacity.pendingCount} / {capacity.maxPendingOperations})
             </span>
@@ -255,8 +257,8 @@ function QueueCapacityPanel({ capacity }: { readonly capacity: QueueCapacitySnap
           </div>
           <Progress value={countPct} max={100} label="Queue operation capacity" />
         </div>
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[0.6875rem] text-[var(--foreground-muted)] tabular-nums">
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-xs text-[var(--foreground-muted)] tabular-nums">
             <span>
               Payload bytes ({formatReadableBytes(capacity.pendingBytes)} /{' '}
               {formatReadableBytes(capacity.maxPendingBytes)})
@@ -282,41 +284,133 @@ function QueueCapacityPanel({ capacity }: { readonly capacity: QueueCapacitySnap
 }
 
 /**
- * Queue Management & Synchronization Inspector.
+ * Queues — unified queue management and inspection console.
  *
- * Architectural separation:
- * - **Project-scoped route (`/w/:workspaceSlug/p/:projectSlug/queues`):** Defaults to the
- *   **Live project** view, calling the real authenticated `GET /v1/projects/:projectId/operations`
- *   endpoint (honestly surfacing `storageStatus: 'not_enabled_live'` when cloud operation listing
- *   is not yet enabled and never mixing synthetic operations into real project queues). Users can
- *   explicitly switch to the isolated **Simulator** tab.
- * - **Standalone route (`/queues`):** Opens the isolated browser **Simulator** running the real
- *   `@synclab/core` `PersistentQueueEngine` and `@synclab/algorithms` scheduler in memory.
+ * - **Project mode** (default on `/w/:workspaceSlug/p/:projectSlug/queues`, selectable on
+ *   `/queues` when signed in): reads authoritative `public.sync_operations`, registered
+ *   project devices, and browser OPFS SQLite table counts honestly without fabricating leases,
+ *   inbox rows, or sandbox backpressure caps.
+ * - **Sandbox mode** (default on standalone `/queues` for guests): runs the real `@synclab/core`
+ *   `PersistentQueueEngine` and `@synclab/algorithms` scheduler inside an isolated in-memory
+ *   store with progressive-disclosure controls in a responsive `Sheet`.
  */
 export default function QueueStudioPage() {
-  const { workspaceSlug, projectSlug } = useParams<{
+  const outlet = useOutletContext<ShellOutletContext | undefined>();
+  const { workspaceSlug: routeWsSlug, projectSlug: routeProjectSlug } = useParams<{
     workspaceSlug?: string;
     projectSlug?: string;
   }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const isProjectScoped = Boolean(workspaceSlug && projectSlug);
+  const isRouteProjectScoped = Boolean(routeWsSlug && routeProjectSlug);
   const { accessMode, identity, getAccessToken } = useAuth();
-  const workspaceQuery = useWorkspaceQuery(isProjectScoped ? workspaceSlug : undefined);
-  const projectQuery = useProjectQuery(
-    isProjectScoped ? workspaceQuery.data?.id : undefined,
-    isProjectScoped ? projectSlug : undefined,
-  );
-  const workspace = workspaceQuery.data;
-  const project = projectQuery.data;
+  const isAuth = accessMode === 'authenticated';
   const { notify } = useToast();
 
-  const [viewMode, setViewMode] = useState<QueueViewMode>(isProjectScoped ? 'live' : 'sandbox');
-  const activeMode: QueueViewMode = isProjectScoped ? viewMode : 'sandbox';
+  const apiBaseUrl = (
+    outlet?.config.VITE_API_BASE_URL ??
+    (import.meta.env['VITE_API_BASE_URL'] as string | undefined) ??
+    'http://localhost:4000'
+  ).replace(/\/+$/, '');
 
-  const apiBaseUrl =
-    (import.meta.env['VITE_API_BASE_URL'] as string | undefined)?.replace(/\/+$/, '') ??
-    'http://localhost:4000';
+  // Route-scoped workspace/project lookup
+  const routeWorkspaceQuery = useWorkspaceQuery(isRouteProjectScoped ? routeWsSlug : undefined);
+  const routeProjectQuery = useProjectQuery(
+    isRouteProjectScoped ? routeWorkspaceQuery.data?.id : undefined,
+    isRouteProjectScoped ? routeProjectSlug : undefined,
+  );
 
+  // Standalone /queues workspace/project selector queries (separate browsing state)
+  const workspacesQuery = useWorkspacesListQuery();
+  const workspaces = useMemo(() => workspacesQuery.data ?? [], [workspacesQuery.data]);
+  const [selectorWsSlug, setSelectorWsSlug] = useState<string | null>(null);
+  const wsParam = searchParams.get('ws') ?? undefined;
+  const projectParam = searchParams.get('project') ?? undefined;
+
+  const standaloneActiveWs: WorkspaceSummaryDto | null = useMemo(() => {
+    if (isRouteProjectScoped || !isAuth) return null;
+    if (wsParam) {
+      const m = workspaces.find((ws) => ws.slug === wsParam);
+      if (m) return m;
+    }
+    const last = readLastQueuesProject();
+    if (last) {
+      const m = workspaces.find((ws) => ws.slug === last.workspaceSlug);
+      if (m) return m;
+    }
+    return workspaces[0] ?? null;
+  }, [isAuth, isRouteProjectScoped, workspaces, wsParam]);
+
+  const selectorWorkspace: WorkspaceSummaryDto | null = useMemo(() => {
+    if (isRouteProjectScoped || !isAuth) return null;
+    if (selectorWsSlug) {
+      const m = workspaces.find((ws) => ws.slug === selectorWsSlug);
+      if (m) return m;
+    }
+    return standaloneActiveWs;
+  }, [isAuth, isRouteProjectScoped, selectorWsSlug, standaloneActiveWs, workspaces]);
+
+  const standaloneProjectsQuery = useProjectsQuery(
+    !isRouteProjectScoped && isAuth ? standaloneActiveWs?.id : undefined,
+  );
+  const selectorProjectsQuery = useProjectsQuery(
+    !isRouteProjectScoped && isAuth ? selectorWorkspace?.id : undefined,
+  );
+  const standaloneProjects = useMemo(
+    () => standaloneProjectsQuery.data ?? [],
+    [standaloneProjectsQuery.data],
+  );
+  const selectorProjects = useMemo(
+    () => selectorProjectsQuery.data ?? [],
+    [selectorProjectsQuery.data],
+  );
+
+  const standaloneActiveProject: ProjectDto | null = useMemo(() => {
+    if (isRouteProjectScoped || !isAuth) return null;
+    if (projectParam) {
+      const m = standaloneProjects.find((p) => p.slug === projectParam);
+      if (m) return m;
+    }
+    const last = readLastQueuesProject();
+    if (last && standaloneActiveWs && last.workspaceSlug === standaloneActiveWs.slug) {
+      const m = standaloneProjects.find((p) => p.slug === last.projectSlug);
+      if (m) return m;
+    }
+    return standaloneProjects[0] ?? null;
+  }, [isAuth, isRouteProjectScoped, projectParam, standaloneActiveWs, standaloneProjects]);
+
+  const workspace = isRouteProjectScoped ? routeWorkspaceQuery.data ?? null : standaloneActiveWs;
+  const project = isRouteProjectScoped ? routeProjectQuery.data ?? null : standaloneActiveProject;
+  const activeWsSlug = workspace?.slug ?? routeWsSlug ?? null;
+  const activeProjectSlug = project?.slug ?? routeProjectSlug ?? null;
+
+  const [viewMode, setViewMode] = useState<QueueViewMode>(
+    isRouteProjectScoped ? 'project' : 'sandbox',
+  );
+  const activeMode: QueueViewMode =
+    viewMode === 'project' && !isAuth && !isRouteProjectScoped ? 'sandbox' : viewMode;
+
+  const [projectDeviceFilter, setProjectDeviceFilter] = useState<string>('all');
+  const [projectTab, setProjectTab] = useState('overview');
+  const [controlsSheetOpen, setControlsSheetOpen] = useState(false);
+
+  const handleModeChange = useCallback(
+    (next: QueueViewMode) => {
+      if (next === activeMode) return;
+      if (next === 'project' && !isAuth && !isRouteProjectScoped) {
+        notify({
+          title: 'Sign in required',
+          description: 'Project mode requires an authenticated workspace session.',
+          variant: 'info',
+        });
+        return;
+      }
+      setViewMode(next);
+    },
+    [activeMode, isAuth, isRouteProjectScoped, notify],
+  );
+
+  // Scoped project operations query (authoritative PostgreSQL)
   const liveOpsQuery = useQuery({
     queryKey: [
       'project-operations',
@@ -325,9 +419,8 @@ export default function QueueStudioPage() {
       project?.id ?? '',
     ],
     enabled:
-      isProjectScoped &&
-      activeMode === 'live' &&
-      accessMode === 'authenticated' &&
+      activeMode === 'project' &&
+      isAuth &&
       Boolean(workspace?.id) &&
       Boolean(project?.id),
     queryFn: async ({ signal }) => {
@@ -342,37 +435,49 @@ export default function QueueStudioPage() {
     },
   });
 
-  // Share the exact same immutable UUID scope as Local Storage so the Live project
-  // tab inspects the real browser OPFS SQLite Worker database.
+  // Scoped project devices query
+  const devicesQuery = useQuery({
+    queryKey: ['project-devices-options', workspace?.id ?? '', project?.id ?? ''],
+    enabled:
+      activeMode === 'project' &&
+      isAuth &&
+      Boolean(workspace?.id) &&
+      Boolean(project?.id),
+    queryFn: async ({ signal }) => {
+      const token = await getAccessToken();
+      if (!token || !workspace?.id || !project?.id) return [];
+      return fetchProjectDeviceOptions(apiBaseUrl, token, workspace.id, project.id, signal);
+    },
+  });
+  const projectDevices = useMemo(() => devicesQuery.data ?? [], [devicesQuery.data]);
+
+  // Share the immutable UUID scope with Local Storage for real OPFS SQLite reads.
   const replica = useReplicaPicker();
   const localScope = useMemo(() => {
-    const isGuest = accessMode !== 'authenticated' || !identity?.userId;
+    const isGuest = !isAuth || !identity?.userId;
     return {
       accountId: isGuest ? 'guest-local' : identity.userId,
       workspaceId:
         replica.selected?.identity.workspaceId ??
-        (isProjectScoped
-          ? (workspace?.id ?? (workspaceSlug ? `ws-${workspaceSlug}` : 'local-sandbox'))
-          : 'local-sandbox'),
+        workspace?.id ??
+        (activeWsSlug ? `ws-${activeWsSlug}` : 'local-sandbox'),
       projectId:
         replica.selected?.identity.projectId ??
-        (isProjectScoped
-          ? (project?.id ?? (projectSlug ? `proj-${projectSlug}` : 'default'))
-          : 'default'),
+        project?.id ??
+        (activeProjectSlug ? `proj-${activeProjectSlug}` : 'default'),
       deviceId: replica.deviceId,
       isGuest,
     };
   }, [
-    replica.deviceId,
-    replica.selected?.identity.workspaceId,
-    replica.selected?.identity.projectId,
-    accessMode,
+    activeProjectSlug,
+    activeWsSlug,
     identity?.userId,
-    isProjectScoped,
+    isAuth,
     project?.id,
-    projectSlug,
+    replica.deviceId,
+    replica.selected?.identity.projectId,
+    replica.selected?.identity.workspaceId,
     workspace?.id,
-    workspaceSlug,
   ]);
 
   const localDbId = useMemo(() => {
@@ -383,23 +488,19 @@ export default function QueueStudioPage() {
     }
   }, [localScope]);
 
-  const localScopeResolved = !isProjectScoped || Boolean(workspace?.id && project?.id);
+  const localScopeResolved = Boolean(workspace?.id && project?.id);
 
   const localDb = useLocalDatabase({
     databaseId: localDbId,
     scope: localScope,
     autoOpen:
       !replica.blocked &&
-      isProjectScoped &&
-      activeMode === 'live' &&
+      activeMode === 'project' &&
       localScopeResolved &&
       localDbId !== 'invalid-scope',
   });
 
-  const [cloudSearch, setCloudSearch] = useState('');
-  const [cloudStatusFilter, setCloudStatusFilter] = useState<'all' | CloudOperationStatus>('all');
-  const [inspectCloudOp, setInspectCloudOp] = useState<CloudOperationSummary | null>(null);
-
+  // Sandbox runtime state (isolated in-memory PersistentQueueEngine)
   const [simInstanceKey, setSimInstanceKey] = useState(0);
   const runtime = useMemo(() => {
     void simInstanceKey;
@@ -452,7 +553,6 @@ export default function QueueStudioPage() {
 
   const bump = useCallback(() => setTick((t) => t + 1), []);
 
-  // Subscribe cleanly to real PersistentQueueEngine events without listener leaks.
   useEffect(() => {
     const unsubscribe = qEngine.events.subscribe(() => {
       setTick((t) => t + 1);
@@ -462,7 +562,6 @@ export default function QueueStudioPage() {
     };
   }, [qEngine]);
 
-  // Cancel timers on unmount or reset.
   useEffect(() => {
     return () => {
       if (autoTimerRef.current !== null) {
@@ -612,7 +711,7 @@ export default function QueueStudioPage() {
           ok: true,
           recordId: res.recordId,
           localRevision: res.localRevision,
-          message: `${useChained ? 'Chained ' + input.type : 'Create'} queued (seq #${res.localSequence}).`,
+          message: `${useChained ? `Chained ${input.type}` : 'Create'} queued (seq #${res.localSequence}).`,
         };
       }
       return { ok: false, message: `${res.error.code}: ${res.error.message}` };
@@ -712,25 +811,15 @@ export default function QueueStudioPage() {
 
   const simScope: SimulationScopeKey = useMemo(
     () => ({
-      accountId:
-        accessMode === 'authenticated' && identity?.userId ? identity.userId : 'guest-local',
-      workspaceId: isProjectScoped ? (workspace?.id ?? workspaceSlug ?? 'local') : 'local',
-      projectId: isProjectScoped ? (project?.id ?? projectSlug ?? 'default') : 'default',
+      accountId: isAuth && identity?.userId ? identity.userId : 'guest-local',
+      workspaceId: workspace?.id ?? activeWsSlug ?? 'local',
+      projectId: project?.id ?? activeProjectSlug ?? 'default',
       studioId: QUEUE_SIM_STUDIO_ID,
     }),
-    [
-      accessMode,
-      identity?.userId,
-      isProjectScoped,
-      project?.id,
-      projectSlug,
-      workspace?.id,
-      workspaceSlug,
-    ],
+    [activeProjectSlug, activeWsSlug, identity?.userId, isAuth, project?.id, workspace?.id],
   );
 
-  const cloudSimAvailable =
-    isProjectScoped && accessMode === 'authenticated' && Boolean(workspace?.id && project?.id);
+  const cloudSimAvailable = isAuth && Boolean(workspace?.id && project?.id);
 
   const fetchCloudSessionDetail = useCallback(
     async (sessionId: string) => {
@@ -1189,7 +1278,7 @@ export default function QueueStudioPage() {
     setSimInstanceKey((k) => k + 1);
     setResetConfirmOpen(false);
     notify({
-      title: 'Simulator reset',
+      title: 'Sandbox reset',
       description: 'Isolated in-memory state cleared. Cloud project data untouched.',
       variant: 'info',
     });
@@ -1274,9 +1363,7 @@ export default function QueueStudioPage() {
     });
   };
 
-  const wsAvatar = workspace ? avatarConfigToPreferences(workspace.avatarConfig) : null;
-  const liveErrStatus =
-    liveOpsQuery.error instanceof ApiClientError ? liveOpsQuery.error.status : undefined;
+  // Cloud derived state
   const isCloudLive = liveOpsQuery.data?.storageStatus === 'live';
   const isCloudUnconfigured = liveOpsQuery.data?.storageStatus === 'not_enabled_live';
   const cloudOperations = useMemo(
@@ -1299,37 +1386,14 @@ export default function QueueStudioPage() {
     return { total: cloudOperations.length, pending, applied, conflicted, rejected };
   }, [cloudOperations, isCloudLive, liveOpsQuery.data?.counts]);
 
-  const filteredCloudOps = useMemo(() => {
-    const q = cloudSearch.trim().toLowerCase();
-    return cloudOperations.filter((op) => {
-      if (cloudStatusFilter !== 'all' && op.status !== cloudStatusFilter) return false;
-      if (!q) return true;
-      return (
-        op.operationId.toLowerCase().includes(q) ||
-        op.recordId.toLowerCase().includes(q) ||
-        op.operationType.toLowerCase().includes(q) ||
-        (op.collectionName?.toLowerCase().includes(q) ?? false) ||
-        (op.collectionSlug?.toLowerCase().includes(q) ?? false)
-      );
-    });
-  }, [cloudOperations, cloudSearch, cloudStatusFilter]);
+  const recoveryCount = cloudCounts ? cloudCounts.conflicted + cloudCounts.rejected : 0;
 
   const localCounts = localDb.tableCounts;
   const localOutboxCount = localDb.status === 'ready' ? (localCounts?.['local_outbox'] ?? 0) : null;
   const localInboxCount = localDb.status === 'ready' ? (localCounts?.['local_inbox'] ?? 0) : null;
-  const localCheckpointCount =
-    localDb.status === 'ready' ? (localCounts?.['local_sync_checkpoints'] ?? 0) : null;
-  const localReceiptCount =
-    localDb.status === 'ready' ? (localCounts?.['local_operation_receipts'] ?? 0) : null;
-  const localAllEmpty =
-    localDb.status === 'ready' &&
-    localOutboxCount === 0 &&
-    localInboxCount === 0 &&
-    localCheckpointCount === 0 &&
-    localReceiptCount === 0;
 
   const cloudBadge = (() => {
-    if (accessMode !== 'authenticated') return { tone: 'neutral' as const, label: 'Guest mode' };
+    if (!isAuth) return { tone: 'neutral' as const, label: 'Guest mode' };
     if (liveOpsQuery.isLoading) return { tone: 'outline' as const, label: 'Checking cloud…' };
     if (liveOpsQuery.isError) return { tone: 'danger' as const, label: 'Cloud error' };
     if (isCloudUnconfigured) return { tone: 'neutral' as const, label: 'Cloud unconfigured' };
@@ -1358,8 +1422,9 @@ export default function QueueStudioPage() {
   })();
 
   const handleRefreshLive = () => {
-    if (accessMode === 'authenticated') {
+    if (isAuth) {
       void liveOpsQuery.refetch();
+      void devicesQuery.refetch();
     }
     if (localDb.status === 'ready') {
       void localDb.refreshDiagnostics();
@@ -1372,611 +1437,80 @@ export default function QueueStudioPage() {
     }
   };
 
-  const liveProjectView = replica.lab ? (
-    <div className="w-full min-w-0 space-y-4">
-      {replica.picker}
-      {replica.panel}
-    </div>
-  ) : (
-    <div className="w-full min-w-0 space-y-4">
-      {replica.picker}
-      {/* Compact live identity & dual runtime status toolbar */}
-      <Card className="flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:p-4">
-        <div className="flex min-w-0 flex-1 flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
-          <div className="flex min-w-0 items-center justify-between gap-2 sm:justify-start">
-            <div className="flex min-w-0 items-center gap-2">
-              {workspace ? (
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <WorkspaceAvatar
-                    name={workspace.name}
-                    seed={workspace.id}
-                    size="sm"
-                    {...(wsAvatar
-                      ? { palette: wsAvatar.palette, geometry: wsAvatar.geometry }
-                      : {})}
-                  />
-                  <span className="truncate text-xs font-semibold text-[var(--foreground)]">
-                    {workspace.name}
-                  </span>
-                </div>
-              ) : null}
-              {workspace && project ? (
-                <span
-                  aria-hidden="true"
-                  className="shrink-0 text-xs text-[var(--foreground-subtle)]"
-                >
-                  /
-                </span>
-              ) : null}
-              {project ? (
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <ProjectAvatar name={project.name} size="sm" />
-                  <span className="truncate text-xs font-semibold text-[var(--foreground)]">
-                    {project.name}
-                  </span>
-                </div>
-              ) : null}
-            </div>
+  const links = useMemo(() => {
+    if (activeWsSlug && activeProjectSlug) {
+      const base = `/w/${activeWsSlug}/p/${activeProjectSlug}`;
+      return {
+        localStorage: `${base}/storage`,
+        dataFoundation: `${base}/data`,
+        sync: `${base}/sync`,
+        devices: `${base}/devices`,
+        conflicts: `${base}/conflicts`,
+        operations: `/operations?ws=${encodeURIComponent(activeWsSlug)}&project=${encodeURIComponent(activeProjectSlug)}`,
+        mutations: `/mutations?ws=${encodeURIComponent(activeWsSlug)}&project=${encodeURIComponent(activeProjectSlug)}`,
+      };
+    }
+    return {
+      localStorage: '/storage',
+      dataFoundation: '/datasets',
+      sync: '/sync',
+      devices: '/devices',
+      conflicts: '/conflicts',
+      operations: '/operations',
+      mutations: '/mutations',
+    };
+  }, [activeProjectSlug, activeWsSlug]);
 
-            {/* Mobile-only right-aligned refresh button to eliminate awkward right gap */}
-            <div className="flex shrink-0 items-center sm:hidden">
-              <Tooltip content="Refresh cloud operations and local OPFS counts">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  aria-label="Refresh project queue"
-                  loading={liveOpsQuery.isFetching || localDb.status === 'initializing'}
-                  className="size-8 min-h-0 rounded-full p-0"
-                  onClick={handleRefreshLive}
-                >
-                  <Icon name="refresh" size={14} />
-                </Button>
-              </Tooltip>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)]/60 pt-2.5 sm:border-t-0 sm:pt-0">
-            <Badge tone={cloudBadge.tone} size="compact" className="shrink-0 whitespace-nowrap">
-              {cloudBadge.label}
-            </Badge>
-            <Badge tone={localBadge.tone} size="compact" className="shrink-0 whitespace-nowrap">
-              {localBadge.label}
-            </Badge>
-          </div>
-        </div>
-
-        {/* Desktop right-aligned actions */}
-        <div className="hidden shrink-0 items-center gap-2 sm:flex">
-          <Tooltip content="Refresh cloud operations and local OPFS counts">
-            <Button
-              size="sm"
-              variant="outline"
-              aria-label="Refresh project queue"
-              loading={liveOpsQuery.isFetching || localDb.status === 'initializing'}
-              className="size-8 min-h-0 rounded-full p-0"
-              onClick={handleRefreshLive}
-            >
-              <Icon name="refresh" size={14} />
-            </Button>
-          </Tooltip>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => setViewMode('sandbox')}
-            className="h-8 rounded-full px-3 text-xs whitespace-nowrap"
-          >
-            <Icon name="testTube" size={14} />
-            Open simulator
-          </Button>
-        </div>
-      </Card>
-
-      {/* Primary KPI summary — honest values distinguishing 0 from unavailable */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Card className="flex flex-col gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4">
-          <span className="text-xs text-[var(--foreground-muted)]">Cloud pending</span>
-          <span className="font-mono text-xl font-bold text-[var(--foreground)] tabular-nums">
-            {cloudCounts ? cloudCounts.pending : '—'}
-          </span>
-          <span className="text-[0.6875rem] text-[var(--foreground-subtle)]">
-            {cloudCounts ? 'public.sync_operations' : cloudBadge.label}
-          </span>
-        </Card>
-        <Card className="flex flex-col gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4">
-          <span className="text-xs text-[var(--foreground-muted)]">Cloud applied</span>
-          <span className="font-mono text-xl font-bold text-[var(--foreground)] tabular-nums">
-            {cloudCounts ? cloudCounts.applied : '—'}
-          </span>
-          <span className="text-[0.6875rem] text-[var(--foreground-subtle)]">
-            {cloudCounts ? 'Authoritative DB' : cloudBadge.label}
-          </span>
-        </Card>
-        <Card className="flex flex-col gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4">
-          <span className="text-xs text-[var(--foreground-muted)]">Conflicted / rejected</span>
-          <span className="font-mono text-xl font-bold text-[var(--foreground)] tabular-nums">
-            {cloudCounts ? cloudCounts.conflicted + cloudCounts.rejected : '—'}
-          </span>
-          <span className="text-[0.6875rem] text-[var(--foreground-subtle)]">
-            {cloudCounts
-              ? `${cloudCounts.conflicted} conflicted · ${cloudCounts.rejected} rejected`
-              : cloudBadge.label}
-          </span>
-        </Card>
-        <Card className="flex flex-col gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4">
-          <span className="text-xs text-[var(--foreground-muted)]">Local outbox</span>
-          <span className="font-mono text-xl font-bold text-[var(--foreground)] tabular-nums">
-            {localOutboxCount !== null ? localOutboxCount : '—'}
-          </span>
-          <span className="text-[0.6875rem] text-[var(--foreground-subtle)]">
-            {localInboxCount !== null ? `Inbox: ${localInboxCount} · OPFS` : localBadge.label}
-          </span>
-        </Card>
-      </div>
-
-      {/* Authoritative Cloud Operations (`public.sync_operations`) */}
-      <Card className="space-y-4 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <h2 className="text-sm font-semibold text-[var(--foreground)]">Cloud operations</h2>
-            {cloudCounts ? (
-              <Badge
-                tone="outline"
-                size="compact"
-                className="shrink-0 whitespace-nowrap tabular-nums"
-              >
-                {cloudCounts.total} total
-              </Badge>
-            ) : null}
-          </div>
-          {isCloudLive && cloudCounts && cloudCounts.total > 0 ? (
-            <div className="flex w-full min-w-0 flex-nowrap items-center gap-2 sm:w-auto">
-              <Input
-                type="search"
-                value={cloudSearch}
-                onChange={(e) => setCloudSearch(e.target.value)}
-                placeholder="Search ID or collection…"
-                aria-label="Search cloud operations"
-                className="h-8 min-w-0 flex-1 sm:w-52 sm:flex-none"
-              />
-              <div className="w-[8.25rem] shrink-0 sm:w-[9.5rem]">
-                <Select
-                  aria-label="Filter cloud operations by status"
-                  value={cloudStatusFilter}
-                  onValueChange={(v) => setCloudStatusFilter(v as 'all' | CloudOperationStatus)}
-                  options={CLOUD_STATUS_FILTER_OPTIONS}
-                />
-              </div>
-            </div>
-          ) : null}
-        </div>
-
-        {accessMode !== 'authenticated' ? (
-          <ContextualEmptyState
-            domain="operations"
-            scope="panel"
-            title="Sign in to inspect cloud operations"
-            description="Authenticated workspace members can view authoritative public.sync_operations rows for this project. Local OPFS SQLite status remains available below."
-            primaryAction={
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void navigate(`/w/${workspaceSlug}/p/${projectSlug}/storage`)}
-              >
-                Open Local storage
-              </Button>
-            }
-          />
-        ) : liveOpsQuery.isLoading ? (
-          <LoadingState label="Loading authoritative cloud operations…" />
-        ) : liveOpsQuery.isError ? (
-          <Alert
-            tone={liveErrStatus === 403 ? 'warning' : 'danger'}
-            title={
-              liveErrStatus === 403
-                ? 'Queue inspection restricted'
-                : 'Unable to load cloud operations'
-            }
-            description={
-              liveErrStatus === 403
-                ? 'Your workspace role does not grant operations:read permission.'
-                : 'The API request failed. Live queue state cannot be verified right now.'
-            }
-            {...(liveErrStatus === 403
-              ? {}
-              : {
-                  action: (
-                    <Button size="sm" variant="outline" onClick={() => void liveOpsQuery.refetch()}>
-                      Try again
-                    </Button>
-                  ),
-                })}
-          />
-        ) : isCloudUnconfigured ? (
-          <div className="space-y-4">
-            <Alert
-              tone="info"
-              title="Cloud PostgreSQL queue storage not configured"
-              description="This API runtime returned storageStatus: not_enabled_live because direct PostgreSQL storage (DATABASE_URL) is not configured on the server. Local OPFS SQLite inspection below remains active."
-              action={
-                <Button size="sm" variant="outline" onClick={() => void liveOpsQuery.refetch()}>
-                  Retry
-                </Button>
-              }
-            />
-            <ContextualEmptyState
-              domain="operations"
-              scope="panel"
-              title="Cloud operation feed unavailable"
-              description="No synthetic operations are injected into your project queue. Configure DATABASE_URL on the API server to inspect persisted sync operations."
-            />
-          </div>
-        ) : cloudOperations.length === 0 ? (
-          <ContextualEmptyState
-            domain="operations"
-            scope="panel"
-            title="No cloud operations recorded"
-            description="Persisted operations for this project will appear here once mutations are pushed through the synchronization pipeline."
-            primaryAction={
-              <Button
-                size="sm"
-                onClick={() => void navigate(`/w/${workspaceSlug}/p/${projectSlug}/sync`)}
-              >
-                Open Push sync
-              </Button>
-            }
-            secondaryAction={
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void navigate(`/w/${workspaceSlug}/p/${projectSlug}/data`)}
-              >
-                Open Data foundation
-              </Button>
-            }
-          />
-        ) : filteredCloudOps.length === 0 ? (
-          <EmptyState
-            icon="queue"
-            title="No matching operations"
-            description="No cloud operations match your active search or status filter."
-            primaryAction={
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setCloudSearch('');
-                  setCloudStatusFilter('all');
-                }}
-              >
-                Clear filters
-              </Button>
-            }
-          />
-        ) : (
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="whitespace-nowrap">Operation</TableHead>
-                  <TableHead className="whitespace-nowrap">Type</TableHead>
-                  <TableHead className="whitespace-nowrap">Collection</TableHead>
-                  <TableHead className="whitespace-nowrap">Status</TableHead>
-                  <TableHead className="whitespace-nowrap">Revisions</TableHead>
-                  <TableHead className="whitespace-nowrap">Received</TableHead>
-                  <TableHead className="whitespace-nowrap text-right">Details</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredCloudOps.map((op) => (
-                  <TableRow key={op.operationId}>
-                    <TableCell className="font-mono text-xs whitespace-nowrap">
-                      <CopyableValue
-                        value={op.operationId}
-                        displayValue={truncateId(op.operationId)}
-                        label="Copy operation ID"
-                      />
-                    </TableCell>
-                    <TableCell className="font-mono text-xs whitespace-nowrap">
-                      {op.operationType}
-                    </TableCell>
-                    <TableCell className="text-xs whitespace-nowrap">
-                      {op.collectionName ?? op.collectionSlug ?? truncateId(op.collectionId)}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <Badge
-                        tone={cloudStatusTone(op.status)}
-                        size="compact"
-                        className="whitespace-nowrap"
-                      >
-                        {op.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
-                      {op.baseRevision ?? '—'} → {op.resultRevision ?? '—'}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <Timestamp value={op.receivedAt} />
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-right">
-                      <Button
-                        size="compact"
-                        variant="outline"
-                        className="whitespace-nowrap"
-                        onClick={() => setInspectCloudOp(op)}
-                      >
-                        Details
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-      </Card>
-
-      {/* Local Browser OPFS SQLite Queue State */}
-      <Card className="space-y-4 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
-        <div className="flex flex-nowrap items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <h2 className="truncate text-sm font-semibold text-[var(--foreground)]">
-              Local OPFS SQLite
-            </h2>
-            <Badge
-              tone={localBadge.tone}
-              size="compact"
-              className="hidden shrink-0 whitespace-nowrap sm:inline-flex"
-            >
-              {localBadge.label}
-            </Badge>
-            <Tooltip content={localBadge.label}>
-              <span
-                role="img"
-                aria-label={localBadge.label}
-                className={cn(
-                  'size-2 shrink-0 rounded-full sm:hidden',
-                  localBadge.tone === 'success'
-                    ? 'bg-[var(--success)]'
-                    : localBadge.tone === 'warning'
-                      ? 'bg-[var(--warning)]'
-                      : localBadge.tone === 'danger'
-                        ? 'bg-[var(--danger)]'
-                        : 'bg-[var(--foreground-muted)]',
-                )}
-              />
-            </Tooltip>
-          </div>
-          {localDb.status === 'ready' ? (
-            <Tooltip content="Inspect database">
-              <Button
-                size="sm"
-                variant="outline"
-                aria-label="Inspect database"
-                className="size-8 shrink-0 rounded-full p-0 whitespace-nowrap sm:h-8 sm:w-auto sm:px-3 sm:text-xs"
-                onClick={() => void navigate(`/w/${workspaceSlug}/p/${projectSlug}/storage`)}
-              >
-                <Icon name="externalLink" size={14} className="sm:hidden" />
-                <span className="hidden sm:inline">Inspect database</span>
-              </Button>
-            </Tooltip>
-          ) : localDb.status === 'idle' ||
-            localDb.status === 'failed' ||
-            localDb.status === 'locked' ? (
-            <Tooltip content={localDb.status === 'idle' ? 'Open DB' : 'Retry DB'}>
-              <Button
-                size="sm"
-                variant="outline"
-                aria-label={localDb.status === 'idle' ? 'Open DB' : 'Retry DB'}
-                className="size-8 shrink-0 rounded-full p-0 whitespace-nowrap sm:h-8 sm:w-auto sm:px-3 sm:text-xs"
-                onClick={() => void localDb.openDatabase(false)}
-              >
-                <Icon
-                  name={localDb.status === 'idle' ? 'database' : 'refresh'}
-                  size={14}
-                  className="sm:hidden"
-                />
-                <span className="hidden sm:inline">
-                  {localDb.status === 'idle' ? 'Open DB' : 'Retry DB'}
-                </span>
-              </Button>
-            </Tooltip>
-          ) : null}
-        </div>
-
-        {localDb.status === 'initializing' ? (
-          <LoadingState label="Opening browser OPFS SQLite Worker database…" />
-        ) : localDb.status === 'failed' || localDb.status === 'locked' ? (
-          <Alert
-            tone={localDb.status === 'locked' ? 'warning' : 'danger'}
-            title={
-              localDb.status === 'locked'
-                ? 'Local database is locked by another tab'
-                : 'Unable to open browser OPFS SQLite database'
-            }
-            description={
-              localDb.errorMessage ??
-              'Retry opening the isolated background Worker database for this project.'
-            }
-          />
-        ) : localDb.status === 'unsupported' ? (
-          <Alert
-            tone="info"
-            title="OPFS SQLite unavailable in this browser"
-            description="This environment does not expose Web Workers, WebAssembly, or OPFS support."
-          />
-        ) : localDb.status === 'ready' ? (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {[
-                { label: 'Outbox', table: 'local_outbox', count: localOutboxCount ?? 0 },
-                { label: 'Inbox', table: 'local_inbox', count: localInboxCount ?? 0 },
-                {
-                  label: 'Checkpoints',
-                  table: 'local_sync_checkpoints',
-                  count: localCheckpointCount ?? 0,
-                },
-                {
-                  label: 'Receipts',
-                  table: 'local_operation_receipts',
-                  count: localReceiptCount ?? 0,
-                },
-              ].map((item) => (
-                <div
-                  key={item.table}
-                  className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)]/60 p-3"
-                >
-                  <p className="text-xs text-[var(--foreground-muted)]">{item.label}</p>
-                  <p className="mt-1 font-mono text-lg font-bold text-[var(--foreground)] tabular-nums">
-                    {item.count}
-                  </p>
-                  <p className="truncate font-mono text-[0.625rem] text-[var(--foreground-subtle)]">
-                    {item.table}
-                  </p>
-                </div>
-              ))}
-            </div>
-
-            {localAllEmpty ? (
-              <EmptyState
-                icon="database"
-                title="Local queue tables are empty"
-                description={`Browser OPFS SQLite schema v${localDb.schema?.schemaVersion ?? 19} is initialized and verified with zero local outbox, inbox, checkpoint, or receipt rows.`}
-                primaryAction={
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void navigate(`/w/${workspaceSlug}/p/${projectSlug}/storage`)}
-                  >
-                    Open Local storage
-                  </Button>
-                }
-              />
-            ) : null}
-          </div>
-        ) : (
-          <EmptyState
-            icon="database"
-            title="Local OPFS database not opened"
-            description="Open the isolated browser SQLite Worker database to inspect real local_outbox, local_inbox, checkpoint, and receipt counts."
-            primaryAction={
-              <Button size="sm" onClick={() => void localDb.openDatabase(false)}>
-                Open DB
-              </Button>
-            }
-          />
-        )}
-      </Card>
-
-      <Card className="space-y-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
-        <h2 className="text-sm font-semibold text-[var(--foreground)]">
-          Connected platform surfaces
-        </h2>
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-          {[
-            { label: 'Local storage', to: `/w/${workspaceSlug}/p/${projectSlug}/storage` },
-            { label: 'Data foundation', to: `/w/${workspaceSlug}/p/${projectSlug}/data` },
-            { label: 'Push sync', to: `/w/${workspaceSlug}/p/${projectSlug}/sync` },
-            { label: 'Devices', to: `/w/${workspaceSlug}/p/${projectSlug}/devices` },
-            { label: 'Conflicts', to: `/w/${workspaceSlug}/p/${projectSlug}/conflicts` },
-            { label: 'Workspace activity', to: `/w/${workspaceSlug}/activity` },
-          ].map((link) => (
-            <button
-              key={link.to}
-              type="button"
-              onClick={() => void navigate(link.to)}
-              className="flex items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)]/60 px-3.5 py-2.5 text-left text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-            >
-              <span>{link.label}</span>
-              <Icon name="arrowRight" size={14} className="text-[var(--foreground-subtle)]" />
-            </button>
-          ))}
-        </div>
-      </Card>
-
-      <Dialog
-        open={inspectCloudOp !== null}
-        onOpenChange={(open) => !open && setInspectCloudOp(null)}
-      >
-        <DialogContent
-          title="Cloud operation details"
-          description="Metadata from public.sync_operations (raw mutation payload omitted in list view)."
-          className="w-[calc(100vw-2rem)] max-w-lg"
+  const modePopover = (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          aria-label={
+            activeMode === 'sandbox' ? 'Sandbox mode information' : 'Project mode information'
+          }
+          className="size-[2.625rem] min-h-0 shrink-0 rounded-full p-0 sm:h-[2.625rem] sm:w-auto sm:gap-1.5 sm:px-3.5"
         >
-          {inspectCloudOp ? (
-            <div className="grid grid-cols-2 gap-3 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)]/60 p-3.5 text-xs">
-              <div>
-                <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Operation ID</p>
-                <CopyableValue
-                  value={inspectCloudOp.operationId}
-                  displayValue={truncateId(inspectCloudOp.operationId)}
-                  label="Copy operation ID"
-                />
-              </div>
-              <div>
-                <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Status</p>
-                <Badge tone={cloudStatusTone(inspectCloudOp.status)} size="compact">
-                  {inspectCloudOp.status}
-                </Badge>
-              </div>
-              <div>
-                <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Collection</p>
-                <p className="truncate font-medium text-[var(--foreground)]">
-                  {inspectCloudOp.collectionName ??
-                    inspectCloudOp.collectionSlug ??
-                    truncateId(inspectCloudOp.collectionId)}
-                </p>
-              </div>
-              <div>
-                <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Type / Protocol</p>
-                <p className="font-mono text-[var(--foreground)]">
-                  {inspectCloudOp.operationType} · v{inspectCloudOp.protocolVersion}
-                </p>
-              </div>
-              <div>
-                <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Record ID</p>
-                <CopyableValue
-                  value={inspectCloudOp.recordId}
-                  displayValue={truncateId(inspectCloudOp.recordId)}
-                  label="Copy record ID"
-                />
-              </div>
-              <div>
-                <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Revisions</p>
-                <p className="font-mono text-[var(--foreground)] tabular-nums">
-                  {inspectCloudOp.baseRevision ?? '—'} → {inspectCloudOp.resultRevision ?? '—'}
-                </p>
-              </div>
-              <div>
-                <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Received</p>
-                <Timestamp value={inspectCloudOp.receivedAt} />
-              </div>
-              <div>
-                <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Processed</p>
-                {inspectCloudOp.processedAt ? (
-                  <Timestamp value={inspectCloudOp.processedAt} />
-                ) : (
-                  <span className="text-[var(--foreground-muted)]">—</span>
-                )}
-              </div>
-              <div className="col-span-2">
-                <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Payload SHA-256</p>
-                <CopyableValue
-                  value={inspectCloudOp.payloadHash}
-                  displayValue={truncateId(inspectCloudOp.payloadHash)}
-                  label="Copy payload SHA-256"
-                />
-              </div>
-              {inspectCloudOp.errorCode ? (
-                <div className="col-span-2">
-                  <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Error code</p>
-                  <p className="font-mono text-[var(--foreground)]">{inspectCloudOp.errorCode}</p>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-        </DialogContent>
-      </Dialog>
-    </div>
+          <Icon
+            name={activeMode === 'sandbox' ? 'testTube' : 'shield'}
+            size={15}
+            className="text-[var(--foreground-muted)]"
+          />
+          <span className="hidden text-xs font-medium whitespace-nowrap sm:inline">
+            {activeMode === 'sandbox' ? 'Sandbox' : 'Live project'}
+          </span>
+          <Icon
+            name="info"
+            size={13}
+            className="hidden text-[var(--foreground-subtle)] sm:inline"
+          />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-80 space-y-2.5 p-3.5 text-xs">
+        <div className="flex items-center gap-2">
+          <Badge tone={activeMode === 'sandbox' ? 'info' : 'success'} size="compact">
+            {activeMode === 'sandbox' ? 'Sandbox mode' : 'Project mode'}
+          </Badge>
+          <Badge tone="outline" size="compact">
+            {activeMode === 'sandbox' ? 'In-memory' : cloudBadge.label}
+          </Badge>
+        </div>
+        {activeMode === 'sandbox' ? (
+          <p className="leading-relaxed text-[var(--foreground-muted)]">
+            Runs the real <span className="font-mono">@synclab/core PersistentQueueEngine</span>{' '}
+            in an isolated browser store. No cloud data is modified and resets clear memory only.
+          </p>
+        ) : (
+          <p className="leading-relaxed text-[var(--foreground-muted)]">
+            Reads authoritative <span className="font-mono">public.sync_operations</span> rows and
+            browser OPFS SQLite table counts for the selected project. Browser worker leases and
+            queue writes are not fabricated (QUE-001, QUE-028).
+          </p>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 
   const scenarioCompleted =
@@ -1989,79 +1523,366 @@ export default function QueueStudioPage() {
         ? 'paused'
         : 'idle';
 
-  const simulatorBody = (
-    <div className="space-y-4">
-      <SimulatorControlPanel
-        scenarioOptions={SCENARIO_OPTIONS}
-        selectedScenarioId={selectedScenarioId}
-        selectedScenarioSummary={selectedScenario?.summary ?? ''}
-        onScenarioChange={(nextId) => {
-          setScenarioRunning(false);
-          setSelectedScenarioId(nextId);
-          setScenarioStepIdx(0);
-          setScenarioLastSummary(null);
-          const target = SIMULATION_SCENARIOS.find((s) => s.id === nextId)?.targetTab;
-          if (target) setActiveTab(target);
-        }}
-        runStatus={scenarioRunStatus}
-        stepIndex={scenarioStepIdx}
-        totalSteps={selectedScenario?.steps.length ?? 0}
-        lastStepSummary={scenarioLastSummary}
-        speedMs={scenarioSpeedMs}
-        onSpeedChange={setScenarioSpeedMs}
-        busy={busy}
-        onRunOrResume={() => {
-          if (scenarioCompleted) {
-            setScenarioStepIdx(0);
-            setScenarioLastSummary(null);
-          }
-          setScenarioRunning(true);
-        }}
-        onPause={() => setScenarioRunning(false)}
-        onStep={() => void runScenarioStep()}
-        onReset={() => {
-          if (hasProgress) setResetConfirmOpen(true);
-          else executeReset();
-        }}
-        clockDisplay={formatClockTime(clockRef.now)}
-        clockIso={clockRef.now.toISOString()}
-        hasRootRecord={lastRecordId !== null}
-        eligibleBatchCount={previewBatch.operations.length}
-        expiredLeaseCount={expiredLeaseCount}
-        onAddOperation={() => void enqueueMutation(false)}
-        onAddDependentOperation={() => void enqueueMutation(true)}
-        onOpenCustomOperation={() => setAddDialogOpen(true)}
-        onProcessNextBatch={handleClaim}
-        onAdvanceClockMs={handleAdvanceClockMs}
-        onRecoverExpiredClaims={handleRecoverExpired}
-        onOpenEngineInfo={() => setSimInfoOpen(true)}
-        onInspectDiagnostics={() => setActiveTab('diagnostics')}
-        onCopyState={handleCopySimState}
-        saveStatus={saveStatus}
-        activeSessionName={activeSession?.name ?? null}
-        onSaveSession={() => setSaveDialogOpen(true)}
-        onOpenSavedSessions={() => {
-          setSessionsDialogOpen(true);
-          void refreshSavedSessions();
-        }}
-        onExportCurrent={() => void handleExportCurrent()}
+  const modeToolbar = (
+    <Card className="flex min-w-0 flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+        <SegmentedControl<QueueViewMode>
+          aria-label="Queue mode"
+          value={activeMode}
+          onValueChange={handleModeChange}
+          options={MODE_OPTIONS}
+        />
+        {activeMode === 'sandbox' ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-[var(--foreground-muted)]">
+            <span className="truncate font-medium text-[var(--foreground)]">
+              {selectedScenario?.label ?? 'Sandbox'}
+            </span>
+            <span className="font-mono text-[0.6875rem] text-[var(--foreground-subtle)] tabular-nums">
+              Step {Math.min(scenarioStepIdx, selectedScenario?.steps.length ?? 0)}/
+              {selectedScenario?.steps.length ?? 0} · {formatClockTime(clockRef.now)}
+            </span>
+          </div>
+        ) : (
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Badge tone={cloudBadge.tone} size="compact" className="whitespace-nowrap">
+              {cloudBadge.label}
+            </Badge>
+            <Badge tone={localBadge.tone} size="compact" className="whitespace-nowrap">
+              {localBadge.label}
+            </Badge>
+          </div>
+        )}
+      </div>
+
+      <div className="flex shrink-0 items-center justify-end gap-2">
+        {activeMode === 'sandbox' ? (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setControlsSheetOpen(true)}
+              className="whitespace-nowrap"
+            >
+              <Icon name="settings" size={14} />
+              Controls
+            </Button>
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                if (scenarioRunning) {
+                  setScenarioRunning(false);
+                } else {
+                  if (scenarioCompleted) {
+                    setScenarioStepIdx(0);
+                    setScenarioLastSummary(null);
+                  }
+                  setScenarioRunning(true);
+                }
+              }}
+              className="whitespace-nowrap"
+            >
+              <Icon name={scenarioRunning ? 'pause' : 'play'} size={14} />
+              {scenarioRunning ? 'Pause' : scenarioCompleted ? 'Replay' : 'Run scenario'}
+            </Button>
+          </>
+        ) : (
+          <Button
+            size="sm"
+            variant="outline"
+            loading={liveOpsQuery.isFetching || localDb.status === 'initializing'}
+            loadingText="Refreshing…"
+            onClick={handleRefreshLive}
+            className="whitespace-nowrap"
+          >
+            <Icon name="refresh" size={14} />
+            Refresh
+          </Button>
+        )}
+      </div>
+    </Card>
+  );
+
+  const inspectOpEnvelopeJson = useMemo(() => {
+    if (!inspectOp) return '';
+    try {
+      return JSON.stringify(JSON.parse(inspectOp.canonicalEnvelope), null, 2);
+    } catch {
+      return inspectOp.canonicalEnvelope;
+    }
+  }, [inspectOp]);
+
+  const projectModeBody = replica.lab ? (
+    <div className="w-full min-w-0 space-y-4">
+      {replica.picker}
+      {replica.panel}
+    </div>
+  ) : (
+    <div className="w-full min-w-0 space-y-4">
+      {replica.hasDevices && replica.picker}
+      {modeToolbar}
+
+      <ProjectQueueMetricGrid
+        counts={cloudCounts}
+        cloudStatusLabelText={cloudBadge.label}
+        localOutboxCount={localOutboxCount}
+        localInboxCount={localInboxCount}
+        localStatusLabelText={localBadge.label}
       />
 
-      {/* Primary live KPI cards — clickable to jump to corresponding tab/filter */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <ProjectQueueCapacityCard
+        cloudCount={cloudCounts ? cloudCounts.total : null}
+        localOutboxCount={localOutboxCount}
+        localInboxCount={localInboxCount}
+        deviceCount={projectDevices.length}
+        schemaVersion={localDb.schema?.schemaVersion ?? null}
+        onOpenLocalStorage={() => void navigate(links.localStorage)}
+      />
+
+      <Tabs value={projectTab} onValueChange={setProjectTab} className="min-w-0 w-full space-y-4">
+        <div className="flex min-w-0 flex-nowrap items-center justify-between gap-2">
+          <div className="scrollbar-none min-w-0 flex-1 overflow-x-auto">
+            <TabsList className="inline-flex h-[2.625rem] w-max flex-nowrap">
+              <TabsTrigger value="overview" className="whitespace-nowrap">
+                Overview
+              </TabsTrigger>
+              <TabsTrigger value="outbox" className="whitespace-nowrap">
+                Outbox ({cloudCounts ? cloudCounts.total : 0})
+              </TabsTrigger>
+              <TabsTrigger value="inbox" className="whitespace-nowrap">
+                Inbox ({localInboxCount ?? 0})
+              </TabsTrigger>
+              <TabsTrigger value="recovery" className="whitespace-nowrap">
+                Recovery ({recoveryCount})
+              </TabsTrigger>
+              <TabsTrigger value="diagnostics" className="whitespace-nowrap">
+                Diagnostics
+              </TabsTrigger>
+            </TabsList>
+          </div>
+          {modePopover}
+        </div>
+
+        <TabsContent value="overview" className="space-y-4">
+          <ProjectQueueOperationsPanel
+            isAuthenticated={isAuth}
+            isLoading={liveOpsQuery.isLoading}
+            isError={liveOpsQuery.isError}
+            error={liveOpsQuery.error}
+            isCloudUnconfigured={isCloudUnconfigured}
+            operations={cloudOperations}
+            devices={projectDevices}
+            selectedDeviceId={projectDeviceFilter}
+            onDeviceFilterChange={setProjectDeviceFilter}
+            onRetry={() => void liveOpsQuery.refetch()}
+            onNavigate={(path) => void navigate(path)}
+            links={links}
+          />
+          <ProjectQueueInboxPanel
+            localDb={localDb}
+            localBadge={localBadge}
+            onOpenLocalStorage={() => void navigate(links.localStorage)}
+          />
+        </TabsContent>
+
+        <TabsContent value="outbox" className="space-y-4">
+          <ProjectQueueOperationsPanel
+            isAuthenticated={isAuth}
+            isLoading={liveOpsQuery.isLoading}
+            isError={liveOpsQuery.isError}
+            error={liveOpsQuery.error}
+            isCloudUnconfigured={isCloudUnconfigured}
+            operations={cloudOperations}
+            devices={projectDevices}
+            selectedDeviceId={projectDeviceFilter}
+            onDeviceFilterChange={setProjectDeviceFilter}
+            onRetry={() => void liveOpsQuery.refetch()}
+            onNavigate={(path) => void navigate(path)}
+            links={links}
+          />
+        </TabsContent>
+
+        <TabsContent value="inbox" className="space-y-4">
+          <ProjectQueueInboxPanel
+            localDb={localDb}
+            localBadge={localBadge}
+            onOpenLocalStorage={() => void navigate(links.localStorage)}
+          />
+        </TabsContent>
+
+        <TabsContent value="recovery" className="space-y-4">
+          <ProjectQueueOperationsPanel
+            isAuthenticated={isAuth}
+            isLoading={liveOpsQuery.isLoading}
+            isError={liveOpsQuery.isError}
+            error={liveOpsQuery.error}
+            isCloudUnconfigured={isCloudUnconfigured}
+            operations={cloudOperations}
+            devices={projectDevices}
+            selectedDeviceId={projectDeviceFilter}
+            onDeviceFilterChange={setProjectDeviceFilter}
+            onRetry={() => void liveOpsQuery.refetch()}
+            onNavigate={(path) => void navigate(path)}
+            links={links}
+            filterMode="recovery"
+          />
+        </TabsContent>
+
+        <TabsContent value="diagnostics" className="space-y-4">
+          <ProjectQueueDiagnosticsPanel
+            cloudBadge={cloudBadge}
+            localBadge={localBadge}
+            storageStatus={liveOpsQuery.data?.storageStatus}
+            schemaVersion={localDb.schema?.schemaVersion ?? null}
+            deviceCount={projectDevices.length}
+            persistenceMode={localDb.persistenceMode ?? null}
+            links={links}
+            onNavigate={(path) => void navigate(path)}
+          />
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+
+  const renderSandboxOpActions = (op: QueueOperationRecord) => (
+    <>
+      {op.status === 'claimed' && op.claimOwner ? (
+        <Button
+          size="compact"
+          variant="outline"
+          className="shrink-0 whitespace-nowrap"
+          onClick={() => {
+            qEngine.transitionOperation({
+              operationId: op.operationId,
+              toStatus: 'in_flight',
+              actor: op.claimOwner ?? 'worker',
+              leaseOwnerId: op.claimOwner ?? 'worker',
+              fencingToken: op.fencingToken,
+            });
+            bump();
+          }}
+        >
+          Dispatch
+        </Button>
+      ) : null}
+      {op.status === 'in_flight' && op.claimOwner ? (
+        <>
+          <Button
+            size="compact"
+            variant="outline"
+            className="shrink-0 whitespace-nowrap"
+            onClick={() => {
+              const receiptId = `rcpt_${generateOperationId().slice(0, 8)}`;
+              qEngine.transitionOperation({
+                operationId: op.operationId,
+                toStatus: 'acknowledged',
+                actor: 'sim-server',
+                leaseOwnerId: op.claimOwner ?? 'worker',
+                fencingToken: op.fencingToken,
+                authoritativeEvidence: {
+                  receiptId,
+                  serverSequence: String(op.localSequence + 100),
+                },
+              });
+              bump();
+            }}
+          >
+            Confirm receipt
+          </Button>
+          <Button
+            size="compact"
+            variant="ghost"
+            className="shrink-0 whitespace-nowrap"
+            onClick={() => {
+              qEngine.transitionOperation({
+                operationId: op.operationId,
+                toStatus: 'retry_waiting',
+                actor: 'sim-transport',
+                leaseOwnerId: op.claimOwner ?? 'worker',
+                fencingToken: op.fencingToken,
+                nextEligibleAt: new Date(clockRef.now.getTime() + CLOCK_STEP_MS).toISOString(),
+                errorCode: 'SIMULATED_NETWORK_TIMEOUT',
+                errorCategory: 'transport',
+              });
+              bump();
+            }}
+          >
+            Retry
+          </Button>
+        </>
+      ) : null}
+      {op.status === 'outcome_unknown' ? (
+        <Button
+          size="compact"
+          variant="outline"
+          className="shrink-0 whitespace-nowrap"
+          onClick={() => {
+            const receiptId = `rcpt_${generateOperationId().slice(0, 8)}`;
+            qEngine.transitionOperation({
+              operationId: op.operationId,
+              toStatus: 'acknowledged',
+              actor: 'receipt-reconciler',
+              authoritativeEvidence: {
+                receiptId,
+                serverSequence: String(op.localSequence + 100),
+              },
+              reason: 'Simulated receipt verified applied outcome',
+            });
+            bump();
+          }}
+        >
+          Reconcile
+        </Button>
+      ) : null}
+      {op.status === 'pending' || op.status === 'outcome_unknown' ? (
+        <Button
+          size="compact"
+          variant="ghost"
+          className="shrink-0 whitespace-nowrap"
+          onClick={() => {
+            qEngine.transitionOperation({
+              operationId: op.operationId,
+              toStatus: 'dead_letter',
+              actor: 'sandbox-operator',
+              errorCode: 'SIMULATED_EXHAUSTION',
+              errorCategory: 'operator',
+            });
+            bump();
+          }}
+        >
+          Dead-letter
+        </Button>
+      ) : null}
+      <Button
+        size="compact"
+        variant="secondary"
+        className="shrink-0 whitespace-nowrap"
+        onClick={() => setInspectOp(op)}
+      >
+        Inspect
+      </Button>
+    </>
+  );
+
+  const sandboxBody = (
+    <div className="min-w-0 space-y-4">
+      {modeToolbar}
+
+      {/* 4 balanced clickable metric cards */}
+      <div className="grid min-w-0 grid-cols-2 gap-3 lg:grid-cols-4">
         <button
           type="button"
           onClick={() => {
             setOutboxStatusFilter('pending');
             setActiveTab('outbox');
           }}
-          className="flex flex-col gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+          className="flex min-w-0 flex-col gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3.5 text-left transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:p-4"
         >
-          <span className="text-xs text-[var(--foreground-muted)]">Pending</span>
-          <span className="font-mono text-xl font-bold text-[var(--foreground)] tabular-nums">
+          <span className="truncate text-xs text-[var(--foreground-muted)]">Pending</span>
+          <span className="font-mono text-lg font-bold tracking-tight text-[var(--foreground)] tabular-nums sm:text-xl">
             {snapshot.countsByStatus.pending}
           </span>
-          <span className="text-[0.6875rem] text-[var(--foreground-subtle)]">
+          <span className="truncate text-[0.6875rem] text-[var(--foreground-subtle)]">
             Next batch: {previewBatch.operations.length} op(s)
           </span>
         </button>
@@ -2069,13 +1890,13 @@ export default function QueueStudioPage() {
         <button
           type="button"
           onClick={() => setActiveTab('leases')}
-          className="flex flex-col gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+          className="flex min-w-0 flex-col gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3.5 text-left transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:p-4"
         >
-          <span className="text-xs text-[var(--foreground-muted)]">Processing</span>
-          <span className="font-mono text-xl font-bold text-[var(--foreground)] tabular-nums">
+          <span className="truncate text-xs text-[var(--foreground-muted)]">Processing</span>
+          <span className="font-mono text-lg font-bold tracking-tight text-[var(--foreground)] tabular-nums sm:text-xl">
             {snapshot.countsByStatus.claimed + snapshot.countsByStatus.in_flight}
           </span>
-          <span className="text-[0.6875rem] text-[var(--foreground-subtle)]">
+          <span className="truncate text-[0.6875rem] text-[var(--foreground-subtle)]">
             Active leases: {snapshot.activeLeaseCount}
           </span>
         </button>
@@ -2086,107 +1907,62 @@ export default function QueueStudioPage() {
             setOutboxStatusFilter('outcome_unknown');
             setActiveTab('outbox');
           }}
-          className="flex flex-col gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+          className="flex min-w-0 flex-col gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3.5 text-left transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:p-4"
         >
-          <span className="text-xs text-[var(--foreground-muted)]">Outcome unknown</span>
-          <span className="font-mono text-xl font-bold text-[var(--foreground)] tabular-nums">
+          <span className="truncate text-xs text-[var(--foreground-muted)]">Unknown outcomes</span>
+          <span className="font-mono text-lg font-bold tracking-tight text-[var(--foreground)] tabular-nums sm:text-xl">
             {snapshot.outcomeUnknownCount}
           </span>
-          <span className="text-[0.6875rem] text-[var(--foreground-subtle)]">
-            Needs receipt check
+          <span className="truncate text-[0.6875rem] text-[var(--foreground-subtle)]">
+            Receipt check required
           </span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('dead-letters')}
-          className="flex flex-col gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+          className="flex min-w-0 flex-col gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3.5 text-left transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:p-4"
         >
-          <span className="text-xs text-[var(--foreground-muted)]">Dead letters</span>
-          <span className="font-mono text-xl font-bold text-[var(--foreground)] tabular-nums">
+          <span className="truncate text-xs text-[var(--foreground-muted)]">Dead letters</span>
+          <span className="font-mono text-lg font-bold tracking-tight text-[var(--foreground)] tabular-nums sm:text-xl">
             {snapshot.deadLetterCount}
           </span>
-          <span className="text-[0.6875rem] text-[var(--foreground-subtle)]">
+          <span className="truncate text-[0.6875rem] text-[var(--foreground-subtle)]">
             Acknowledged: {snapshot.countsByStatus.acknowledged}
           </span>
         </button>
       </div>
 
-      {/* Compact live capacity & backpressure panel */}
-      <QueueCapacityPanel capacity={snapshot.capacity} />
+      <SandboxCapacityCard capacity={snapshot.capacity} />
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="min-w-0 space-y-4">
-        {/* Single TabsList: all 7 tabs on md+, primary 3 + More overflow menu on mobile */}
-        <div className="flex w-full min-w-0 items-center justify-between gap-2">
-          <TabsList className="min-w-0 flex-1 overflow-x-auto md:w-auto md:flex-none">
-            <TabsTrigger value="overview" className="flex-1 whitespace-nowrap md:flex-none">
-              Overview
-            </TabsTrigger>
-            <TabsTrigger value="outbox" className="flex-1 whitespace-nowrap md:flex-none">
-              Outbox ({operations.length})
-            </TabsTrigger>
-            <TabsTrigger value="inbox" className="flex-1 whitespace-nowrap md:flex-none">
-              Inbox ({inboxEntries.length})
-            </TabsTrigger>
-            <TabsTrigger value="dependencies" className="hidden whitespace-nowrap md:inline-flex">
-              Dependencies
-            </TabsTrigger>
-            <TabsTrigger value="dead-letters" className="hidden whitespace-nowrap md:inline-flex">
-              Dead Letters ({deadLetters.length})
-            </TabsTrigger>
-            <TabsTrigger value="leases" className="hidden whitespace-nowrap md:inline-flex">
-              Leases ({leases.length})
-            </TabsTrigger>
-            <TabsTrigger value="diagnostics" className="hidden whitespace-nowrap md:inline-flex">
-              Diagnostics
-            </TabsTrigger>
-          </TabsList>
-
-          <div className="shrink-0 md:hidden">
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={
-                    activeTab === 'dependencies' ||
-                    activeTab === 'dead-letters' ||
-                    activeTab === 'leases' ||
-                    activeTab === 'diagnostics'
-                      ? 'secondary'
-                      : 'outline'
-                  }
-                  aria-label="More queue views"
-                  className="h-9 shrink-0 rounded-full px-3 text-xs whitespace-nowrap"
-                >
-                  {activeTab === 'dependencies'
-                    ? 'Deps'
-                    : activeTab === 'dead-letters'
-                      ? `DLQ (${deadLetters.length})`
-                      : activeTab === 'leases'
-                        ? `Leases (${leases.length})`
-                        : activeTab === 'diagnostics'
-                          ? 'Diag'
-                          : 'More'}
-                  <Icon name="chevronDown" size={13} />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-[12.5rem]">
-                <DropdownMenuItem onSelect={() => setActiveTab('dependencies')}>
-                  Dependencies
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setActiveTab('dead-letters')}>
-                  Dead Letters ({deadLetters.length})
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setActiveTab('leases')}>
-                  Leases ({leases.length})
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setActiveTab('diagnostics')}>
-                  Diagnostics
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="min-w-0 w-full space-y-4">
+        <div className="flex min-w-0 flex-nowrap items-center justify-between gap-2">
+          <div className="scrollbar-none min-w-0 flex-1 overflow-x-auto">
+            <TabsList className="inline-flex h-[2.625rem] w-max flex-nowrap">
+              <TabsTrigger value="overview" className="whitespace-nowrap">
+                Overview
+              </TabsTrigger>
+              <TabsTrigger value="outbox" className="whitespace-nowrap">
+                Outbox ({operations.length})
+              </TabsTrigger>
+              <TabsTrigger value="inbox" className="whitespace-nowrap">
+                Inbox ({inboxEntries.length})
+              </TabsTrigger>
+              <TabsTrigger value="dependencies" className="whitespace-nowrap">
+                Dependencies
+              </TabsTrigger>
+              <TabsTrigger value="dead-letters" className="whitespace-nowrap">
+                Dead Letters ({deadLetters.length})
+              </TabsTrigger>
+              <TabsTrigger value="leases" className="whitespace-nowrap">
+                Leases ({leases.length})
+              </TabsTrigger>
+              <TabsTrigger value="diagnostics" className="whitespace-nowrap">
+                Diagnostics
+              </TabsTrigger>
+            </TabsList>
           </div>
+          {modePopover}
         </div>
 
         <TabsContent value="overview" className="space-y-4">
@@ -2211,16 +1987,17 @@ export default function QueueStudioPage() {
         </TabsContent>
 
         <TabsContent value="outbox" className="space-y-3">
-          <div className="flex w-full min-w-0 flex-nowrap items-center gap-2">
-            <Input
-              type="search"
-              value={outboxSearch}
-              onChange={(e) => setOutboxSearch(e.target.value)}
-              placeholder="Search op ID, record, seq..."
-              aria-label="Search outbox operations"
-              className="h-9 min-w-0 flex-1"
-            />
-            <div className="w-[8.5rem] shrink-0 sm:w-[10.5rem]">
+          <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 flex-1 sm:max-w-sm">
+              <SearchInput
+                value={outboxSearch}
+                onChange={(e) => setOutboxSearch(e.target.value)}
+                onClear={() => setOutboxSearch('')}
+                placeholder="Search operation ID, record, or sequence…"
+                aria-label="Search outbox operations"
+              />
+            </div>
+            <div className="w-full shrink-0 sm:w-44">
               <Select
                 aria-label="Filter outbox by status"
                 value={outboxStatusFilter}
@@ -2230,192 +2007,145 @@ export default function QueueStudioPage() {
             </div>
           </div>
 
-          <ExpandableTable
-            title={`Simulated outbox (${filteredOperations.length} of ${operations.length})`}
-            description="Durable envelope remains immutable across retries, leases, and dead-letter recovery."
-          >
-            <Table className="min-w-[44rem]">
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="whitespace-nowrap">Seq</TableHead>
-                  <TableHead className="whitespace-nowrap">Priority</TableHead>
-                  <TableHead className="whitespace-nowrap">Operation ID</TableHead>
-                  <TableHead className="whitespace-nowrap">Type</TableHead>
-                  <TableHead className="whitespace-nowrap">Status</TableHead>
-                  <TableHead className="whitespace-nowrap">Attempts</TableHead>
-                  <TableHead className="whitespace-nowrap">Token</TableHead>
-                  <TableHead className="whitespace-nowrap text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredOperations.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={8}
-                      className="py-6 text-center text-xs text-[var(--foreground-muted)]"
-                    >
-                      {operations.length === 0
-                        ? 'Outbox is empty. Add an operation or run a scenario above to inspect state transitions.'
-                        : 'No operations match the active search or status filter.'}
-                    </TableCell>
-                  </TableRow>
+          {filteredOperations.length === 0 ? (
+            <Card className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-5">
+              <div className="flex flex-col items-center gap-3">
+                <EmptyState
+                  icon="queue"
+                  title={operations.length === 0 ? 'Outbox is empty' : 'No matching operations'}
+                  description={
+                    operations.length === 0
+                      ? 'Add an operation or run a scenario to inspect state transitions.'
+                      : 'Adjust your search or status filter.'
+                  }
+                />
+                {operations.length === 0 ? (
+                  <Button size="sm" onClick={() => setAddDialogOpen(true)}>
+                    Add operation
+                  </Button>
                 ) : (
-                  filteredOperations.map((op) => (
-                    <TableRow key={op.operationId}>
-                      <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
-                        {op.localSequence}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
-                        {op.priority}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap">
-                        {op.operationId.slice(0, 8)}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap">
-                        {op.operationType}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        <Badge
-                          tone={statusTone(op.status)}
-                          size="compact"
-                          className="shrink-0 whitespace-nowrap"
-                        >
-                          {OUTBOX_STATE_META[op.status].label}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
-                        {op.dispatchAttemptCount}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
-                        {op.fencingToken > 0 ? `#${op.fencingToken}` : '—'}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-right">
-                        <div className="inline-flex shrink-0 flex-nowrap items-center justify-end gap-1 whitespace-nowrap">
-                          {op.status === 'claimed' && op.claimOwner ? (
-                            <Button
-                              size="compact"
-                              variant="outline"
-                              className="shrink-0 whitespace-nowrap"
-                              onClick={() => {
-                                qEngine.transitionOperation({
-                                  operationId: op.operationId,
-                                  toStatus: 'in_flight',
-                                  actor: op.claimOwner ?? 'worker',
-                                  leaseOwnerId: op.claimOwner ?? 'worker',
-                                  fencingToken: op.fencingToken,
-                                });
-                                bump();
-                              }}
-                            >
-                              Dispatch
-                            </Button>
-                          ) : null}
-                          {op.status === 'in_flight' && op.claimOwner ? (
-                            <>
-                              <Button
-                                size="compact"
-                                variant="outline"
-                                className="shrink-0 whitespace-nowrap"
-                                onClick={() => {
-                                  const receiptId = `rcpt_${generateOperationId().slice(0, 8)}`;
-                                  qEngine.transitionOperation({
-                                    operationId: op.operationId,
-                                    toStatus: 'acknowledged',
-                                    actor: 'sim-server',
-                                    leaseOwnerId: op.claimOwner ?? 'worker',
-                                    fencingToken: op.fencingToken,
-                                    authoritativeEvidence: {
-                                      receiptId,
-                                      serverSequence: String(op.localSequence + 100),
-                                    },
-                                  });
-                                  bump();
-                                }}
-                              >
-                                Confirm receipt
-                              </Button>
-                              <Button
-                                size="compact"
-                                variant="ghost"
-                                className="shrink-0 whitespace-nowrap"
-                                onClick={() => {
-                                  qEngine.transitionOperation({
-                                    operationId: op.operationId,
-                                    toStatus: 'retry_waiting',
-                                    actor: 'sim-transport',
-                                    leaseOwnerId: op.claimOwner ?? 'worker',
-                                    fencingToken: op.fencingToken,
-                                    nextEligibleAt: new Date(
-                                      clockRef.now.getTime() + CLOCK_STEP_MS,
-                                    ).toISOString(),
-                                    errorCode: 'SIMULATED_NETWORK_TIMEOUT',
-                                    errorCategory: 'transport',
-                                  });
-                                  bump();
-                                }}
-                              >
-                                Retry
-                              </Button>
-                            </>
-                          ) : null}
-                          {op.status === 'outcome_unknown' ? (
-                            <Button
-                              size="compact"
-                              variant="outline"
-                              className="shrink-0 whitespace-nowrap"
-                              onClick={() => {
-                                const receiptId = `rcpt_${generateOperationId().slice(0, 8)}`;
-                                qEngine.transitionOperation({
-                                  operationId: op.operationId,
-                                  toStatus: 'acknowledged',
-                                  actor: 'receipt-reconciler',
-                                  authoritativeEvidence: {
-                                    receiptId,
-                                    serverSequence: String(op.localSequence + 100),
-                                  },
-                                  reason: 'Simulated receipt verified applied outcome',
-                                });
-                                bump();
-                              }}
-                            >
-                              Reconcile
-                            </Button>
-                          ) : null}
-                          {op.status === 'pending' || op.status === 'outcome_unknown' ? (
-                            <Button
-                              size="compact"
-                              variant="ghost"
-                              className="shrink-0 whitespace-nowrap"
-                              onClick={() => {
-                                qEngine.transitionOperation({
-                                  operationId: op.operationId,
-                                  toStatus: 'dead_letter',
-                                  actor: 'sandbox-operator',
-                                  errorCode: 'SIMULATED_EXHAUSTION',
-                                  errorCategory: 'operator',
-                                });
-                                bump();
-                              }}
-                            >
-                              Dead-letter
-                            </Button>
-                          ) : null}
-                          <Button
-                            size="compact"
-                            variant="outline"
-                            className="shrink-0 whitespace-nowrap"
-                            onClick={() => setInspectOp(op)}
-                          >
-                            Inspect
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setOutboxSearch('');
+                      setOutboxStatusFilter('all');
+                    }}
+                  >
+                    Clear filters
+                  </Button>
                 )}
-              </TableBody>
-            </Table>
-          </ExpandableTable>
+              </div>
+            </Card>
+          ) : (
+            <>
+              {/* Mobile cards */}
+              <div className="grid gap-2.5 sm:hidden">
+                {filteredOperations.map((op) => (
+                  <Card
+                    key={op.operationId}
+                    className="min-w-0 space-y-2.5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate font-mono text-xs font-semibold text-[var(--foreground)]">
+                          {truncateId(op.operationId)}
+                        </p>
+                        <p className="text-xs text-[var(--foreground-muted)]">
+                          {op.operationType} · seq #{op.localSequence} · p{op.priority}
+                        </p>
+                      </div>
+                      <Badge
+                        tone={statusTone(op.status)}
+                        size="compact"
+                        className="shrink-0 whitespace-nowrap"
+                      >
+                        {OUTBOX_STATE_META[op.status].label}
+                      </Badge>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 border-t border-[var(--border)]/60 pt-2 text-xs">
+                      <div>
+                        <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Attempts</p>
+                        <p className="font-mono text-[var(--foreground)] tabular-nums">
+                          {op.dispatchAttemptCount}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Token</p>
+                        <p className="font-mono text-[var(--foreground)] tabular-nums">
+                          {op.fencingToken > 0 ? `#${op.fencingToken}` : '—'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-[var(--border)]/60 pt-2.5">
+                      {renderSandboxOpActions(op)}
+                    </div>
+                  </Card>
+                ))}
+              </div>
+
+              {/* Desktop table */}
+              <div className="hidden sm:block">
+                <ExpandableTable
+                  title={`Simulated outbox (${filteredOperations.length} of ${operations.length})`}
+                  description="Durable envelope remains immutable across retries, leases, and dead-letter recovery."
+                >
+                  <Table className="min-w-[44rem]">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="whitespace-nowrap">Seq</TableHead>
+                        <TableHead className="whitespace-nowrap">Priority</TableHead>
+                        <TableHead className="whitespace-nowrap">Operation ID</TableHead>
+                        <TableHead className="whitespace-nowrap">Type</TableHead>
+                        <TableHead className="whitespace-nowrap">Status</TableHead>
+                        <TableHead className="whitespace-nowrap">Attempts</TableHead>
+                        <TableHead className="whitespace-nowrap">Token</TableHead>
+                        <TableHead className="whitespace-nowrap text-right">Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredOperations.map((op) => (
+                        <TableRow key={op.operationId}>
+                          <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                            {op.localSequence}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                            {op.priority}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap">
+                            {op.operationId.slice(0, 8)}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap">
+                            {op.operationType}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            <Badge
+                              tone={statusTone(op.status)}
+                              size="compact"
+                              className="shrink-0 whitespace-nowrap"
+                            >
+                              {OUTBOX_STATE_META[op.status].label}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                            {op.dispatchAttemptCount}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                            {op.fencingToken > 0 ? `#${op.fencingToken}` : '—'}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-right">
+                            <div className="inline-flex shrink-0 flex-nowrap items-center justify-end gap-1 whitespace-nowrap">
+                              {renderSandboxOpActions(op)}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </ExpandableTable>
+              </div>
+            </>
+          )}
         </TabsContent>
 
         <TabsContent value="inbox" className="space-y-4">
@@ -2431,79 +2161,129 @@ export default function QueueStudioPage() {
             </Button>
           </div>
 
-          <ExpandableTable
-            title={`Simulated inbox (${inboxEntries.length})`}
-            description="Verifies BigInt sequence deduplication and incompatible duplicate quarantine."
-          >
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="whitespace-nowrap">Stream</TableHead>
-                  <TableHead className="whitespace-nowrap">Sequence</TableHead>
-                  <TableHead className="whitespace-nowrap">Status</TableHead>
-                  <TableHead className="whitespace-nowrap">Error</TableHead>
-                  <TableHead className="whitespace-nowrap text-right">Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {inboxEntries.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={5}
-                      className="py-6 text-center text-xs text-[var(--foreground-muted)]"
-                    >
-                      No incoming changes staged yet.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  inboxEntries.map((entry) => (
-                    <TableRow key={entry.id}>
-                      <TableCell className="font-mono text-xs whitespace-nowrap">
-                        {entry.streamId}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
-                        {entry.changeSequence}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        <Badge
+          {inboxEntries.length === 0 ? (
+            <Card className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-5">
+              <EmptyState
+                icon="database"
+                title="No incoming changes staged"
+                description="Ingest a sequence above to verify BigInt deduplication and incompatible duplicate quarantine."
+              />
+            </Card>
+          ) : (
+            <>
+              <div className="grid gap-2.5 sm:hidden">
+                {inboxEntries.map((entry) => (
+                  <Card
+                    key={entry.id}
+                    className="min-w-0 space-y-2 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-mono text-xs font-semibold text-[var(--foreground)]">
+                        {entry.streamId} · seq {entry.changeSequence}
+                      </p>
+                      <Badge
+                        size="compact"
+                        tone={
+                          entry.status === 'applied'
+                            ? 'success'
+                            : entry.status === 'quarantined'
+                              ? 'danger'
+                              : 'info'
+                        }
+                        className="shrink-0 whitespace-nowrap"
+                      >
+                        {entry.status}
+                      </Badge>
+                    </div>
+                    {entry.errorCode ? (
+                      <p className="font-mono text-xs text-[var(--danger)]">{entry.errorCode}</p>
+                    ) : null}
+                    {entry.status === 'received' ? (
+                      <div className="flex justify-end pt-1">
+                        <Button
                           size="compact"
-                          tone={
-                            entry.status === 'applied'
-                              ? 'success'
-                              : entry.status === 'quarantined'
-                                ? 'danger'
-                                : 'info'
-                          }
+                          variant="outline"
+                          onClick={() => {
+                            qEngine.transitionInboxEntry(entry.id, 'validated');
+                            qEngine.transitionInboxEntry(entry.id, 'ready');
+                            qEngine.transitionInboxEntry(entry.id, 'applied');
+                            bump();
+                          }}
                         >
-                          {entry.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap">
-                        {entry.errorCode ?? '—'}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-right">
-                        {entry.status === 'received' ? (
-                          <Button
-                            size="compact"
-                            variant="outline"
-                            className="shrink-0 whitespace-nowrap"
-                            onClick={() => {
-                              qEngine.transitionInboxEntry(entry.id, 'validated');
-                              qEngine.transitionInboxEntry(entry.id, 'ready');
-                              qEngine.transitionInboxEntry(entry.id, 'applied');
-                              bump();
-                            }}
-                          >
-                            Mark applied
-                          </Button>
-                        ) : null}
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </ExpandableTable>
+                          Mark applied
+                        </Button>
+                      </div>
+                    ) : null}
+                  </Card>
+                ))}
+              </div>
+
+              <div className="hidden sm:block">
+                <ExpandableTable
+                  title={`Simulated inbox (${inboxEntries.length})`}
+                  description="Verifies BigInt sequence deduplication and incompatible duplicate quarantine."
+                >
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="whitespace-nowrap">Stream</TableHead>
+                        <TableHead className="whitespace-nowrap">Sequence</TableHead>
+                        <TableHead className="whitespace-nowrap">Status</TableHead>
+                        <TableHead className="whitespace-nowrap">Error</TableHead>
+                        <TableHead className="whitespace-nowrap text-right">Action</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {inboxEntries.map((entry) => (
+                        <TableRow key={entry.id}>
+                          <TableCell className="font-mono text-xs whitespace-nowrap">
+                            {entry.streamId}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                            {entry.changeSequence}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            <Badge
+                              size="compact"
+                              tone={
+                                entry.status === 'applied'
+                                  ? 'success'
+                                  : entry.status === 'quarantined'
+                                    ? 'danger'
+                                    : 'info'
+                              }
+                            >
+                              {entry.status}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap">
+                            {entry.errorCode ?? '—'}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-right">
+                            {entry.status === 'received' ? (
+                              <Button
+                                size="compact"
+                                variant="outline"
+                                className="shrink-0 whitespace-nowrap"
+                                onClick={() => {
+                                  qEngine.transitionInboxEntry(entry.id, 'validated');
+                                  qEngine.transitionInboxEntry(entry.id, 'ready');
+                                  qEngine.transitionInboxEntry(entry.id, 'applied');
+                                  bump();
+                                }}
+                              >
+                                Mark applied
+                              </Button>
+                            ) : null}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </ExpandableTable>
+              </div>
+            </>
+          )}
         </TabsContent>
 
         <TabsContent value="dependencies">
@@ -2576,139 +2356,212 @@ export default function QueueStudioPage() {
         </TabsContent>
 
         <TabsContent value="dead-letters">
-          <ExpandableTable
-            title={`Dead-letter queue (${deadLetters.length})`}
-            description="Failed operations preserved with immutable operationId and SHA-256 fingerprint."
-          >
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="whitespace-nowrap">Operation ID</TableHead>
-                  <TableHead className="whitespace-nowrap">Error code</TableHead>
-                  <TableHead className="whitespace-nowrap">Attempts</TableHead>
-                  <TableHead className="whitespace-nowrap">Fingerprint</TableHead>
-                  <TableHead className="whitespace-nowrap text-right">Recovery</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {deadLetters.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={5}
-                      className="py-6 text-center text-xs text-[var(--foreground-muted)]"
-                    >
-                      No failed operations have entered the dead-letter state.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  deadLetters.map((op) => (
-                    <TableRow key={op.operationId}>
-                      <TableCell className="font-mono text-xs whitespace-nowrap">
-                        {op.operationId.slice(0, 8)}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap">
-                        {op.lastErrorCode ?? '—'}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
-                        {op.dispatchAttemptCount}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap">
-                        {op.fingerprint.slice(0, 12)}…
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-right">
-                        <Button
-                          size="compact"
-                          variant="outline"
-                          className="shrink-0 whitespace-nowrap"
-                          onClick={() => {
-                            qEngine.reprocessDeadLetter(op.operationId, 'sandbox-operator');
-                            bump();
-                            notify({
-                              title: 'Reprocessed to pending',
-                              description: 'Immutable operationId preserved.',
-                              variant: 'success',
-                            });
-                          }}
-                        >
-                          Reprocess
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </ExpandableTable>
+          {deadLetters.length === 0 ? (
+            <Card className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-5">
+              <EmptyState
+                icon="alert"
+                title="Dead-letter queue is empty"
+                description="Failed operations preserved with immutable operationId and SHA-256 fingerprint appear here."
+              />
+            </Card>
+          ) : (
+            <>
+              <div className="grid gap-2.5 sm:hidden">
+                {deadLetters.map((op) => (
+                  <Card
+                    key={op.operationId}
+                    className="min-w-0 space-y-2 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-mono text-xs font-semibold text-[var(--foreground)]">
+                        {truncateId(op.operationId)}
+                      </p>
+                      <Badge tone="danger" size="compact" className="shrink-0 whitespace-nowrap">
+                        Dead letter
+                      </Badge>
+                    </div>
+                    <p className="font-mono text-xs text-[var(--foreground-muted)]">
+                      {op.lastErrorCode ?? '—'} · {op.dispatchAttemptCount} attempts
+                    </p>
+                    <div className="flex justify-end pt-1">
+                      <Button
+                        size="compact"
+                        variant="outline"
+                        onClick={() => {
+                          qEngine.reprocessDeadLetter(op.operationId, 'sandbox-operator');
+                          bump();
+                          notify({
+                            title: 'Reprocessed to pending',
+                            description: 'Immutable operationId preserved.',
+                            variant: 'success',
+                          });
+                        }}
+                      >
+                        Reprocess
+                      </Button>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+              <div className="hidden sm:block">
+                <ExpandableTable
+                  title={`Dead-letter queue (${deadLetters.length})`}
+                  description="Failed operations preserved with immutable operationId and SHA-256 fingerprint."
+                >
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="whitespace-nowrap">Operation ID</TableHead>
+                        <TableHead className="whitespace-nowrap">Error code</TableHead>
+                        <TableHead className="whitespace-nowrap">Attempts</TableHead>
+                        <TableHead className="whitespace-nowrap">Fingerprint</TableHead>
+                        <TableHead className="whitespace-nowrap text-right">Recovery</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {deadLetters.map((op) => (
+                        <TableRow key={op.operationId}>
+                          <TableCell className="font-mono text-xs whitespace-nowrap">
+                            {op.operationId.slice(0, 8)}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap">
+                            {op.lastErrorCode ?? '—'}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                            {op.dispatchAttemptCount}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap">
+                            {op.fingerprint.slice(0, 12)}…
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-right">
+                            <Button
+                              size="compact"
+                              variant="outline"
+                              className="shrink-0 whitespace-nowrap"
+                              onClick={() => {
+                                qEngine.reprocessDeadLetter(op.operationId, 'sandbox-operator');
+                                bump();
+                                notify({
+                                  title: 'Reprocessed to pending',
+                                  description: 'Immutable operationId preserved.',
+                                  variant: 'success',
+                                });
+                              }}
+                            >
+                              Reprocess
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </ExpandableTable>
+              </div>
+            </>
+          )}
         </TabsContent>
 
         <TabsContent value="leases">
-          <ExpandableTable
-            title={`Fencing leases (${leases.length})`}
-            description="Monotonic fencing tokens prevent stale workers from overwriting newer claims."
-          >
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="whitespace-nowrap">Fencing Token</TableHead>
-                  <TableHead className="whitespace-nowrap">Owner</TableHead>
-                  <TableHead className="whitespace-nowrap">Ops</TableHead>
-                  <TableHead className="whitespace-nowrap">Status</TableHead>
-                  <TableHead className="whitespace-nowrap">Simulated TTL</TableHead>
-                  <TableHead className="whitespace-nowrap">Expires</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {leases.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={6}
-                      className="py-6 text-center text-xs text-[var(--foreground-muted)]"
+          {leases.length === 0 ? (
+            <Card className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-5">
+              <EmptyState
+                icon="lock"
+                title="No leases issued"
+                description="Process a batch inside Sandbox Controls to inspect monotonic fencing tokens."
+              />
+            </Card>
+          ) : (
+            <>
+              <div className="grid gap-2.5 sm:hidden">
+                {leases.map((lease) => {
+                  const expired = lease.status === 'active' && Date.parse(lease.expiresAt) <= nowMs;
+                  return (
+                    <Card
+                      key={lease.leaseId}
+                      className="min-w-0 space-y-2 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3.5"
                     >
-                      No leases issued yet. Process a batch to inspect monotonic fencing tokens.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  leases.map((lease) => (
-                    <TableRow key={lease.leaseId}>
-                      <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
-                        #{lease.fencingToken}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap">
-                        {lease.ownerId}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
-                        {lease.operationIds.length}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-mono text-xs font-semibold text-[var(--foreground)]">
+                          Token #{lease.fencingToken} · {lease.ownerId}
+                        </p>
                         <Badge
                           size="compact"
-                          tone={
-                            lease.status === 'active'
-                              ? Date.parse(lease.expiresAt) <= nowMs
-                                ? 'warning'
-                                : 'info'
-                              : 'outline'
-                          }
+                          tone={lease.status === 'active' ? (expired ? 'warning' : 'info') : 'outline'}
+                          className="shrink-0 whitespace-nowrap"
                         >
-                          {lease.status === 'active' && Date.parse(lease.expiresAt) <= nowMs
-                            ? 'expired'
-                            : lease.status}
+                          {expired ? 'expired' : lease.status}
                         </Badge>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                      </div>
+                      <p className="font-mono text-xs text-[var(--foreground-muted)] tabular-nums">
+                        {lease.operationIds.length} op(s) ·{' '}
                         {lease.status === 'active'
                           ? formatLeaseRemaining(lease.expiresAt, nowMs)
-                          : '—'}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        <Timestamp value={lease.expiresAt} />
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </ExpandableTable>
+                          : 'Released'}
+                      </p>
+                    </Card>
+                  );
+                })}
+              </div>
+              <div className="hidden sm:block">
+                <ExpandableTable
+                  title={`Fencing leases (${leases.length})`}
+                  description="Monotonic fencing tokens prevent stale workers from overwriting newer claims."
+                >
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="whitespace-nowrap">Fencing Token</TableHead>
+                        <TableHead className="whitespace-nowrap">Owner</TableHead>
+                        <TableHead className="whitespace-nowrap">Ops</TableHead>
+                        <TableHead className="whitespace-nowrap">Status</TableHead>
+                        <TableHead className="whitespace-nowrap">Simulated TTL</TableHead>
+                        <TableHead className="whitespace-nowrap">Expires</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {leases.map((lease) => (
+                        <TableRow key={lease.leaseId}>
+                          <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                            #{lease.fencingToken}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap">
+                            {lease.ownerId}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                            {lease.operationIds.length}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            <Badge
+                              size="compact"
+                              tone={
+                                lease.status === 'active'
+                                  ? Date.parse(lease.expiresAt) <= nowMs
+                                    ? 'warning'
+                                    : 'info'
+                                  : 'outline'
+                              }
+                            >
+                              {lease.status === 'active' && Date.parse(lease.expiresAt) <= nowMs
+                                ? 'expired'
+                                : lease.status}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap tabular-nums">
+                            {lease.status === 'active'
+                              ? formatLeaseRemaining(lease.expiresAt, nowMs)
+                              : '—'}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            <Timestamp value={lease.expiresAt} />
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </ExpandableTable>
+              </div>
+            </>
+          )}
         </TabsContent>
 
         <TabsContent value="diagnostics" className="space-y-4">
@@ -2780,11 +2633,86 @@ export default function QueueStudioPage() {
           />
         </TabsContent>
       </Tabs>
+    </div>
+  );
 
-      <Dialog open={inspectOp !== null} onOpenChange={(open) => !open && setInspectOp(null)}>
-        <DialogContent
+  // Shared overlays (Sandbox controls Sheet + Envelope Sheet + Dialogs)
+  const sharedOverlays = (
+    <>
+      <Sheet open={controlsSheetOpen} onOpenChange={setControlsSheetOpen}>
+        <SheetContent
+          side="right"
+          title="Sandbox controls"
+          description="Configure scenarios, playback speed, manual queue operations, and virtual clock."
+          className="w-full max-w-2xl"
+        >
+          <SimulatorControlPanel
+            scenarioOptions={SCENARIO_OPTIONS}
+            selectedScenarioId={selectedScenarioId}
+            selectedScenarioSummary={selectedScenario?.summary ?? ''}
+            onScenarioChange={(nextId) => {
+              setScenarioRunning(false);
+              setSelectedScenarioId(nextId);
+              setScenarioStepIdx(0);
+              setScenarioLastSummary(null);
+              const target = SIMULATION_SCENARIOS.find((s) => s.id === nextId)?.targetTab;
+              if (target) setActiveTab(target);
+            }}
+            runStatus={scenarioRunStatus}
+            stepIndex={scenarioStepIdx}
+            totalSteps={selectedScenario?.steps.length ?? 0}
+            lastStepSummary={scenarioLastSummary}
+            speedMs={scenarioSpeedMs}
+            onSpeedChange={setScenarioSpeedMs}
+            busy={busy}
+            onRunOrResume={() => {
+              if (scenarioCompleted) {
+                setScenarioStepIdx(0);
+                setScenarioLastSummary(null);
+              }
+              setScenarioRunning(true);
+            }}
+            onPause={() => setScenarioRunning(false)}
+            onStep={() => void runScenarioStep()}
+            onReset={() => {
+              if (hasProgress) setResetConfirmOpen(true);
+              else executeReset();
+            }}
+            clockDisplay={formatClockTime(clockRef.now)}
+            clockIso={clockRef.now.toISOString()}
+            hasRootRecord={lastRecordId !== null}
+            eligibleBatchCount={previewBatch.operations.length}
+            expiredLeaseCount={expiredLeaseCount}
+            onAddOperation={() => void enqueueMutation(false)}
+            onAddDependentOperation={() => void enqueueMutation(true)}
+            onOpenCustomOperation={() => setAddDialogOpen(true)}
+            onProcessNextBatch={handleClaim}
+            onAdvanceClockMs={handleAdvanceClockMs}
+            onRecoverExpiredClaims={handleRecoverExpired}
+            onOpenEngineInfo={() => setSimInfoOpen(true)}
+            onInspectDiagnostics={() => {
+              setActiveTab('diagnostics');
+              setControlsSheetOpen(false);
+            }}
+            onCopyState={handleCopySimState}
+            saveStatus={saveStatus}
+            activeSessionName={activeSession?.name ?? null}
+            onSaveSession={() => setSaveDialogOpen(true)}
+            onOpenSavedSessions={() => {
+              setSessionsDialogOpen(true);
+              void refreshSavedSessions();
+            }}
+            onExportCurrent={() => void handleExportCurrent()}
+          />
+        </SheetContent>
+      </Sheet>
+
+      <Sheet open={inspectOp !== null} onOpenChange={(open) => !open && setInspectOp(null)}>
+        <SheetContent
+          side="right"
           title="Immutable Outbox Envelope"
-          className="max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-2xl"
+          description="Read-only operation envelope separated from mutable delivery metadata (QUE-003)."
+          className="w-full max-w-2xl"
         >
           {inspectOp ? (
             <Tabs defaultValue="envelope" className="min-w-0 space-y-3.5">
@@ -2801,15 +2729,12 @@ export default function QueueStudioPage() {
               </TabsList>
 
               <TabsContent value="envelope" className="min-w-0 space-y-3">
-                <div className="flex min-w-0 flex-nowrap items-center justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <CopyableValue
-                      value={inspectOp.fingerprint}
-                      displayValue={`SHA-256: ${truncateId(inspectOp.fingerprint)}`}
-                      label="Copy SHA-256 fingerprint"
-                      className="max-w-full"
-                    />
-                  </div>
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                  <CopyableValue
+                    value={inspectOp.fingerprint}
+                    displayValue={`SHA-256: ${truncateId(inspectOp.fingerprint)}`}
+                    label="Copy SHA-256 fingerprint"
+                  />
                   <Badge
                     tone={statusTone(inspectOp.status)}
                     size="compact"
@@ -2818,67 +2743,58 @@ export default function QueueStudioPage() {
                     {OUTBOX_STATE_META[inspectOp.status].label}
                   </Badge>
                 </div>
-                <div className="min-w-0">
-                  <JsonPreview
-                    value={JSON.parse(inspectOp.canonicalEnvelope) as Record<string, unknown>}
-                    className="w-full"
-                  />
-                </div>
+                <CodeBlock
+                  title="Canonical envelope"
+                  language="json"
+                  code={inspectOpEnvelopeJson}
+                  allowCopy
+                  allowWrapToggle
+                  allowDownload
+                  filename={`envelope-${inspectOp.operationId.slice(0, 8)}.json`}
+                />
               </TabsContent>
 
               <TabsContent value="details" className="min-w-0">
-                <div className="grid grid-cols-2 gap-3.5 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)]/50 p-4 text-xs sm:grid-cols-3">
-                  <div className="min-w-0 space-y-1">
-                    <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Operation ID</p>
-                    <CopyableValue
-                      value={inspectOp.operationId}
-                      displayValue={truncateId(inspectOp.operationId)}
-                      label="Copy operation ID"
-                    />
-                  </div>
-                  <div className="min-w-0 space-y-1">
-                    <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Record ID</p>
-                    <CopyableValue
-                      value={inspectOp.recordId}
-                      displayValue={truncateId(inspectOp.recordId)}
-                      label="Copy record ID"
-                    />
-                  </div>
-                  <div className="min-w-0 space-y-1">
-                    <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Status</p>
-                    <div>
-                      <Badge tone={statusTone(inspectOp.status)} size="compact">
-                        {OUTBOX_STATE_META[inspectOp.status].label}
-                      </Badge>
-                    </div>
-                  </div>
-                  <div className="min-w-0 space-y-1">
-                    <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Sequence</p>
-                    <p className="font-mono font-medium text-[var(--foreground)] tabular-nums">
-                      #{inspectOp.localSequence}
-                    </p>
-                  </div>
-                  <div className="min-w-0 space-y-1">
-                    <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">
-                      Fencing token
-                    </p>
-                    <p className="font-mono font-medium text-[var(--foreground)] tabular-nums">
-                      {inspectOp.fencingToken > 0 ? `#${inspectOp.fencingToken}` : '—'}
-                    </p>
-                  </div>
-                  <div className="min-w-0 space-y-1">
-                    <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Attempts</p>
-                    <p className="font-mono font-medium text-[var(--foreground)] tabular-nums">
-                      {inspectOp.dispatchAttemptCount}
-                    </p>
-                  </div>
-                  <div className="col-span-2 min-w-0 space-y-1 border-t border-[var(--border)]/70 pt-3 sm:col-span-3">
-                    <p className="text-[0.6875rem] text-[var(--foreground-subtle)]">Error code</p>
-                    <p className="font-mono text-[var(--foreground)] [overflow-wrap:anywhere]">
-                      {inspectOp.lastErrorCode ?? 'None'}
-                    </p>
-                  </div>
-                </div>
+                <KeyValueList
+                  items={[
+                    {
+                      label: 'Operation ID',
+                      value: (
+                        <CopyableValue
+                          value={inspectOp.operationId}
+                          displayValue={truncateId(inspectOp.operationId)}
+                          label="Copy operation ID"
+                        />
+                      ),
+                    },
+                    {
+                      label: 'Record ID',
+                      value: (
+                        <CopyableValue
+                          value={inspectOp.recordId}
+                          displayValue={truncateId(inspectOp.recordId)}
+                          label="Copy record ID"
+                        />
+                      ),
+                    },
+                    {
+                      label: 'Status',
+                      value: (
+                        <Badge tone={statusTone(inspectOp.status)} size="compact">
+                          {OUTBOX_STATE_META[inspectOp.status].label}
+                        </Badge>
+                      ),
+                    },
+                    { label: 'Sequence', value: `#${inspectOp.localSequence}`, mono: true },
+                    {
+                      label: 'Fencing token',
+                      value: inspectOp.fencingToken > 0 ? `#${inspectOp.fencingToken}` : '—',
+                      mono: true,
+                    },
+                    { label: 'Attempts', value: String(inspectOp.dispatchAttemptCount), mono: true },
+                    { label: 'Error code', value: inspectOp.lastErrorCode ?? 'None', mono: true },
+                  ]}
+                />
               </TabsContent>
 
               <TabsContent value="timeline" className="min-w-0">
@@ -2914,8 +2830,8 @@ export default function QueueStudioPage() {
               </TabsContent>
             </Tabs>
           ) : null}
-        </DialogContent>
-      </Dialog>
+        </SheetContent>
+      </Sheet>
 
       <SimulationInfoDialog
         open={simInfoOpen}
@@ -3157,72 +3073,141 @@ export default function QueueStudioPage() {
 
       <AlertDialog open={resetConfirmOpen} onOpenChange={setResetConfirmOpen}>
         <AlertDialogContent
-          title="Reset simulation state?"
+          title="Reset sandbox state?"
           description="This clears all simulated outbox operations, inbox entries, leases, and events in memory. Actual cloud project data is never touched."
-          confirmLabel="Reset simulation"
+          confirmLabel="Reset sandbox"
           cancelLabel="Cancel"
           destructive
           onConfirm={executeReset}
         />
       </AlertDialog>
-    </div>
+    </>
   );
 
-  if (isProjectScoped && workspace && project) {
+  if (isRouteProjectScoped && workspace && project) {
     return (
-      <ProjectDetailsShell
-        workspace={workspace}
-        project={project}
-        active="queues"
-        actions={
-          <SegmentedControl
-            aria-label="Queue mode"
-            value={viewMode}
-            onValueChange={setViewMode}
-            options={MODE_OPTIONS}
-            className="hidden h-9 shrink-0 sm:inline-flex"
-          />
-        }
-      >
-        <div className="space-y-4">
-          <SegmentedControl
-            aria-label="Queue mode"
-            value={viewMode}
-            onValueChange={setViewMode}
-            options={MODE_OPTIONS}
-            className="flex w-full flex-nowrap sm:hidden [&>button]:flex-1 [&>button]:justify-center"
-          />
-          {activeMode === 'live' ? liveProjectView : simulatorBody}
-        </div>
+      <ProjectDetailsShell workspace={workspace} project={project} active="queues">
+        {activeMode === 'project' ? projectModeBody : sandboxBody}
+        {sharedOverlays}
       </ProjectDetailsShell>
     );
   }
 
   return (
-    <PageLayout variant="wide">
+    <PageLayout variant="wide" className="min-w-0 max-w-full gap-4 px-3.5 pb-6 sm:px-6 lg:px-8">
       <PageHeader
-        title="Queue Management Studio"
-        description="Inspect durable outbox/inbox state machines, deterministic topological batches, monotonic fencing leases, backpressure, and dead-letter recovery."
-        status={
-          replica.lab ? (
-            <Badge tone="neutral">Registered replica lab</Badge>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone="warning" size="compact">
-                In-memory sandbox
-              </Badge>
-              <Badge tone="outline" size="compact">
-                Outbox: {snapshot.totalOutbox}
-              </Badge>
-              <Badge tone="outline" size="compact">
-                Inbox: {inboxEntries.length}
-              </Badge>
-            </div>
-          )
+        title="Queues"
+        actionsClassName="w-full sm:w-auto"
+        actions={
+          <div className="flex min-w-0 flex-nowrap items-center justify-end gap-2">
+            {isAuth ? (
+              <ProjectScopeSelector
+                workspaces={workspaces}
+                selectedWorkspace={selectorWorkspace}
+                projects={selectorProjects}
+                selectedProject={
+                  selectorWorkspace?.id === standaloneActiveWs?.id ? standaloneActiveProject : null
+                }
+                loading={workspacesQuery.isLoading || selectorProjectsQuery.isLoading}
+                onSelectWorkspace={(ws) => setSelectorWsSlug(ws.slug)}
+                onSelectProject={(ws, proj) => {
+                  writeLastQueuesProject(ws.slug, proj.slug);
+                  setSelectorWsSlug(ws.slug);
+                  setProjectDeviceFilter('all');
+                  setSearchParams(
+                    (prev) => {
+                      const next = new URLSearchParams(prev);
+                      next.set('ws', ws.slug);
+                      next.set('project', proj.slug);
+                      return next;
+                    },
+                    { replace: true },
+                  );
+                }}
+                className="min-w-0 flex-1 sm:w-auto sm:min-w-[15rem] sm:max-w-[22rem]"
+              />
+            ) : null}
+
+            <ContextualHelpButton
+              articleId="studio-queues"
+              troubleshootingArticleId="troubleshoot-queues"
+              label="Queues help"
+            />
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-label="Queue actions"
+                  className="size-9 min-h-0 shrink-0 rounded-full p-0 sm:h-9 sm:w-auto sm:px-3"
+                >
+                  <Icon name="more" size={16} />
+                  <span className="hidden text-xs sm:inline">Actions</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                {activeMode === 'sandbox' ? (
+                  <>
+                    <DropdownMenuItem onSelect={() => setControlsSheetOpen(true)}>
+                      <Icon name="settings" size={14} />
+                      Sandbox controls…
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setAddDialogOpen(true)}>
+                      <Icon name="add" size={14} />
+                      Add operation…
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        if (hasProgress) setResetConfirmOpen(true);
+                        else executeReset();
+                      }}
+                    >
+                      <Icon name="refresh" size={14} />
+                      Reset sandbox
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                  </>
+                ) : (
+                  <>
+                    <DropdownMenuItem onSelect={handleRefreshLive}>
+                      <Icon name="refresh" size={14} />
+                      Refresh project queue
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                  </>
+                )}
+                <DropdownMenuItem onSelect={() => void navigate(links.mutations)}>
+                  <Icon name="edit" size={14} />
+                  Open Mutations
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void navigate(links.operations)}>
+                  <Icon name="queue" size={14} />
+                  Open Operation Inspector
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void navigate(links.sync)}>
+                  <Icon name="syncArrows" size={14} />
+                  Open Synchronization
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void navigate(links.localStorage)}>
+                  <Icon name="database" size={14} />
+                  Open Local Storage
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         }
       />
-      {replica.hasDevices && replica.picker}
-      {replica.lab ? replica.panel : simulatorBody}
+      {replica.lab ? (
+        <div className="space-y-4">
+          {replica.hasDevices && replica.picker}
+          {replica.panel}
+        </div>
+      ) : activeMode === 'project' ? (
+        projectModeBody
+      ) : (
+        sandboxBody
+      )}
+      {sharedOverlays}
     </PageLayout>
   );
 }

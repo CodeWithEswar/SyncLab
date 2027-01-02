@@ -97,6 +97,16 @@ describe('@synclab/sdk Phase 31 — Public Client, Collections, Plugins, Conform
       resolvedData: { title: 'Merged edit', completed: true },
     });
     expect(resolved.data['title']).toBe('Merged edit');
+    expect((await client.getStatus()).pendingCount).toBe(1);
+    await expect(
+      client.conflicts.resolve({
+        conflictId: firstCf.conflictId,
+        resolvedData: { title: 'Stale repeat', completed: true },
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    // The mock transport still injects conflicts for 'task-conflict', confirming the resolution op was pushed.
+    const resPush = await client.push();
+    expect(resPush.pushedCount).toBe(1);
 
     expect(events.some((e) => e === 'task-001:acknowledged')).toBe(true);
     unsub();

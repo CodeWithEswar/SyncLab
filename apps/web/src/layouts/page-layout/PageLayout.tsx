@@ -40,6 +40,7 @@ export interface PageHeaderProps {
   readonly status?: ReactNode;
   readonly metadata?: ReactNode;
   readonly actions?: ReactNode;
+  readonly actionsClassName?: string;
   readonly tabs?: ReactNode;
   readonly className?: string;
 }
@@ -51,6 +52,7 @@ export function PageHeader({
   status,
   metadata,
   actions,
+  actionsClassName,
   tabs,
   className,
 }: PageHeaderProps) {
@@ -62,24 +64,26 @@ export function PageHeader({
         className,
       )}
     >
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-[1_1_20rem] items-start gap-3">
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3 sm:gap-4">
+        <div className="flex min-w-0 flex-[1_1_11rem] items-start gap-3">
           {leading ? <div className="shrink-0 pt-0.5">{leading}</div> : null}
           <div className="min-w-0 flex-1 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <PageTitle>{title}</PageTitle>
               {status}
             </div>
             {description ? <PageDescription>{description}</PageDescription> : null}
-            {metadata ? (
-              <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-[var(--foreground-subtle)]">
-                {metadata}
-              </div>
-            ) : null}
           </div>
         </div>
-        {actions ? <PageActions>{actions}</PageActions> : null}
+        {actions ? (
+          <PageActions className={cn('shrink-0', actionsClassName)}>{actions}</PageActions>
+        ) : null}
       </div>
+      {metadata ? (
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-3 text-xs text-[var(--foreground-subtle)]">
+          {metadata}
+        </div>
+      ) : null}
       {tabs ? <div className="min-w-0">{tabs}</div> : null}
     </div>
   );

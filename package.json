@@ -29,6 +29,10 @@
     "media:validate": "node scripts/media/produce-case-studies.mjs --validate-only",
     "media:narrate": "node scripts/media/produce-case-studies.mjs --narrate-only",
     "media:captions": "node scripts/media/produce-case-studies.mjs --captions-only",
+    "media:effects": "node scripts/media/enhance-case-studies.mjs",
+    "media:preview": "node scripts/media/enhance-case-studies.mjs --preview-only",
+    "media:render": "node scripts/media/enhance-case-studies.mjs",
+    "media:upload:r2": "node scripts/media/upload-to-r2.mjs",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:boundaries && pnpm test && pnpm build"
   },
   "devDependencies": {

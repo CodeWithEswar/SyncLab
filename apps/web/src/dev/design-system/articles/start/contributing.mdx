@@ -1,0 +1,15 @@
+# Contribution guidelines
+
+Keep the implementation, example and documentation in the same change.
+
+## Add an article
+
+Export a shared control through the UI barrel. Add a trusted MDX file under the matching article group and list related exports in its members constant. Start with a plain title, one summary line and unique level-two or level-three headings.
+
+## Add an example
+
+Create a matching TSX module with a default Example function. Use destructured literal defaults for editable props, typed against the original component. Use local state and fixtures. Never mount a production data provider for an example.
+
+## Verify
+
+Run pnpm check:docs, the web type check and the web and UI test suites. Review keyboard focus, pending and failure states, both themes and mobile layout. Include a migration note for changed consumer APIs.

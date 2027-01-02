@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   InventoryTransactionEngine,
   evaluateInventoryInvariants,
@@ -39,9 +40,13 @@ import {
   TableRow,
   Timestamp,
   cn,
+  useToast,
 } from '@synclab/ui';
+import { queryKeys } from '../../lib/realtime/query-keys';
+import { useAuth } from '../auth/providers/AuthProvider';
 import { DeviceArtwork } from '../devices/DeviceArtwork';
 import { ExpandableTable } from '../local-storage/ExpandableTable';
+import { executeInventoryMovement } from './datasets-api';
 
 export type InventoryScenarioId =
   'concurrent_valid' | 'oversell' | 'duplicate_replay' | 'warehouse_transfer';
@@ -103,6 +108,8 @@ function badgeTone(status: string): 'success' | 'danger' | 'warning' | 'info' | 
 }
 
 export interface InventoryLabPanelProps {
+  readonly apiBaseUrl?: string;
+  readonly isCloudProject?: boolean;
   readonly workspaceId: string;
   readonly projectId: string;
   readonly sourceDevice?: ManagedDeviceRecord | undefined;
@@ -112,6 +119,8 @@ export interface InventoryLabPanelProps {
 }
 
 export function InventoryLabPanel({
+  apiBaseUrl,
+  isCloudProject = false,
   workspaceId,
   projectId,
   sourceDevice,
@@ -119,6 +128,13 @@ export function InventoryLabPanel({
   result,
   onResultChange,
 }: InventoryLabPanelProps) {
+  const queryClient = useQueryClient();
+  const { notify } = useToast();
+  const { identity, accessMode, getAccessToken } = useAuth();
+  const cloudReady = Boolean(
+    isCloudProject && accessMode === 'authenticated' && apiBaseUrl && workspaceId && projectId,
+  );
+  const [savingToDb, setSavingToDb] = useState(false);
   const [scenario, setScenario] = useState<InventoryScenarioId>(
     result?.scenario ?? 'concurrent_valid',
   );
@@ -392,6 +408,108 @@ export function InventoryLabPanel({
     setExportNotice(`Exported ${result.movements.length} safe CSV movements.`);
   };
 
+  const handlePersistMovements = async () => {
+    if (!cloudReady || !apiBaseUrl || !result) return;
+    setSavingToDb(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) throw new Error('Sign in required.');
+      const runTag = result.executedAt.replace(/[^0-9]/g, '').slice(0, 14);
+      let saved = 0;
+      let duplicates = 0;
+      let rejected = 0;
+      let lastError: string | null = null;
+
+      // Persist opening stock + each accepted operation once via atomic server transactions.
+      const seenTransfers = new Set<string>();
+      for (const m of result.movements) {
+        if (m.transferGroupId) {
+          if (seenTransfers.has(m.transferGroupId)) continue;
+          seenTransfers.add(m.transferGroupId);
+        }
+        const opId = `lab-${runTag}-${m.operationId}`;
+        try {
+          if (m.commandType === 'inventory.transfer') {
+            const pair = result.movements.find(
+              (other) =>
+                other.transferGroupId === m.transferGroupId &&
+                other.warehouseId !== m.warehouseId,
+            );
+            const source = m.quantityDelta < 0 ? m : (pair ?? m);
+            const dest = m.quantityDelta > 0 ? m : pair;
+            const res = await executeInventoryMovement(apiBaseUrl, token, projectId, {
+              workspaceId,
+              operationId: opId,
+              commandType: 'inventory.transfer',
+              productId: source.productId,
+              warehouseId: source.warehouseId,
+              ...(dest ? { destinationWarehouseId: dest.warehouseId } : {}),
+              quantity: Math.abs(source.quantityDelta),
+              reason: source.reason,
+            });
+            if (res.status === 'duplicate') duplicates += 1;
+            else saved += 1;
+          } else {
+            const cmdType =
+              m.commandType === 'inventory.receive' ||
+              m.commandType === 'inventory.sell' ||
+              m.commandType === 'inventory.adjust'
+                ? m.commandType
+                : 'inventory.adjust';
+            const res = await executeInventoryMovement(apiBaseUrl, token, projectId, {
+              workspaceId,
+              operationId: opId,
+              commandType: cmdType,
+              productId: m.productId,
+              warehouseId: m.warehouseId,
+              quantity: Math.abs(m.quantityDelta),
+              ...(cmdType === 'inventory.adjust'
+                ? { adjustmentSign: m.quantityDelta < 0 ? 'decrease' : 'increase' }
+                : {}),
+              reason: m.reason,
+            });
+            if (res.status === 'duplicate') duplicates += 1;
+            else saved += 1;
+          }
+        } catch (err) {
+          rejected += 1;
+          lastError = err instanceof Error ? err.message : 'Rejected by server constraint.';
+        }
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.datasets.inventory(identity?.userId, workspaceId, projectId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.datasets.invariants(identity?.userId, workspaceId, projectId),
+        }),
+      ]);
+
+      notify({
+        title:
+          saved > 0
+            ? `Saved ${saved} inventory movement${saved === 1 ? '' : 's'} to PostgreSQL`
+            : duplicates > 0
+              ? `Already saved (${duplicates} duplicate${duplicates === 1 ? '' : 's'} skipped)`
+              : 'No movements saved',
+        description:
+          rejected > 0
+            ? `${rejected} rejected (${lastError ?? 'constraint violation'}).`
+            : 'Authoritative movement history and positions updated.',
+        variant: rejected > 0 ? 'warning' : 'success',
+      });
+    } catch (err) {
+      notify({
+        title: 'Unable to save inventory movements',
+        description: err instanceof Error ? err.message : 'Storage unavailable.',
+        variant: 'error',
+      });
+    } finally {
+      setSavingToDb(false);
+    }
+  };
+
   const acceptedCount = result
     ? [result.alphaStatus, result.betaStatus].filter((s) => s === 'accepted').length
     : null;
@@ -427,6 +545,20 @@ export function InventoryLabPanel({
             <Icon name="play" size={13} />
             Run scenario
           </Button>
+          {cloudReady && result ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              loading={savingToDb}
+              loadingText="Saving…"
+              className="shrink-0 rounded-full whitespace-nowrap"
+              onClick={() => void handlePersistMovements()}
+            >
+              <Icon name="database" size={13} />
+              Save to project
+            </Button>
+          ) : null}
           <Popover>
             <PopoverTrigger asChild>
               <Button
@@ -751,12 +883,12 @@ export function InventoryLabPanel({
                         />
                       </div>
                       <div className="min-w-0 space-y-0.5">
-                        <div className="flex flex-wrap items-center justify-between gap-1">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
                           <span className="font-medium text-[var(--foreground)]">{step.title}</span>
                           <Timestamp
                             value={step.at}
                             mode="time"
-                            className="text-[0.625rem] text-[var(--foreground-subtle)]"
+                            className="shrink-0 text-[0.6875rem] text-[var(--foreground-muted)]"
                           />
                         </div>
                         <p className="text-[var(--foreground-muted)]">{step.detail}</p>

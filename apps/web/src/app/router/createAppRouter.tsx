@@ -1,11 +1,5 @@
 import { lazy, Suspense } from 'react';
-import {
-  Navigate,
-  createBrowserRouter,
-  createMemoryRouter,
-  useNavigate,
-  type RouteObject,
-} from 'react-router';
+import { Navigate, createBrowserRouter, createMemoryRouter, type RouteObject } from 'react-router';
 import { SystemLoadingState, StartupLoader } from '@synclab/ui';
 import type { WebConfig } from '../../env';
 import { ProtectedRoute } from '../../features/auth/guards/ProtectedRoute';
@@ -92,12 +86,6 @@ const LazyMdxPreviewPage = import.meta.env.DEV
   ? lazy(() => import('../../features/docs/dev/MdxPreviewPage'))
   : null;
 
-function DevLabRoute() {
-  const navigate = useNavigate();
-  if (!LazyDesignSystemLab) return null;
-  return <LazyDesignSystemLab onBackHome={() => void navigate('/overview')} />;
-}
-
 export function buildAppRoutes(config: WebConfig): RouteObject[] {
   const children: RouteObject[] = [
     { path: 'overview', element: <OverviewPage /> },
@@ -140,7 +128,7 @@ export function buildAppRoutes(config: WebConfig): RouteObject[] {
     { path: 'quality', element: <QualityStudioPage /> },
     { path: 'release', element: <ReleaseStudioPage /> },
     { path: 'recruiter', element: <RecruiterPage /> },
-    { path: 'sdk', element: <SdkExplorerPage /> },
+
     { path: 'cli', element: <CliExplorerPage /> },
     { path: 'react', element: <ReactStudioPage /> },
     { path: 'examples', element: <ExamplesGalleryPage /> },
@@ -316,7 +304,7 @@ export function buildAppRoutes(config: WebConfig): RouteObject[] {
       path: 'w/:workspaceSlug/p/:projectSlug/sdk',
       element: (
         <ProjectStudioHost title="SDK">
-          <SdkExplorerPage />
+          <SdkExplorerPage embedded />
         </ProjectStudioHost>
       ),
     },
@@ -368,10 +356,6 @@ export function buildAppRoutes(config: WebConfig): RouteObject[] {
     },
     { path: 'access-denied', element: <AccessDeniedPage /> },
   ];
-
-  if (LazyDesignSystemLab) {
-    children.push({ path: 'dev/design-system', element: <DevLabRoute /> });
-  }
 
   for (const route of children) {
     if (route.path?.startsWith('w/:workspaceSlug'))
@@ -457,6 +441,28 @@ export function buildAppRoutes(config: WebConfig): RouteObject[] {
       errorElement: <RouteErrorPage />,
     },
     { path: '/w/:workspaceSlug/p/:projectSlug/docs', element: <Navigate to="/docs" replace /> },
+    ...(LazyDesignSystemLab
+      ? [
+          {
+            path: '/dev/design-system/*',
+            element: (
+              <Suspense fallback={<SystemLoadingState label="Loading design system…" />}>
+                <LazyDesignSystemLab />
+              </Suspense>
+            ),
+            errorElement: <RouteErrorPage />,
+          },
+        ]
+      : []),
+    {
+      path: '/sdk/:section?',
+      element: (
+        <Suspense fallback={<SystemLoadingState label="Loading SDK…" />}>
+          <SdkExplorerPage />
+        </Suspense>
+      ),
+      errorElement: <RouteErrorPage />,
+    },
     {
       path: '/docs',
       element: (

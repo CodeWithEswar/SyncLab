@@ -14,6 +14,7 @@ export const NOTIFICATION_CATEGORIES = [
   'membership',
   'invitation',
   'permissions',
+  'operations',
 ] as const;
 
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
@@ -85,6 +86,12 @@ export const NOTIFICATION_CATEGORY_META: readonly NotificationCategoryMeta[] = [
     description: 'Role changes, ownership transfers, and access revocation alerts.',
     mandatory: true,
   },
+  {
+    id: 'operations',
+    label: 'Operations & alerts',
+    description: 'Local storage failures, sync errors, conflicts, protocol mismatches, and alerts.',
+    mandatory: false,
+  },
 ];
 
 export interface NotificationPreferencesMap {
@@ -93,6 +100,7 @@ export interface NotificationPreferencesMap {
   readonly membership: boolean;
   readonly invitation: boolean;
   readonly permissions: boolean;
+  readonly operations: boolean;
 }
 
 export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferencesMap = {
@@ -101,6 +109,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferencesMap = {
   membership: true,
   invitation: true,
   permissions: true,
+  operations: true,
 };
 
 export type NotificationRecipientPolicy =
@@ -307,6 +316,102 @@ export const NOTIFICATION_EVENT_REGISTRY: readonly NotificationEventDefinition[]
     suppressSelf: true,
     suppressionReason: 'Passive expiration is derived live in the Invitations table.',
   },
+  {
+    eventType: 'protocol.version_incompatible',
+    category: 'operations',
+    severity: 'warning',
+    recipientPolicy: 'workspace_admins_except_actor',
+    mandatorySecurity: false,
+    suppressSelf: false,
+  },
+  {
+    eventType: 'protocol.fingerprint_mismatch',
+    category: 'operations',
+    severity: 'critical',
+    recipientPolicy: 'workspace_admins_except_actor',
+    mandatorySecurity: false,
+    suppressSelf: false,
+  },
+  {
+    eventType: 'storage.initialization_failed',
+    category: 'operations',
+    severity: 'warning',
+    recipientPolicy: 'affected_user_only',
+    mandatorySecurity: false,
+    suppressSelf: false,
+  },
+  {
+    eventType: 'storage.pool_exhausted',
+    category: 'operations',
+    severity: 'critical',
+    recipientPolicy: 'affected_user_only',
+    mandatorySecurity: false,
+    suppressSelf: false,
+  },
+  {
+    eventType: 'storage.recovery_completed',
+    category: 'operations',
+    severity: 'success',
+    recipientPolicy: 'affected_user_only',
+    mandatorySecurity: false,
+    suppressSelf: false,
+  },
+  {
+    eventType: 'sync.push_failed',
+    category: 'operations',
+    severity: 'warning',
+    recipientPolicy: 'affected_user_only',
+    mandatorySecurity: false,
+    suppressSelf: false,
+  },
+  {
+    eventType: 'sync.outcome_unknown',
+    category: 'operations',
+    severity: 'warning',
+    recipientPolicy: 'affected_user_only',
+    mandatorySecurity: false,
+    suppressSelf: false,
+  },
+  {
+    eventType: 'sync.recovered',
+    category: 'operations',
+    severity: 'success',
+    recipientPolicy: 'affected_user_only',
+    mandatorySecurity: false,
+    suppressSelf: false,
+  },
+  {
+    eventType: 'conflict.resolution_required',
+    category: 'operations',
+    severity: 'attention',
+    recipientPolicy: 'workspace_members_except_actor',
+    mandatorySecurity: false,
+    suppressSelf: true,
+  },
+  {
+    eventType: 'conflict.resolved',
+    category: 'operations',
+    severity: 'info',
+    recipientPolicy: 'workspace_members_except_actor',
+    mandatorySecurity: false,
+    suppressSelf: true,
+  },
+  {
+    eventType: 'observability.alert_opened',
+    category: 'operations',
+    severity: 'critical',
+    recipientPolicy: 'workspace_admins_except_actor',
+    mandatorySecurity: false,
+    suppressSelf: false,
+  },
+  {
+    eventType: 'observability.alert_resolved',
+    category: 'operations',
+    severity: 'success',
+    recipientPolicy: 'workspace_admins_except_actor',
+    mandatorySecurity: false,
+    suppressSelf: false,
+  },
 ];
 
 const EVENT_BY_TYPE: ReadonlyMap<string, NotificationEventDefinition> = new Map(
@@ -334,6 +439,9 @@ const SAFE_NOTIF_METADATA_KEYS = new Set<string>([
   'status',
   'name',
   'slug',
+  'component',
+  'errorCode',
+  'deviceName',
 ]);
 
 export type SafeNotificationMetadata = Readonly<Record<string, string | number | boolean>>;
@@ -367,6 +475,7 @@ export function sanitizeNotificationPreferences(raw: unknown): NotificationPrefe
     invitation: typeof obj['invitation'] === 'boolean' ? obj['invitation'] : true,
     // Security & permission notifications are mandatory and cannot be muted.
     permissions: true,
+    operations: typeof obj['operations'] === 'boolean' ? obj['operations'] : true,
   };
 }
 
@@ -394,13 +503,39 @@ export function resolveNotificationRoute(input: NotificationDestinationInput): s
   if (input.eventType === 'member.removed') return '/workspaces';
 
   const ws = safeSlug(input.workspaceSlug);
+  const proj = safeSlug(input.projectSlug);
+
+  // Operational studio destinations (`NOTIF-006` allowlisted internal routes only)
+  if (input.eventType.startsWith('storage.')) {
+    return ws && proj ? `/w/${encodeURIComponent(ws)}/p/${encodeURIComponent(proj)}/storage` : '/storage';
+  }
+  if (input.eventType.startsWith('protocol.')) {
+    return ws && proj
+      ? `/protocol?ws=${encodeURIComponent(ws)}&project=${encodeURIComponent(proj)}`
+      : '/protocol';
+  }
+  if (input.eventType.startsWith('sync.')) {
+    return ws && proj
+      ? `/sync?ws=${encodeURIComponent(ws)}&project=${encodeURIComponent(proj)}`
+      : '/sync';
+  }
+  if (input.eventType.startsWith('conflict.')) {
+    return ws && proj
+      ? `/conflicts?ws=${encodeURIComponent(ws)}&project=${encodeURIComponent(proj)}`
+      : '/conflicts';
+  }
+  if (input.eventType.startsWith('observability.')) {
+    return ws && proj
+      ? `/observability?ws=${encodeURIComponent(ws)}&project=${encodeURIComponent(proj)}`
+      : '/observability';
+  }
+
   if (!ws) return null;
   const base = `/w/${encodeURIComponent(ws)}`;
 
   if (input.eventType === 'project.deleted') {
     return `${base}/projects`;
   }
-  const proj = safeSlug(input.projectSlug);
   if (input.eventType === 'project.device_quota_reached' && proj)
     return `${base}/p/${encodeURIComponent(proj)}/devices`;
   if (input.eventType.startsWith('project.') && proj) {

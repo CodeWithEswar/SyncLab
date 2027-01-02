@@ -1,0 +1,26 @@
+# Usage
+
+Compose controls from the public UI barrel and keep business logic with the feature.
+
+## Import a control
+
+```tsx
+import { FieldLabel, Input, FormField } from '@synclab/ui';
+
+export function NameField() {
+  return (
+    <FormField>
+      <FieldLabel htmlFor="name">Name</FieldLabel>
+      <Input id="name" defaultValue="Atlas" />
+    </FormField>
+  );
+}
+```
+
+## Choose ownership
+
+Use a default value for an independent field. Pass a value and a change callback together for a controlled field. Keep pending and error state next to the action. Reset local preview state by selecting Reset.
+
+## Work with application state
+
+Use existing providers for theme, motion, tooltips and toast feedback. For synchronization contracts see the [TypeScript SDK](/docs/sdk/typescript-sdk) and [examples](/examples).

@@ -15,7 +15,7 @@ const TEST_CONFIG = loadWebConfig({
 });
 
 describe('Observability Command Center (Phase 29)', () => {
-  it('calculates 99.750% / 50.0% SLO budget, shows metric registry, honest health, alert ack & passes axe-core', async () => {
+  it('renders overview-first honest telemetry, SLO simulator sheet, metric explorer, services, alerts & passes axe-core', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
     const user = userEvent.setup();
     const router = createTestRouter(TEST_CONFIG, ['/observability']);
@@ -38,29 +38,37 @@ describe('Observability Command Center (Phase 29)', () => {
     );
 
     expect(
-      await screen.findByRole(
-        'heading',
-        { name: 'Observability Command Center' },
-        { timeout: 8000 },
-      ),
+      await screen.findByRole('heading', { name: 'Observability' }, { timeout: 8000 }),
     ).toBeInTheDocument();
 
-    expect(screen.getByText('99.750%')).toBeInTheDocument();
-    expect(screen.getByText('50.0%')).toBeInTheDocument();
+    // Missing observations never fabricate percentages or zeros.
+    expect(screen.getByText('Awaiting monitoring history')).toBeInTheDocument();
+    expect(await screen.findByText('Awaiting historical telemetry')).toBeInTheDocument();
 
+    // Progressive disclosure: open dedicated SLO simulator Sheet.
+    await user.click(screen.getByRole('button', { name: 'Open simulator' }));
+    expect(await screen.findByText('99.750%')).toBeInTheDocument();
+    expect(screen.getAllByText('50.0%').length).toBeGreaterThanOrEqual(1);
     await user.click(screen.getByRole('button', { name: '99.9%' }));
     await waitFor(() => expect(screen.getByText('SLO: exhausted')).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Done' }));
 
-    await user.click(screen.getByRole('tab', { name: 'Metric Registry' }));
+    // Explore registered metrics in DataTable.
+    await user.click(screen.getByRole('tab', { name: 'Metric Explorer' }));
     expect(await screen.findByText('synclab.operations.created')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: 'System Health' }));
-    expect(await screen.findByText('not-configured')).toBeInTheDocument();
+    // Inspect honest service health states.
+    await user.click(screen.getByRole('tab', { name: 'Services' }));
+    expect(await screen.findByText('Not configured')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: 'Alert Lifecycle' }));
-    expect(await screen.findByText('no-data')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Acknowledge queue alert' }));
-    await waitFor(() => expect(screen.getByText('acknowledged')).toBeInTheDocument());
+    // Alerts evaluate honestly to No data by default; sample preview demonstrates ack transition.
+    await user.click(screen.getByRole('tab', { name: 'Alerts' }));
+    expect((await screen.findAllByText('No data')).length).toBeGreaterThanOrEqual(1);
+    await user.click(screen.getByRole('button', { name: 'Preview sample' }));
+    expect(await screen.findByText('Sample')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Actions for sample-queue-backlog' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Acknowledge' }));
+    await waitFor(() => expect(screen.getByText('Acknowledged')).toBeInTheDocument());
 
     const results = await axe.run(container, {
       rules: { 'color-contrast': { enabled: false } },

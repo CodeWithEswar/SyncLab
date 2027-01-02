@@ -102,8 +102,14 @@ export class SupabaseNotificationsRepository implements NotificationsRepository 
       const eventType = String(row['event_type'] ?? '');
 
       const workspaceAvailable = Boolean(ws);
+      const isOperationalEvent =
+        eventType.startsWith('storage.') ||
+        eventType.startsWith('protocol.') ||
+        eventType.startsWith('sync.') ||
+        eventType.startsWith('conflict.') ||
+        eventType.startsWith('observability.');
       const resourceAvailable =
-        eventType === 'member.removed'
+        eventType === 'member.removed' || isOperationalEvent
           ? true
           : eventType === 'project.deleted'
             ? workspaceAvailable
@@ -267,6 +273,7 @@ export class SupabaseNotificationsRepository implements NotificationsRepository 
       membership: 0,
       invitation: 0,
       permissions: 0,
+      operations: 0,
     };
     const byWs = new Map<string, number>();
 

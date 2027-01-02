@@ -19,7 +19,14 @@ revoke all on table
 from public, anon, authenticated;
 
 -- 2. AUD-03: Revoke RPC execute on event-trigger helper in public schema
-revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
+-- Hosted Supabase may supply this helper. Stock self-hosted images omit it.
+do $$
+begin
+  if to_regprocedure('public.rls_auto_enable()') is not null then
+    revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
+  end if;
+end
+$$;
 
 -- 3. AUD-06: Wrap auth.uid() in (select auth.uid()) so Postgres evaluates it once per statement
 alter policy "conflict_observations_member_select" on public.conflict_observations

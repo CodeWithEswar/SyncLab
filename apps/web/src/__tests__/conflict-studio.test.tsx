@@ -13,7 +13,7 @@ if (!HTMLElement.prototype.hasPointerCapture) {
   HTMLElement.prototype.hasPointerCapture = () => false;
 }
 if (!HTMLElement.prototype.scrollIntoView) {
-  HTMLElement.prototype.scrollIntoView = () => {};
+  HTMLElement.prototype.scrollIntoView = vi.fn();
 }
 
 const TEST_CONFIG = loadWebConfig({
@@ -47,7 +47,7 @@ describe('Conflict & Resolution Studio (Phases 17–18)', () => {
     expect(
       await screen.findByRole(
         'heading',
-        { name: 'Conflict & Resolution Studio' },
+        { name: 'Conflicts' },
         { timeout: 8000 },
       ),
     ).toBeInTheDocument();

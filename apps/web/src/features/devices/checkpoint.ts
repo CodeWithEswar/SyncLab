@@ -13,11 +13,11 @@ import {
 import type { createLab, createLedger } from './lab';
 
 type Lab = ReturnType<typeof createLab>;
-type Data = {
+interface Data {
   ledger: ReturnType<typeof createLedger>;
   labs: Map<string, Lab>;
   devices: readonly ManagedDeviceRecord[];
-};
+}
 const str = z.string(),
   num = z.number().int().nonnegative(),
   date = str.datetime(),

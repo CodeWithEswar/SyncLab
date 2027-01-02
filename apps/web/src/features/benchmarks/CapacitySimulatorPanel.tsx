@@ -2,10 +2,8 @@ import { useMemo } from 'react';
 import {
   Area,
   AreaChart,
-  Bar,
-  BarChart,
   CartesianGrid,
-  Cell,
+  Line,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip as RechartsTooltip,
@@ -79,34 +77,30 @@ export function CapacitySimulatorPanel({
     return match?.id ?? 'custom';
   }, [result]);
 
-  const throughputBars = useMemo(
-    () => [
-      {
-        metric: 'Demand',
-        fullLabel: 'Incoming demand',
-        opsPerSec: result.incomingOpsPerSec,
-        color: result.capacityExceeded ? 'var(--warning)' : 'var(--interactive-outline)',
-      },
-      {
-        metric: 'Capacity',
-        fullLabel: 'Processing capacity',
-        opsPerSec: result.totalCapacityPerSec,
-        color: 'var(--success)',
-      },
-      {
-        metric: 'Throughput',
-        fullLabel: 'Achieved throughput',
-        opsPerSec: result.achievedThroughputPerSec,
-        color: 'var(--interactive-outline)',
-      },
-    ],
-    [
-      result.incomingOpsPerSec,
-      result.totalCapacityPerSec,
-      result.achievedThroughputPerSec,
-      result.capacityExceeded,
-    ],
-  );
+  const demandSeries = useMemo(() => {
+    const dur = Math.max(0, result.durationSec);
+    const steps = 6;
+    if (dur === 0) {
+      return [
+        {
+          label: '0s',
+          demand: result.incomingOpsPerSec,
+          capacity: result.totalCapacityPerSec,
+        },
+      ];
+    }
+    return Array.from({ length: steps + 1 }, (_, i) => {
+      const t = (dur * i) / steps;
+      return {
+        label: `${Math.round(t)}s`,
+        demand: result.incomingOpsPerSec,
+        capacity: result.totalCapacityPerSec,
+      };
+    });
+  }, [result.durationSec, result.incomingOpsPerSec, result.totalCapacityPerSec]);
+
+  const additionalWorkers =
+    result.minWorkersToMatch !== null ? Math.max(0, result.minWorkersToMatch - result.workers) : null;
 
   const backlogSeries = useMemo(() => buildBacklogSeries(result), [result]);
 
@@ -344,99 +338,167 @@ export function CapacitySimulatorPanel({
         <Alert
           tone="danger"
           title="Processing unavailable"
-          description={`Queue grows ${result.queueGrowthPerSec.toLocaleString()} ops/s and cannot drain.`}
+          description={`Queue grows ${result.queueGrowthPerSec.toLocaleString()} ops/s and cannot drain while processing capacity is zero.`}
         />
-      ) : result.capacityExceeded ? (
+      ) : result.capacityExceeded && additionalWorkers !== null && additionalWorkers > 0 ? (
         <Alert
           tone="warning"
-          title="Capacity exceeded"
-          description={`+${result.queueGrowthPerSec.toLocaleString()} ops/s backlog.${
-            result.minWorkersToMatch !== null
-              ? ` Need ${result.minWorkersToMatch.toLocaleString()}+ workers to match demand.`
-              : ''
-          }`}
+          title="Additional capacity required"
+          description={`Add at least ${additionalWorkers.toLocaleString()} more worker${additionalWorkers === 1 ? '' : 's'} (total ${result.minWorkersToMatch?.toLocaleString()}+) to match ${result.incomingOpsPerSec.toLocaleString()} ops/s without accumulating a backlog under constant-rate model assumptions.`}
         />
       ) : null}
 
-      {/* Two responsive Recharts visualizations */}
+      {/* Two responsive time-series Recharts visualizations (no bar/pie/donut/radial charts) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card className="min-w-0 space-y-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--card)] p-4">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs font-semibold text-[var(--foreground)]">Workload throughput</h3>
+        <Card className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--card)] p-0">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-3.5 sm:px-5">
+            <h3 className="min-w-0 truncate text-sm font-semibold text-[var(--foreground)]">
+              Demand vs. processing capacity
+            </h3>
             <Badge tone="neutral" size="sm" className="shrink-0 font-mono whitespace-nowrap">
               ops/s
             </Badge>
           </div>
-          <div
-            className="h-56 w-full min-w-0 [&_svg]:outline-none [&_.recharts-wrapper]:outline-none [&_.recharts-surface]:outline-none [&_.recharts-layer]:outline-none [&_.recharts-bar-rectangle]:outline-none"
-            role="img"
-            aria-label={`Bar chart comparing incoming demand (${result.incomingOpsPerSec} ops/s), processing capacity (${result.totalCapacityPerSec} ops/s), and achieved throughput (${result.achievedThroughputPerSec} ops/s).`}
-          >
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={throughputBars}
-                margin={{ top: 10, right: 8, left: 0, bottom: 2 }}
-                barCategoryGap="24%"
-              >
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                <XAxis
-                  dataKey="metric"
-                  interval={0}
-                  tick={{ fill: 'var(--foreground-muted)', fontSize: 11 }}
-                  axisLine={{ stroke: 'var(--border)' }}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={{ fill: 'var(--foreground-muted)', fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={44}
-                  tickFormatter={(v: number) =>
-                    v >= 1000 ? `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k` : String(v)
-                  }
-                />
-                <RechartsTooltip
-                  cursor={false}
-                  content={({ active, payload }) => {
-                    const entry = payload?.[0]?.payload as
-                      { fullLabel: string; opsPerSec: number; color: string } | undefined;
-                    if (!active || !entry) return null;
-                    return (
-                      <div className="rounded-[var(--radius-navigation)] border border-[var(--border)] bg-[var(--popover)] px-3 py-2 text-xs shadow-[var(--shadow-popover)]">
-                        <p className="flex items-center gap-1.5 font-medium text-[var(--foreground)]">
-                          <span
-                            className="size-2 rounded-full"
-                            style={{ backgroundColor: entry.color }}
-                            aria-hidden
-                          />
-                          {entry.fullLabel}
-                        </p>
-                        <p className="mt-0.5 font-mono text-[11px] text-[var(--foreground-muted)] tabular-nums">
-                          {entry.opsPerSec.toLocaleString()} ops/s
-                        </p>
-                      </div>
-                    );
+          <div className="px-2 pt-4 pb-3 sm:px-5 sm:pb-4">
+            <div
+              className="h-56 w-full min-w-0"
+              role="img"
+              aria-label={`Demand versus processing capacity over ${result.durationSec}s: incoming demand ${result.incomingOpsPerSec} ops/s versus capacity ${result.totalCapacityPerSec} ops/s.`}
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={demandSeries} margin={{ top: 10, right: 12, left: 4, bottom: 2 }}>
+                  <defs>
+                    <linearGradient id="synclabDemandFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop
+                        offset="5%"
+                        stopColor={
+                          result.capacityExceeded ? 'var(--warning)' : 'var(--interactive-outline)'
+                        }
+                        stopOpacity={0.34}
+                      />
+                      <stop
+                        offset="95%"
+                        stopColor={
+                          result.capacityExceeded ? 'var(--warning)' : 'var(--interactive-outline)'
+                        }
+                        stopOpacity={0.03}
+                      />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid vertical={false} stroke="var(--border)" strokeOpacity={0.55} />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fill: 'var(--foreground-muted)', fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    tickMargin={8}
+                  />
+                  <YAxis
+                    domain={[
+                      0,
+                      Math.max(
+                        100,
+                        Math.ceil(
+                          Math.max(result.incomingOpsPerSec, result.totalCapacityPerSec) * 1.15,
+                        ),
+                      ),
+                    ]}
+                    tick={{ fill: 'var(--foreground-muted)', fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={46}
+                    tickFormatter={(v: number) =>
+                      v >= 1000 ? `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k` : String(v)
+                    }
+                  />
+                  <RechartsTooltip
+                    cursor={false}
+                    content={({ active, payload }) => {
+                      const entry = payload?.[0]?.payload as
+                        | { label: string; demand: number; capacity: number }
+                        | undefined;
+                      if (!active || !entry) return null;
+                      return (
+                        <div className="min-w-[180px] space-y-1 rounded-[var(--radius-navigation)] border border-[var(--border)] bg-[var(--popover)] px-3 py-2 text-xs shadow-[var(--shadow-popover)]">
+                          <p className="font-semibold text-[var(--foreground)]">t = {entry.label}</p>
+                          <div className="flex items-center justify-between gap-4 border-t border-[var(--border)] pt-1">
+                            <span className="inline-flex items-center gap-1.5 text-[var(--foreground-muted)]">
+                              <span
+                                className="size-2 rounded-full"
+                                style={{
+                                  backgroundColor: result.capacityExceeded
+                                    ? 'var(--warning)'
+                                    : 'var(--interactive-outline)',
+                                }}
+                                aria-hidden
+                              />
+                              Incoming
+                            </span>
+                            <span className="font-mono font-semibold tabular-nums">
+                              {entry.demand.toLocaleString()} ops/s
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="inline-flex items-center gap-1.5 text-[var(--foreground-muted)]">
+                              <span
+                                className="size-2 rounded-full bg-[var(--success)]"
+                                aria-hidden
+                              />
+                              Capacity
+                            </span>
+                            <span className="font-mono font-semibold tabular-nums">
+                              {entry.capacity.toLocaleString()} ops/s
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    }}
+                  />
+                  <Area
+                    type="linear"
+                    dataKey="demand"
+                    stroke={
+                      result.capacityExceeded ? 'var(--warning)' : 'var(--interactive-outline)'
+                    }
+                    strokeWidth={2}
+                    fill="url(#synclabDemandFill)"
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    type="linear"
+                    dataKey="capacity"
+                    stroke="var(--success)"
+                    strokeWidth={2}
+                    strokeDasharray="6 4"
+                    dot={false}
+                    isAnimationActive={false}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 pt-2 text-xs text-[var(--foreground-muted)]">
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span
+                  className="size-2 rounded-full"
+                  style={{
+                    backgroundColor: result.capacityExceeded
+                      ? 'var(--warning)'
+                      : 'var(--interactive-outline)',
                   }}
                 />
-                <Bar
-                  dataKey="opsPerSec"
-                  maxBarSize={56}
-                  radius={[10, 10, 2, 2]}
-                  isAnimationActive={false}
-                  activeBar={{ fillOpacity: 0.88, stroke: 'none' }}
-                >
-                  {throughputBars.map((entry) => (
-                    <Cell key={entry.metric} fill={entry.color} stroke="none" />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+                Incoming workload
+              </span>
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className="h-0.5 w-3 bg-[var(--success)]" />
+                Processing capacity
+              </span>
+            </div>
           </div>
         </Card>
 
-        <Card className="min-w-0 space-y-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--card)] p-4">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs font-semibold text-[var(--foreground)]">
+        <Card className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--card)] p-0">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-3.5 sm:px-5">
+            <h3 className="min-w-0 truncate text-sm font-semibold text-[var(--foreground)]">
               Queue backlog &amp; drain
             </h3>
             <Badge tone="neutral" size="sm" className="shrink-0 font-mono whitespace-nowrap">
@@ -447,84 +509,106 @@ export function CapacitySimulatorPanel({
                 : 'Zero backlog'}
             </Badge>
           </div>
-          <div
-            className="h-56 w-full min-w-0 [&_svg]:outline-none [&_.recharts-wrapper]:outline-none [&_.recharts-surface]:outline-none"
-            role="img"
-            aria-label={`Area chart showing queue backlog peaking at ${result.accumulatedBacklog.toLocaleString()} operations at ${result.durationSec}s.`}
-          >
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={backlogSeries} margin={{ top: 10, right: 8, left: 0, bottom: 2 }}>
-                <defs>
-                  <linearGradient id="synclabBacklogFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop
-                      offset="5%"
-                      stopColor={
-                        result.accumulatedBacklog > 0 ? 'var(--warning)' : 'var(--success)'
-                      }
-                      stopOpacity={0.28}
+          <div className="px-2 pt-4 pb-3 sm:px-5 sm:pb-4">
+            <div
+              className="h-56 w-full min-w-0"
+              role="img"
+              aria-label={`Area chart showing queue backlog peaking at ${result.accumulatedBacklog.toLocaleString()} operations at ${result.durationSec}s.`}
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={backlogSeries} margin={{ top: 10, right: 12, left: 4, bottom: 2 }}>
+                  <defs>
+                    <linearGradient id="synclabBacklogFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop
+                        offset="5%"
+                        stopColor={
+                          result.accumulatedBacklog > 0 ? 'var(--warning)' : 'var(--success)'
+                        }
+                        stopOpacity={0.34}
+                      />
+                      <stop
+                        offset="95%"
+                        stopColor={
+                          result.accumulatedBacklog > 0 ? 'var(--warning)' : 'var(--success)'
+                        }
+                        stopOpacity={0.03}
+                      />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid vertical={false} stroke="var(--border)" strokeOpacity={0.55} />
+                  <XAxis
+                    dataKey="label"
+                    minTickGap={22}
+                    tick={{ fill: 'var(--foreground-muted)', fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    tickMargin={8}
+                  />
+                  <YAxis
+                    tick={{ fill: 'var(--foreground-muted)', fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={46}
+                    tickFormatter={(v: number) =>
+                      v >= 1000 ? `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k` : String(v)
+                    }
+                  />
+                  <RechartsTooltip
+                    cursor={false}
+                    content={({ active, payload }) => {
+                      const entry = payload?.[0]?.payload as
+                        | { label: string; backlog: number; phase: string }
+                        | undefined;
+                      if (!active || !entry) return null;
+                      return (
+                        <div className="rounded-[var(--radius-navigation)] border border-[var(--border)] bg-[var(--popover)] px-3 py-2 text-xs shadow-[var(--shadow-popover)]">
+                          <p className="font-medium text-[var(--foreground)]">
+                            {entry.label} · {entry.phase === 'drain' ? 'Drain' : 'Workload'}
+                          </p>
+                          <p className="mt-0.5 font-mono text-[11px] text-[var(--foreground-muted)] tabular-nums">
+                            {entry.backlog.toLocaleString()} ops
+                          </p>
+                        </div>
+                      );
+                    }}
+                  />
+                  {result.durationSec > 0 && result.accumulatedBacklog > 0 ? (
+                    <ReferenceLine
+                      x={`${Math.round(result.durationSec)}s`}
+                      stroke="var(--foreground-muted)"
+                      strokeDasharray="4 4"
                     />
-                    <stop
-                      offset="95%"
-                      stopColor={
-                        result.accumulatedBacklog > 0 ? 'var(--warning)' : 'var(--success)'
-                      }
-                      stopOpacity={0.01}
-                    />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                <XAxis
-                  dataKey="label"
-                  minTickGap={22}
-                  tick={{ fill: 'var(--foreground-muted)', fontSize: 11 }}
-                  axisLine={{ stroke: 'var(--border)' }}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={{ fill: 'var(--foreground-muted)', fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={44}
-                  tickFormatter={(v: number) =>
-                    v >= 1000 ? `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k` : String(v)
-                  }
-                />
-                <RechartsTooltip
-                  cursor={{ stroke: 'var(--border)', strokeDasharray: '3 3' }}
-                  content={({ active, payload }) => {
-                    const entry = payload?.[0]?.payload as
-                      { label: string; backlog: number; phase: string } | undefined;
-                    if (!active || !entry) return null;
-                    return (
-                      <div className="rounded-[var(--radius-navigation)] border border-[var(--border)] bg-[var(--popover)] px-3 py-2 text-xs shadow-[var(--shadow-popover)]">
-                        <p className="font-medium text-[var(--foreground)]">
-                          {entry.label} · {entry.phase === 'drain' ? 'Drain' : 'Workload'}
-                        </p>
-                        <p className="mt-0.5 font-mono text-[11px] text-[var(--foreground-muted)] tabular-nums">
-                          {entry.backlog.toLocaleString()} ops
-                        </p>
-                      </div>
-                    );
+                  ) : null}
+                  <Area
+                    type="linear"
+                    dataKey="backlog"
+                    stroke={result.accumulatedBacklog > 0 ? 'var(--warning)' : 'var(--success)'}
+                    strokeWidth={2}
+                    fill="url(#synclabBacklogFill)"
+                    activeDot={{ r: 4, strokeWidth: 0 }}
+                    isAnimationActive={false}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 pt-2 text-xs text-[var(--foreground-muted)]">
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span
+                  className="size-2 rounded-full"
+                  style={{
+                    backgroundColor:
+                      result.accumulatedBacklog > 0 ? 'var(--warning)' : 'var(--success)',
                   }}
                 />
-                {result.durationSec > 0 && result.accumulatedBacklog > 0 ? (
-                  <ReferenceLine
-                    x={`${Math.round(result.durationSec)}s`}
-                    stroke="var(--foreground-muted)"
-                    strokeDasharray="4 4"
-                  />
-                ) : null}
-                <Area
-                  type="linear"
-                  dataKey="backlog"
-                  stroke={result.accumulatedBacklog > 0 ? 'var(--warning)' : 'var(--success)'}
-                  strokeWidth={2}
-                  fill="url(#synclabBacklogFill)"
-                  activeDot={{ r: 4, strokeWidth: 0 }}
-                  isAnimationActive={false}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+                Estimated pending queue
+              </span>
+              {result.durationSec > 0 && result.accumulatedBacklog > 0 ? (
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="h-0.5 w-3 bg-[var(--foreground-muted)]" />
+                  Arrivals stop ({Math.round(result.durationSec)}s)
+                </span>
+              ) : null}
+            </div>
           </div>
         </Card>
       </div>

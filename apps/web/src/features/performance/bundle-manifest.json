@@ -1,0 +1,583 @@
+{
+  "generatedAt": "2027-01-02T10:29:34.223Z",
+  "assetCount": 172,
+  "totalRawBytes": 18106122,
+  "totalGzBytes": 4556024,
+  "entryBudgetGzBytes": 225280,
+  "entryChunk": {
+    "file": "index-zS0qmucm.js",
+    "raw": 15078,
+    "gz": 5151,
+    "ext": "js",
+    "category": "entry"
+  },
+  "shellChunk": {
+    "file": "App-C5S-tnud.js",
+    "raw": 679969,
+    "gz": 193302,
+    "ext": "js",
+    "category": "shell"
+  },
+  "assets": [
+    {
+      "file": "ts.worker-IxC6FzbE.js",
+      "raw": 7076375,
+      "gz": 1557677,
+      "ext": "js",
+      "category": "worker"
+    },
+    {
+      "file": "css.worker-CQgYCDTj.js",
+      "raw": 1092914,
+      "gz": 246720,
+      "ext": "js",
+      "category": "worker"
+    },
+    {
+      "file": "sqlite3-1OfyVWLO.wasm",
+      "raw": 909466,
+      "gz": 416911,
+      "ext": "wasm",
+      "category": "wasm"
+    },
+    {
+      "file": "html.worker-Cfk3Ncuu.js",
+      "raw": 755658,
+      "gz": 195556,
+      "ext": "js",
+      "category": "worker"
+    },
+    {
+      "file": "App-C5S-tnud.js",
+      "raw": 679969,
+      "gz": 193302,
+      "ext": "js",
+      "category": "shell"
+    },
+    {
+      "file": "json.worker-D1CniypX.js",
+      "raw": 445590,
+      "gz": 128322,
+      "ext": "js",
+      "category": "worker"
+    },
+    {
+      "file": "AreaChart-RdiocqB8.js",
+      "raw": 422418,
+      "gz": 120623,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "sqlite.worker-BHrftylQ.js",
+      "raw": 394325,
+      "gz": 113075,
+      "ext": "js",
+      "category": "worker"
+    },
+    {
+      "file": "DocsArticleView-CLHdkK-Y.js",
+      "raw": 330096,
+      "gz": 66136,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "react-vendor-CAy5x4yX.js",
+      "raw": 318186,
+      "gz": 101277,
+      "ext": "js",
+      "category": "vendor"
+    },
+    {
+      "file": "editor.worker-DyBSuBIO.js",
+      "raw": 314341,
+      "gz": 90399,
+      "ext": "js",
+      "category": "worker"
+    },
+    {
+      "file": "style-Dq9KjY_x.js",
+      "raw": 235276,
+      "gz": 80477,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "supabase-vendor-RwNhIWQW.js",
+      "raw": 229406,
+      "gz": 60538,
+      "ext": "js",
+      "category": "vendor"
+    },
+    {
+      "file": "sqlite3-worker1-DIvLOdJv.js",
+      "raw": 222098,
+      "gz": 68806,
+      "ext": "js",
+      "category": "worker"
+    },
+    {
+      "file": "CodeBlock-BkWRM5nr.js",
+      "raw": 210656,
+      "gz": 68748,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "index-B6s0jUt8.css",
+      "raw": 200854,
+      "gz": 34217,
+      "ext": "css",
+      "category": "css"
+    },
+    {
+      "file": "typescript-BPQ3VLAy.js",
+      "raw": 181080,
+      "gz": 16039,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "jsx-g9-lgVsj.js",
+      "raw": 177792,
+      "gz": 16607,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "tsx-COt5Ahok.js",
+      "raw": 175536,
+      "gz": 16507,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "javascript-wDzz0qaB.js",
+      "raw": 174827,
+      "gz": 16513,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "QueueStudioPage-BqdhEHlo.js",
+      "raw": 139240,
+      "gz": 33471,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "case-studies-api-CWX7thL-.js",
+      "raw": 134066,
+      "gz": 26144,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "motion-vendor-Dx8jkrdB.js",
+      "raw": 127017,
+      "gz": 41751,
+      "ext": "js",
+      "category": "vendor"
+    },
+    {
+      "file": "ConvergenceStudioPage-CRrby9mi.js",
+      "raw": 114086,
+      "gz": 28600,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "LandingPage-nsjnrOcg.js",
+      "raw": 110585,
+      "gz": 31937,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "ObservabilityPage-CFssI6vE.js",
+      "raw": 99833,
+      "gz": 24893,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "validation-vendor-BpICYBrH.js",
+      "raw": 95670,
+      "gz": 27066,
+      "ext": "js",
+      "category": "vendor"
+    },
+    {
+      "file": "BenchmarksPage-CfIMvB6P.js",
+      "raw": 89039,
+      "gz": 23431,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "DatasetStudioPage-B9_V9PwX.js",
+      "raw": 86119,
+      "gz": 20770,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "help-registry-Cn4n1BG7.js",
+      "raw": 82382,
+      "gz": 24716,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "ConflictStudioPage-Ty92qjPx.js",
+      "raw": 82115,
+      "gz": 20386,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "NetworkPlaygroundPage-CfihA9dF.js",
+      "raw": 81386,
+      "gz": 23141,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "RecoveryStudioPage-u8aUSDnx.js",
+      "raw": 78899,
+      "gz": 19336,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "PushStudioPage-C4cfCZTU.js",
+      "raw": 74786,
+      "gz": 15835,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "docs-registry-DTqbuwQR.js",
+      "raw": 71593,
+      "gz": 17209,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "python-B6aJPvgy.js",
+      "raw": 69952,
+      "gz": 9133,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "NetworkConditionsStudioPage-ChlPxswV.js",
+      "raw": 66109,
+      "gz": 16811,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "OperationStudioPage-BuQh4f_f.js",
+      "raw": 63992,
+      "gz": 15140,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "ChaosStudioPage-wL1sqzAQ.js",
+      "raw": 60208,
+      "gz": 15693,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "markdown-Cvjx9yec.js",
+      "raw": 59335,
+      "gz": 5643,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "html-DlIFFdXc.js",
+      "raw": 57247,
+      "gz": 11687,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "LocalStorageStudioPage-HV-rBMXu.js",
+      "raw": 56658,
+      "gz": 13675,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "InvitationsPage-SSGyhnNN.js",
+      "raw": 56586,
+      "gz": 19818,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "TimeMachinePage-BtlL5AO1.js",
+      "raw": 55757,
+      "gz": 15277,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "CausalityStudioPage-CGliLqgi.js",
+      "raw": 55669,
+      "gz": 16056,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "HelpPage-bYrOb-pF.js",
+      "raw": 55149,
+      "gz": 14293,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "css-Dk6mHlYA.js",
+      "raw": 54720,
+      "gz": 12580,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "CrdtStudioPage-hcBni_H2.js",
+      "raw": 54608,
+      "gz": 17809,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "registry-B_Oe4lgC.js",
+      "raw": 48136,
+      "gz": 14333,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "ProjectSettingsDialog-BICw4Qn6.js",
+      "raw": 46794,
+      "gz": 12310,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "ProtocolStudioPage-CU-hA4mC.js",
+      "raw": 46377,
+      "gz": 12106,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "bash-Yzrsuije.js",
+      "raw": 41479,
+      "gz": 6092,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "DeviceStudioPage-BnusjKMc.js",
+      "raw": 40958,
+      "gz": 10253,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "CaseStudyDetailPage-CIw-zdCA.js",
+      "raw": 40086,
+      "gz": 9568,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "capabilities-BGugdpBA.js",
+      "raw": 37456,
+      "gz": 6668,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "query-vendor-7RDfEnBH.js",
+      "raw": 36005,
+      "gz": 10604,
+      "ext": "js",
+      "category": "vendor"
+    },
+    {
+      "file": "DocsPortalPage-BtrzCvIY.js",
+      "raw": 35713,
+      "gz": 9584,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "StatusPage-Ac82Fe_6.js",
+      "raw": 33836,
+      "gz": 8987,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "MutationStudioPage-C_6PrFc0.js",
+      "raw": 33832,
+      "gz": 8720,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "sqlite3-opfs-async-proxy-DZfWh9lZ.js",
+      "raw": 32436,
+      "gz": 10503,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "NotificationsPage-L1hEbE9V.js",
+      "raw": 28805,
+      "gz": 7071,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "DocsLayout-ClE5bgoL.js",
+      "raw": 27443,
+      "gz": 7461,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "WorkspaceSettingsPage-CxdzOOxv.js",
+      "raw": 26442,
+      "gz": 7009,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "OverviewPage-CcM0twg0.js",
+      "raw": 24680,
+      "gz": 6546,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "sql-DkvoVjww.js",
+      "raw": 23670,
+      "gz": 7479,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "DataFoundationPage-BzJh13L0.js",
+      "raw": 22807,
+      "gz": 5846,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "memory-queue-store-CC4FNppg.js",
+      "raw": 21530,
+      "gz": 6128,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "engine-BMxIevXz.js",
+      "raw": 21085,
+      "gz": 7070,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "ProjectDetailPage-8CIXrU27.js",
+      "raw": 20446,
+      "gz": 5228,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "powershell-Dd0kTxKP.js",
+      "raw": 20154,
+      "gz": 4070,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "MembersPage-ClAWGdpj.js",
+      "raw": 19839,
+      "gz": 5567,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "WorkspacesPage-CLpXJtWg.js",
+      "raw": 18754,
+      "gz": 5170,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "ExamplesGalleryPage-BlFpLm_-.js",
+      "raw": 18260,
+      "gz": 5439,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "operations-api-DIwpW7XJ.js",
+      "raw": 17798,
+      "gz": 5163,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "invariants-DNKgVULz.js",
+      "raw": 17135,
+      "gz": 4749,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "LandingPage-COG_vJ7w.css",
+      "raw": 16250,
+      "gz": 4294,
+      "ext": "css",
+      "category": "css"
+    },
+    {
+      "file": "PerformanceStudioPage-CJdKSURB.js",
+      "raw": 15674,
+      "gz": 4555,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "d3-interpolate-D5HHmQvO.js",
+      "raw": 15484,
+      "gz": 6352,
+      "ext": "js",
+      "category": "route"
+    },
+    {
+      "file": "style-CmSp3Wkr.css",
+      "raw": 15186,
+      "gz": 2754,
+      "ext": "css",
+      "category": "css"
+    },
+    {
+      "file": "index-zS0qmucm.js",
+      "raw": 15078,
+      "gz": 5151,
+      "ext": "js",
+      "category": "entry"
+    }
+  ]
+}

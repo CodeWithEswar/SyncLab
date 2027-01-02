@@ -56,7 +56,7 @@ export function Table({
     <div
       tabIndex={0}
       data-sticky={stickyHeader}
-      className="scrollbar-premium data-[sticky=true]:max-h-80 data-[sticky=true]:[&_thead]:sticky data-[sticky=true]:[&_thead]:top-0 min-w-0 max-w-full w-full overflow-x-auto overscroll-x-contain focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--focus-ring)] rounded-[var(--radius-card)] border border-[var(--border)]"
+      className="scrollbar-premium data-[sticky=true]:max-h-80 data-[sticky=true]:[&_thead]:sticky data-[sticky=true]:[&_thead]:top-0 min-w-0 max-w-full w-full overflow-x-auto overscroll-x-contain focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--focus-ring)] rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--card)]"
     >
       <table
         className={cn('w-full border-collapse tabular-nums text-left text-[0.8125rem]', className)}
@@ -278,7 +278,7 @@ export function CopyableValue({
   return (
     <span
       className={cn(
-        'inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-[var(--radius-xs)] border border-[var(--border)] bg-[var(--background)] px-2 py-1 font-mono text-xs text-[var(--foreground)]',
+        'inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--background)] px-2.5 py-1 font-mono text-xs text-[var(--foreground)]',
         className,
       )}
     >
@@ -294,7 +294,7 @@ export function CopyableValue({
         title={
           status === 'copied' ? 'Copied' : status === 'error' ? 'Clipboard unavailable' : label
         }
-        className="shrink-0 rounded p-0.5 text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+        className="shrink-0 rounded-full p-0.5 text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
       >
         <Icon
           name={status === 'copied' ? 'check' : status === 'error' ? 'warning' : 'copy'}
@@ -317,10 +317,11 @@ export function Timestamp({
   const iso = formatTimestamp(value, 'iso');
   const display = formatTimestamp(value, mode);
   const isHuman = mode === 'date' || mode === 'local' || mode === 'relative';
+  const showLocalTooltip = isHuman || mode === 'time';
   const title =
     iso === 'Invalid time'
       ? undefined
-      : isHuman
+      : showLocalTooltip
         ? `${formatTimestamp(value, 'local')} (${iso})`
         : iso;
   return (

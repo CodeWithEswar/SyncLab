@@ -57,7 +57,8 @@
 - **Buttons, single-line inputs, search fields, select triggers, status badges, segmented controls/tabs, avatars, progress tracks:** `9999px` (`--radius-button`, `--radius-control`, `--radius-badge`, `--radius-pill`). Badge sizes (`sm`/`md`/`lg`) control dimensions and typography independent of radius.
 - **Navigation rows & compact toolbar controls:** `12px` (`--radius-navigation`).
 - **Soft-square icon buttons (`default`/`lg`):** `14px` (`--radius-icon-button`).
-- **Dropdown menus, popovers, engineering panels, textareas, table outer containers, alerts, code blocks:** `16px` (`--radius-menu`, `--radius-panel`, `--radius-code-block`).
+- **Dropdown menus, popovers, engineering panels, textareas, table outer containers, alerts, code blocks:** `16px` (`--radius-menu`, `--radius-panel`, `--radius-code-block`). Do not wrap `<Table>` inside an extra bordered `<Card>` — `<Table>` renders its own single `--radius-panel` frame.
+- **Copyable inline ID/hash chips (`CopyableValue`):** `9999px` (`--radius-pill`) with circular copy icon button (replaces legacy `4px` `--radius-xs`).
 - **Standard cards, auth card, dialogs, command palette, bottom sheet top corners:** `24px` (`--radius-card`, `--radius-dialog`, `--radius-auth-card`).
 - **Inline code & keyboard keycaps (`<Kbd>`):** `6px` (`--radius-inline-code`).
 

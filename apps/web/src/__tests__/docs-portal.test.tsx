@@ -69,6 +69,8 @@ describe('Docs Portal & Phase 00 Navigation Foundation', () => {
     // Expand Algorithm Academy -> Lamport logical clocks playground
     await user.click(within(sidebar).getByRole('button', { name: 'Algorithm Academy' }));
     await user.click(within(sidebar).getByRole('link', { name: 'Lamport logical clocks' }));
+    // The first article navigation loads the shared renderer and its page modules.
+    await vi.dynamicImportSettled();
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Lamport logical clocks' }),
     ).toBeInTheDocument();

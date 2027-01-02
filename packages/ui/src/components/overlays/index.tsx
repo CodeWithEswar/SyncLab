@@ -254,11 +254,13 @@ export const PopoverTrigger = PopoverPrimitive.Trigger;
 export function PopoverContent({
   children,
   className,
+  side,
   align = 'center',
   sideOffset = 6,
 }: {
   readonly children: ReactNode;
   readonly className?: string;
+  readonly side?: 'top' | 'right' | 'bottom' | 'left';
   readonly align?: 'start' | 'center' | 'end';
   readonly sideOffset?: number;
 }) {
@@ -266,6 +268,7 @@ export function PopoverContent({
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
         collisionPadding={12}
+        {...(side ? { side } : {})}
         align={align}
         sideOffset={sideOffset}
         className={cn(
